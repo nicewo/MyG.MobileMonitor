@@ -1,24 +1,28 @@
 using System.Drawing;
 using System.Reflection;
-using System.Threading;
 using System.Windows;
 using MyG.MobileMonitor.Services;
 using Forms = System.Windows.Forms;
 
 namespace MyG.MobileMonitor;
 
+/// <summary>
+/// Davranış:
+/// - Pencere açıkken görev çubuğunda normal bir uygulama gibi durur.
+/// - Kapat (X) → sistem tepsisine küçülür, paylaşım devam eder.
+/// - Tepsi menüsünden "Çıkış" → motor ve ilgili her şey kapatılır, program tamamen kapanır.
+/// - Windows oturumu kapanırken de motor kapatılır.
+/// </summary>
 public partial class App : System.Windows.Application
 {
-    const string MutexName = @"Global\MyG.MobileMonitor.SingleInstance";
-    const string ShowEventName = @"Global\MyG.MobileMonitor.Show";
-
-    Mutex? _mutex;
     EventWaitHandle? _showEvent;
     Forms.NotifyIcon? _tray;
     Forms.ToolStripMenuItem? _toggleItem;
     Icon? _iconIdle, _iconOn, _iconPaused;
+    bool _trayHintShown;
 
     public Controller Controller { get; } = new();
+    public UpdateService Updates { get; } = new();
     MainWindow? _window;
     bool _exiting;
 
@@ -26,40 +30,47 @@ public partial class App : System.Windows.Application
     {
         base.OnStartup(e);
 
-        // Tek örnek: ikinci açılış mevcut pencereyi öne getirir
-        _mutex = new Mutex(true, MutexName, out bool isNew);
-        if (!isNew)
-        {
-            try { EventWaitHandle.OpenExisting(ShowEventName).Set(); } catch { }
-            Shutdown();
-            return;
-        }
-        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+        // İkinci açılış bu olayı tetikler → mevcut pencere öne gelir
+        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEventName);
         new Thread(() => { while (_showEvent.WaitOne()) Dispatcher.Invoke(ShowMainWindow); }) { IsBackground = true }.Start();
 
         SetupTray();
         Controller.StateChanged += () => Dispatcher.Invoke(UpdateTray);
 
-        _window = new MainWindow(Controller);
+        _window = new MainWindow(Controller, Updates);
         _window.Closing += (_, args) =>
         {
             if (_exiting) return;
-            args.Cancel = true;          // kapatma = tepsiye küçült
+            args.Cancel = true;          // X = tepsiye küçült
             _window.Hide();
+            if (!_trayHintShown && _tray is not null)
+            {
+                _trayHintShown = true;
+                _tray.ShowBalloonTip(3000, "MyG MobileMonitor", "Paylaşım arka planda devam ediyor. Kapatmak için tepsi simgesinden Çıkış'ı seçin.", Forms.ToolTipIcon.Info);
+            }
         };
 
-        bool startHidden = e.Args.Contains("--tray");
-        if (!startHidden) ShowMainWindow();
+        if (!e.Args.Contains("--tray")) ShowMainWindow();
 
         _ = Controller.InitializeAsync();
+        _ = CheckUpdatesAsync();
     }
 
-    void ShowMainWindow()
+    async Task CheckUpdatesAsync()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        var (ready, message) = await Task.Run(() => Updates.CheckAndDownloadAsync());
+        Dispatcher.Invoke(() => _window?.ShowUpdateStatus(ready, message));
+    }
+
+    public void ShowMainWindow()
     {
         if (_window is null) return;
         _window.Show();
         if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
         _window.Activate();
+        _window.Topmost = true;  // öne getirmeyi garantile
+        _window.Topmost = false;
     }
 
     static Icon LoadIcon(string name)
@@ -79,7 +90,7 @@ public partial class App : System.Windows.Application
         _toggleItem = new Forms.ToolStripMenuItem("Paylaşımı başlat", null, async (_, _) => await Controller.ToggleAsync());
         menu.Items.Add(_toggleItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Çıkış", null, async (_, _) => await ExitAsync());
+        menu.Items.Add("Çıkış (paylaşımı kapatır)", null, async (_, _) => await ExitAsync());
 
         _tray = new Forms.NotifyIcon
         {
@@ -88,7 +99,7 @@ public partial class App : System.Windows.Application
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _tray.DoubleClick += (_, _) => ShowMainWindow();
+        _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) ShowMainWindow(); };
         UpdateTray();
     }
 
@@ -113,19 +124,34 @@ public partial class App : System.Windows.Application
             _toggleItem.Text = s == EngineState.Running ? "Paylaşımı durdur" : "Paylaşımı başlat";
     }
 
-    public async Task ExitAsync()
+    /// <summary>Tam çıkış: motor kapatılır, varsa indirilen güncelleme kapanışta kurulur.</summary>
+    public async Task ExitAsync(bool applyUpdateAndRestart = false)
     {
+        if (_exiting) return;
         _exiting = true;
+        _window?.ShowClosingOverlay();
         await Controller.StopAsync();
-        if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); }
+        if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
+
+        if (applyUpdateAndRestart) Updates.ApplyAndRestart();   // süreç burada sonlanır
+        else Updates.ApplyOnExit();
+
         _window?.Close();
         Shutdown();
+    }
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        // Oturum kapanıyor / Windows kapanıyor: beklemeden motoru kapat
+        Controller.Engine.KillNow();
+        if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
+        base.OnSessionEnding(e);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         Controller.Engine.KillNow();
-        _mutex?.Dispose();
+        _tray?.Dispose();
         base.OnExit(e);
     }
 }

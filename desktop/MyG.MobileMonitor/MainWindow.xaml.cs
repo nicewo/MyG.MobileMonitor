@@ -1,6 +1,8 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using MyG.MobileMonitor.Services;
 
@@ -8,23 +10,55 @@ namespace MyG.MobileMonitor;
 
 public partial class MainWindow : Window
 {
-    readonly Controller _c;
+    const int DwmwaUseImmersiveDarkMode = 20;
+    const int DwmwaWindowCornerPreference = 33;
+    const int DwmwcpRound = 2;
 
-    public MainWindow(Controller controller)
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    readonly Controller _c;
+    readonly UpdateService _updates;
+
+    public MainWindow(Controller controller, UpdateService updates)
     {
         _c = controller;
+        _updates = updates;
         InitializeComponent();
+
         DeviceList.ItemsSource = _c.Devices;
         _c.Devices.CollectionChanged += (_, _) => EmptyText.Visibility = _c.Devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _c.StateChanged += () => Dispatcher.Invoke(Render);
 
+        VersionRun.Text = $"v{_updates.CurrentVersion}";
         PcNameText.Text = _c.MachineName;
         AutoStartBox.IsChecked = AutoStart.IsEnabled();
         ShareOnLaunchBox.IsChecked = _c.Settings.StartSharingOnLaunch;
+
+        SourceInitialized += (_, _) => ApplyDwmStyle();
+        StateChanged += (_, _) =>
+        {
+            // Ekranı kaplayınca Windows pencereyi kenar kalınlığı kadar dışarı taşırır; içerik kesilmesin
+            var max = WindowState == WindowState.Maximized;
+            var f = SystemParameters.WindowResizeBorderThickness;
+            RootBorder.Margin = max ? new Thickness(f.Left + 4, f.Top + 4, f.Right + 4, f.Bottom + 4) : new Thickness(0);
+            RootBorder.BorderThickness = new Thickness(max ? 0 : 1);
+        };
+        PinBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) PairButton_Click(PairButton, new RoutedEventArgs()); };
         Render();
     }
 
+    /// <summary>Windows 11: yuvarlak köşe + koyu çerçeve. Windows 10'da sessizce yok sayılır.</summary>
+    void ApplyDwmStyle()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        int round = DwmwcpRound, dark = 1;
+        _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref round, sizeof(int));
+        _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
+    }
+
     Brush Res(string key) => (Brush)FindResource(key);
+    static App CurrentApp => (App)System.Windows.Application.Current;
 
     void Render()
     {
@@ -65,6 +99,46 @@ public partial class MainWindow : Window
         }
     }
 
+    // ---- Güncelleme ----
+
+    public void ShowUpdateStatus(bool ready, string message)
+    {
+        UpdateLink.Content = message;
+        if (ready)
+        {
+            UpdateText.Text = $"Yeni sürüm indirildi ({message}). Yeniden başlatınca kurulur; ya da program kapanırken kendiliğinden kurulur.";
+            UpdateBox.Visibility = Visibility.Visible;
+        }
+    }
+
+    async void OnCheckUpdates(object sender, RoutedEventArgs e)
+    {
+        UpdateLink.IsEnabled = false;
+        UpdateLink.Content = "Denetleniyor…";
+        try
+        {
+            var (ready, message) = await Task.Run(() => _updates.CheckAndDownloadAsync());
+            ShowUpdateStatus(ready, message);
+        }
+        finally { UpdateLink.IsEnabled = true; }
+    }
+
+    async void OnRestartForUpdate(object sender, RoutedEventArgs e) => await CurrentApp.ExitAsync(applyUpdateAndRestart: true);
+
+    // ---- Başlık çubuğu ----
+
+    void OnMinimize(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+    void OnCloseClick(object sender, RoutedEventArgs e) => Close();   // App: tepsiye küçültür
+    async void OnExitClick(object sender, RoutedEventArgs e) => await CurrentApp.ExitAsync();
+
+    public void ShowClosingOverlay()
+    {
+        ClosingOverlay.Visibility = Visibility.Visible;
+        IsEnabled = false;
+    }
+
+    // ---- Paylaşım ----
+
     async void ToggleButton_Click(object sender, RoutedEventArgs e) => await _c.ToggleAsync();
 
     async void WarningButton_Click(object sender, RoutedEventArgs e)
@@ -79,6 +153,7 @@ public partial class MainWindow : Window
 
     async void PairButton_Click(object sender, RoutedEventArgs e)
     {
+        if (!PairButton.IsEnabled) return;
         var pin = PinBox.Text.Trim();
         if (pin.Length != 4) { ShowPairResult("PIN 4 haneli olmalı.", ok: false); return; }
 

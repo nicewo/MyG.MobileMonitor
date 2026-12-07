@@ -15,7 +15,7 @@ Host, PC'de sanal bir ekran oluşturur (SudoVDA sürücüsü); Windows bunu ger�
 En güncel sürümler: [Releases](https://github.com/nicewo/MyG.MobileMonitor/releases/latest)
 
 - **Android:** 64-bit cihazda `arm64-v8a`, eski 32-bit cihazda `armeabi-v7a` APK. Play Store dışından kurulduğu için "Bilinmeyen kaynaklara izin ver" gerekir.
-- **PC:** `MyG.MobileMonitor.exe` (yanında `engine\` klasörüyle). Servis adı `MyGMobileMonitorService`; Apollo/Sunshine ile aynı portları kullandığı için aynı anda yalnızca biri çalışmalıdır.
+- **PC:** Releases'tan `MyG.MobileMonitor-win-Setup.exe`. Kurulumdan sonra program açılışta GitHub'dan yeni sürümü denetler ve kendini günceller (Velopack). Apollo/Sunshine ile aynı portları kullandığı için aynı anda yalnızca biri çalışmalıdır.
 
 ## Klonlama
 

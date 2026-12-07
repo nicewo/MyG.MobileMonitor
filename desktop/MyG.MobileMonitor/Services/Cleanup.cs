@@ -1,0 +1,38 @@
+using System.Diagnostics;
+
+namespace MyG.MobileMonitor.Services;
+
+/// <summary>Kaldırma / güncelleme öncesi temizlik.</summary>
+public static class Cleanup
+{
+    /// <summary>Bu uygulamanın engine klasöründen çalışan tüm motor süreçlerini kapatır (dosya kilidi kalmasın).</summary>
+    public static void StopEngines()
+    {
+        var engineDir = Path.Combine(AppContext.BaseDirectory, "engine");
+        foreach (var p in Process.GetProcessesByName("sunshine"))
+        {
+            try
+            {
+                var path = p.MainModule?.FileName ?? "";
+                if (path.StartsWith(engineDir, StringComparison.OrdinalIgnoreCase)) p.Kill(entireProcessTree: true);
+            }
+            catch { }
+            finally { p.Dispose(); }
+        }
+    }
+
+    /// <summary>Program kaldırılırken: motor, açılış görevi ve güvenlik duvarı kuralı temizlenir.</summary>
+    public static void BeforeUninstall()
+    {
+        StopEngines();
+        try { AutoStart.Set(false); } catch { }
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("netsh.exe",
+                $"advfirewall firewall delete rule name=\"{EngineHost.FirewallRuleName}\"")
+            { UseShellExecute = false, CreateNoWindow = true })!;
+            p.WaitForExit(10000);
+        }
+        catch { }
+    }
+}

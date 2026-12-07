@@ -4,8 +4,8 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- Sanal ekran sürücüsü, güvenlik duvarı ve ekran yakalama için yönetici yetkisi gerekli -->
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <!-- asInvoker: Velopack kurulum/güncelleme kancaları normal kullanıcıyla çalışır; program yönetici değilse Program.cs UAC ile kendini yeniden açar -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>

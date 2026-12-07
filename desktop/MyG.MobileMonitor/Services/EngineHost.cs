@@ -103,7 +103,11 @@ public sealed class EngineHost
             CreateNoWindow = true,
         };
         psi.ArgumentList.Add(ConfFile);
+        // Önceki bir çökmeden kalmış motor varsa kapat (port ve dosya kilidi kalmasın)
+        if (IsBundledEngine) Cleanup.StopEngines();
         _proc = Process.Start(psi);
+        // Motoru uygulamaya bağla: uygulama hangi yolla kapanırsa kapansın (çökme, Görev Yöneticisi) motor da kapanır
+        if (_proc is not null) KillOnCloseJob.Assign(_proc);
     }
 
     public async Task StopAsync(EngineApi? api)

@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- vpk sürümü .github/workflows/build.yml içindeki VPK_VERSION ile aynı olmalı -->
+    <PackageVersion Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+</Project>
