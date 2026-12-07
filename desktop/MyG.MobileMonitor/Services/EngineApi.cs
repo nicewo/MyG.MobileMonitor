@@ -1,0 +1,118 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace MyG.MobileMonitor.Services;
+
+public sealed record PairedDevice(string Uuid, string Name, uint Perm, bool AlwaysVirtualDisplay);
+
+/// <summary>Motorun yerel (sadece bu PC) HTTPS API'si.</summary>
+public sealed class EngineApi : IDisposable
+{
+    /// <summary>Monitör kullanımı için cihaz izinleri: dokunma, kalem, fare, klavye, pano, listeleme/görüntüleme/başlatma.</summary>
+    public const uint MonitorPerm =
+        (1u << 9) | (1u << 10) | (1u << 11) | (1u << 12) |   // touch, pen, mouse, keyboard
+        (1u << 16) | (1u << 17) |                             // clipboard set/read
+        (1u << 24) | (1u << 25) | (1u << 26);                 // list, view, launch
+
+    readonly HttpClient _http;
+    readonly string _user, _password;
+    bool _loggedIn;
+
+    public EngineApi(string user, string password)
+    {
+        _user = user; _password = password;
+        var handler = new SocketsHttpHandler
+        {
+            CookieContainer = new CookieContainer(),
+            UseCookies = true,
+            SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => true }, // kendinden imzalı, sadece localhost
+        };
+        _http = new HttpClient(handler)
+        {
+            BaseAddress = new Uri($"https://localhost:{EngineHost.WebPort}/"),
+            Timeout = TimeSpan.FromSeconds(8),
+        };
+    }
+
+    static StringContent Json(object body) =>
+        new(System.Text.Json.JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+
+    public async Task<bool> LoginAsync(CancellationToken ct = default)
+    {
+        var resp = await _http.PostAsync("api/login", Json(new { username = _user, password = _password }), ct);
+        _loggedIn = resp.IsSuccessStatusCode;
+        return _loggedIn;
+    }
+
+    async Task<JsonNode?> CallAsync(HttpMethod method, string path, object? body = null, CancellationToken ct = default)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (!_loggedIn && !await LoginAsync(ct))
+                throw new InvalidOperationException("Motora giriş yapılamadı.");
+
+            using var req = new HttpRequestMessage(method, path);
+            req.Content = Json(body ?? new { });
+            using var resp = await _http.SendAsync(req, ct);
+            if (resp.StatusCode == HttpStatusCode.Unauthorized) { _loggedIn = false; continue; }
+            resp.EnsureSuccessStatusCode();
+            var text = await resp.Content.ReadAsStringAsync(ct);
+            return string.IsNullOrWhiteSpace(text) ? null : JsonNode.Parse(text);
+        }
+        throw new InvalidOperationException("Motor yetkilendirmesi başarısız.");
+    }
+
+    public async Task<List<PairedDevice>> GetDevicesAsync(CancellationToken ct = default)
+    {
+        var node = await CallAsync(HttpMethod.Get, "api/clients/list", null, ct);
+        var list = new List<PairedDevice>();
+        if (node?["named_certs"] is JsonArray arr)
+        {
+            foreach (var c in arr)
+            {
+                if (c is null) continue;
+                list.Add(new PairedDevice(
+                    c["uuid"]?.GetValue<string>() ?? "",
+                    c["name"]?.GetValue<string>() ?? "Cihaz",
+                    c["perm"]?.GetValue<uint>() ?? 0,
+                    c["always_use_virtual_display"]?.GetValue<bool>() ?? false));
+            }
+        }
+        return list;
+    }
+
+    /// <summary>Tabletin ekranında görünen PIN'i gönderir. Başarılıysa true.</summary>
+    public async Task<bool> PairAsync(string pin, string name, CancellationToken ct = default)
+    {
+        var node = await CallAsync(HttpMethod.Post, "api/pin", new { pin, name }, ct);
+        return node?["status"]?.GetValue<bool>() ?? false;
+    }
+
+    /// <summary>Cihazı monitör olarak ayarlar: tam girdi izni + her bağlantıda sanal ekran.</summary>
+    public Task ConfigureAsMonitorAsync(PairedDevice d, CancellationToken ct = default) =>
+        CallAsync(HttpMethod.Post, "api/clients/update", new
+        {
+            uuid = d.Uuid,
+            name = d.Name,
+            display_mode = "",
+            perm = MonitorPerm,
+            enable_legacy_ordering = true,
+            allow_client_commands = false,
+            always_use_virtual_display = true,
+            @do = Array.Empty<object>(),
+            undo = Array.Empty<object>(),
+        }, ct);
+
+    public Task DisconnectAsync(string uuid, CancellationToken ct = default) =>
+        CallAsync(HttpMethod.Post, "api/clients/disconnect", new { uuid }, ct);
+
+    public Task UnpairAsync(string uuid, CancellationToken ct = default) =>
+        CallAsync(HttpMethod.Post, "api/clients/unpair", new { uuid }, ct);
+
+    public Task QuitAsync(CancellationToken ct = default) =>
+        CallAsync(HttpMethod.Post, "api/quit", null, ct);
+
+    public void Dispose() => _http.Dispose();
+}

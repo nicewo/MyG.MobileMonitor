@@ -5,7 +5,8 @@ Eski Android telefon ve tabletleri Windows PC'ye **kablosuz ek monitör** olarak
 | Klasör | Ne | Teknoloji |
 |---|---|---|
 | `android/` | Tablet/telefona kurulan istemci uygulaması (`com.myg.mobilemonitor`) | Java + NDK (Android Studio) |
-| `host/` | PC'de çalışan yayın sunucusu (MyG MobileMonitor Host) | C++ / CMake (Windows: MSYS2 UCRT64) |
+| `desktop/` | PC'de kullanıcının gördüğü tek uygulama: `MyG.MobileMonitor.exe` (paylaşımı aç/kapat, PIN ile cihaz ekle, cihaz listesi, tepsi ikonu) | C# / WPF (.NET 10) |
+| `host/` | Arka planda çalışan yayın motoru (`engine\sunshine.exe`); kendi arayüzü kullanılmaz | C++ / CMake (Windows: MSYS2 UCRT64) |
 
 Host, PC'de sanal bir ekran oluşturur (SudoVDA sürücüsü); Windows bunu gerçek bir ek monitör gibi görür. İstemci bu ekranı Wi-Fi üzerinden düşük gecikmeyle gösterir, dokunmatik ve fare girişini PC'ye geri gönderir.
 
@@ -14,7 +15,7 @@ Host, PC'de sanal bir ekran oluşturur (SudoVDA sürücüsü); Windows bunu ger�
 En güncel sürümler: [Releases](https://github.com/nicewo/MyG.MobileMonitor/releases/latest)
 
 - **Android:** 64-bit cihazda `arm64-v8a`, eski 32-bit cihazda `armeabi-v7a` APK. Play Store dışından kurulduğu için "Bilinmeyen kaynaklara izin ver" gerekir.
-- **PC:** `MyGMobileMonitor` Windows kurulum dosyası. Servis adı `MyGMobileMonitorService`; Apollo/Sunshine ile aynı portları kullandığı için aynı anda yalnızca biri çalışmalıdır.
+- **PC:** `MyG.MobileMonitor.exe` (yanında `engine\` klasörüyle). Servis adı `MyGMobileMonitorService`; Apollo/Sunshine ile aynı portları kullandığı için aynı anda yalnızca biri çalışmalıdır.
 
 ## Klonlama
 
