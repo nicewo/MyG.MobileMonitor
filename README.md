@@ -1,23 +1,34 @@
 # MyG MobileMonitor
 
-Eski Android telefon ve tabletleri Windows PC'ye **kablosuz ek monitör** olarak bağlayan istemci uygulaması. MYG Tech tarafından geliştirilmektedir.
+Eski Android telefon ve tabletleri Windows PC'ye **kablosuz ek monitör** olarak bağlayan sistem. MYG Tech tarafından geliştirilmektedir.
 
-- PC tarafında [Apollo](https://github.com/ClassicOldSong/Apollo) ile birlikte çalışır; Apollo'nun sanal ekran (virtual display) özelliği sayesinde tablet, Windows'ta gerçek bir ek ekran olarak görünür.
-- Dikey/yatay otomatik yönlendirme, dokunmatik → fare/touchpad modları, düşük gecikmeli H.264/HEVC/AV1 akış.
-- Paket adı: `com.myg.mobilemonitor`
+| Klasör | Ne | Teknoloji |
+|---|---|---|
+| `android/` | Tablet/telefona kurulan istemci uygulaması (`com.myg.mobilemonitor`) | Java + NDK (Android Studio) |
+| `host/` | PC'de çalışan yayın sunucusu (MyG MobileMonitor Host) | C++ / CMake (Windows: MSYS2 UCRT64) |
+
+Host, PC'de sanal bir ekran oluşturur (SudoVDA sürücüsü); Windows bunu gerçek bir ek monitör gibi görür. İstemci bu ekranı Wi-Fi üzerinden düşük gecikmeyle gösterir, dokunmatik ve fare girişini PC'ye geri gönderir.
 
 ## Kurulum
 
-En güncel APK: [Releases](https://github.com/nicewo/MyG.MobileMonitor/releases/latest)
+En güncel sürümler: [Releases](https://github.com/nicewo/MyG.MobileMonitor/releases/latest)
 
-Cihazın 64-bit ise `arm64-v8a`, eski 32-bit cihazlarda `armeabi-v7a` APK'sını kurun. Play Store dışından kurulduğu için "Bilinmeyen kaynaklara izin ver" gerekir.
+- **Android:** 64-bit cihazda `arm64-v8a`, eski 32-bit cihazda `armeabi-v7a` APK. Play Store dışından kurulduğu için "Bilinmeyen kaynaklara izin ver" gerekir.
+- **PC:** `MyGMobileMonitor` Windows kurulum dosyası. Servis adı `MyGMobileMonitorService`; Apollo/Sunshine ile aynı portları kullandığı için aynı anda yalnızca biri çalışmalıdır.
 
-## Derleme
+## Klonlama
 
-Android Studio (güncel sürüm) + SDK Manager'dan NDK ve CMake. Proje kökünü açıp `nonRoot_gameRelease` varyantını derleyin.
+```powershell
+git clone --recursive https://github.com/nicewo/MyG.MobileMonitor.git
+```
+
+Android tarafının bağımlılıkları repoya gömülüdür. Host tarafının üçüncü parti bağımlılıkları (FFmpeg build-deps vb.) boyutları nedeniyle submodule olarak tutulur.
 
 ## Lisans ve kaynak
 
-Bu proje **GPL-3.0** lisanslıdır (bkz. `LICENSE.txt`).
+**GPL-3.0** (bkz. `LICENSE.txt`, `host/LICENSE`, `host/NOTICE`).
 
-[Artemis Android](https://github.com/ClassicOldSong/moonlight-android) (ClassicOldSong) tabanlıdır; Artemis ise [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) (Moonlight Game Streaming Project) çatalıdır. Bu sürüm MYG Tech tarafından değiştirilmiştir: uygulama kimliği, adı, ikonu ve MyG MobileMonitor'a özgü geliştirmeler. Orijinal README: `README.upstream.md`.
+- `android/`: [Artemis Android](https://github.com/ClassicOldSong/moonlight-android) (ClassicOldSong) tabanlıdır; Artemis, [Moonlight Android](https://github.com/moonlight-stream/moonlight-android) çatalıdır.
+- `host/`: [Apollo](https://github.com/ClassicOldSong/Apollo) (ClassicOldSong) tabanlıdır; Apollo, [Sunshine](https://github.com/LizardByte/Sunshine) (LizardByte) çatalıdır.
+
+Her iki parça da MYG Tech tarafından değiştirilmiştir: ad, kimlik, ikonlar, servis adları ve MyG MobileMonitor'a özgü geliştirmeler. Orijinal README dosyaları `README.upstream.md` adıyla ilgili klasörlerde durur.
