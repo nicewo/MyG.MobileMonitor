@@ -214,6 +214,15 @@ jobs:
         with:
           global-json-file: desktop/global.json
 
+      - name: adb (Android platform-tools, USB kablo modu için)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://dl.google.com/android/repository/platform-tools-latest-windows.zip -OutFile pt.zip
+          Expand-Archive pt.zip -DestinationPath pt
+          New-Item -ItemType Directory -Force dist/adb | Out-Null
+          Copy-Item pt/platform-tools/adb.exe, pt/platform-tools/AdbWinApi.dll, pt/platform-tools/AdbWinUsbApi.dll dist/adb/
+          Get-ChildItem dist/adb
+
       - name: Build
         run: dotnet build desktop/MyG.MobileMonitor.slnx -c Release -p:Version=${{ env.VERSION }}
 
@@ -249,6 +258,7 @@ jobs:
           dotnet publish desktop/MyG.MobileMonitor/MyG.MobileMonitor.csproj -c Release -r win-x64 --self-contained true `
             -p:Version=$env:VERSION -o publish
           if (-not (Test-Path publish/engine/sunshine.exe)) { throw "engine\sunshine.exe yayın klasöründe yok" }
+          if (-not (Test-Path publish/adb/adb.exe)) { throw "adb\adb.exe yayın klasöründe yok" }
           if (Test-Path publish/apk/MyG.MobileMonitor.apk) { "APK pakette: $((Get-Item publish/apk/MyG.MobileMonitor.apk).Length) bayt" }
           else { "::warning::APK pakette yok (imza secret'ları eklenmemiş olabilir)" }
 

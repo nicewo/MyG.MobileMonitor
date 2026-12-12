@@ -150,14 +150,27 @@
 
                 <!-- Paylaşım -->
                 <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}">
-                    <DockPanel>
-                        <Button x:Name="ToggleButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" MinWidth="150"
-                                Content="Paylaşımı Başlat" Click="ToggleButton_Click"/>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock x:Name="PcNameText" FontSize="15" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="PcIpText" Foreground="{StaticResource SubText}" Margin="0,2,0,0"/>
+                    <StackPanel>
+                        <DockPanel>
+                            <Button x:Name="ToggleButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" MinWidth="150"
+                                    Content="Paylaşımı Başlat" Click="ToggleButton_Click"/>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="PcNameText" FontSize="15" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="PcIpText" Foreground="{StaticResource SubText}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <!-- Bağlantı modu -->
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <TextBlock Text="Bağlantı:" Foreground="{StaticResource SubText}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <RadioButton x:Name="ModeWifi" GroupName="Mode" Content="Wi-Fi" Foreground="{StaticResource Text}"
+                                         VerticalContentAlignment="Center" Margin="0,0,16,0" Click="Mode_Click"/>
+                            <RadioButton x:Name="ModeUsb" GroupName="Mode" Content="USB kablo" Foreground="{StaticResource Text}"
+                                         VerticalContentAlignment="Center" Click="Mode_Click"
+                                         ToolTip="Takılmasız: tablet USB ile takılınca uygulama kurulur, USB ağı açılır ve bağlanır"/>
                         </StackPanel>
-                    </DockPanel>
+                        <TextBlock x:Name="UsbStatusText" Foreground="{StaticResource Orange}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Visibility="Collapsed"/>
+                    </StackPanel>
                 </Border>
 
                 <!-- Cihaz ekle -->

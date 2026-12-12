@@ -131,6 +131,7 @@ public partial class App : System.Windows.Application
         _exiting = true;
         _window?.ShowClosingOverlay();
         await Controller.StopAsync();
+        Cleanup.StopAdb();
         if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
 
         if (applyUpdateAndRestart) Updates.ApplyAndRestart();   // süreç burada sonlanır
@@ -144,6 +145,7 @@ public partial class App : System.Windows.Application
     {
         // Oturum kapanıyor / Windows kapanıyor: beklemeden motoru kapat
         Controller.Engine.KillNow();
+        Cleanup.StopAdb();
         if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
         base.OnSessionEnding(e);
     }

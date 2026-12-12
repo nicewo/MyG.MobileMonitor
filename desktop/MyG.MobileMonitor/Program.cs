@@ -23,7 +23,7 @@ public static class Program
     {
         VelopackApp.Build()
             .OnBeforeUninstallFastCallback(_ => Safe(Cleanup.BeforeUninstall))
-            .OnBeforeUpdateFastCallback(_ => Safe(Cleanup.StopEngines))
+            .OnBeforeUpdateFastCallback(_ => Safe(() => { Cleanup.StopEngines(); Cleanup.StopAdb(); }))
             .Run();
 
         // Zaten açık bir kopya varsa onu öne getir

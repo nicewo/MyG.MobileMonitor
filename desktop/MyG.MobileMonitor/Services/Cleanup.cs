@@ -21,10 +21,24 @@ public static class Cleanup
         }
     }
 
+    /// <summary>Bizim adb sunucumuzu kapatır (USB modu).</summary>
+    public static void StopAdb()
+    {
+        if (!UsbLink.HasAdb) return;
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(UsbLink.AdbExe, "kill-server")
+            { UseShellExecute = false, CreateNoWindow = true })!;
+            p.WaitForExit(5000);
+        }
+        catch { }
+    }
+
     /// <summary>Program kaldırılırken: motor, açılış görevi ve güvenlik duvarı kuralı temizlenir.</summary>
     public static void BeforeUninstall()
     {
         StopEngines();
+        StopAdb();
         try { AutoStart.Set(false); } catch { }
         foreach (var rule in new[] { EngineHost.FirewallRuleName, QrPairingServer.FirewallRuleName })
         {

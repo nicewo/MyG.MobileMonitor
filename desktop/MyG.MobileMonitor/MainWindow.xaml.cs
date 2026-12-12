@@ -34,6 +34,8 @@ public partial class MainWindow : Window
         PcNameText.Text = _c.MachineName;
         AutoStartBox.IsChecked = AutoStart.IsEnabled();
         ShareOnLaunchBox.IsChecked = _c.Settings.StartSharingOnLaunch;
+        ModeUsb.IsChecked = _c.Settings.IsUsbMode;
+        ModeWifi.IsChecked = !_c.Settings.IsUsbMode;
 
         SourceInitialized += (_, _) => ApplyDwmStyle();
         StateChanged += (_, _) =>
@@ -80,6 +82,12 @@ public partial class MainWindow : Window
 
         var ip = _c.LocalIp;
         PcIpText.Text = ip is null ? "Ağ bağlantısı yok" : $"IP: {ip}";
+
+        ModeWifi.IsEnabled = ModeUsb.IsEnabled = s is not (EngineState.Starting or EngineState.Stopping);
+        var usbText = _c.Settings.IsUsbMode ? _c.UsbStatus : "";
+        if (_c.Settings.IsUsbMode && s != EngineState.Running) usbText = "USB modu: paylaşım başlayınca tablet kabloyla takılı olmalı.";
+        UsbStatusText.Text = usbText;
+        UsbStatusText.Visibility = string.IsNullOrEmpty(usbText) ? Visibility.Collapsed : Visibility.Visible;
 
         if (_c.Warning is null)
         {
@@ -151,6 +159,13 @@ public partial class MainWindow : Window
 
     void PinBox_PreviewTextInput(object sender, TextCompositionEventArgs e) =>
         e.Handled = !e.Text.All(char.IsDigit);
+
+    async void Mode_Click(object sender, RoutedEventArgs e)
+    {
+        ModeWifi.IsEnabled = ModeUsb.IsEnabled = false;
+        try { await _c.SetConnectionModeAsync(ModeUsb.IsChecked == true); }
+        finally { Render(); }
+    }
 
     void QrButton_Click(object sender, RoutedEventArgs e)
     {

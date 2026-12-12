@@ -39,7 +39,7 @@ public sealed class EngineHost
     }
 
     /// <summary>Motor ayar dosyasını ve tek uygulamalık apps.json'u yazar.</summary>
-    public void WriteConfig()
+    public void WriteConfig(bool usbMode)
     {
         Directory.CreateDirectory(AppSettings.DataDir);
         Directory.CreateDirectory(Path.Combine(AppSettings.DataDir, "credentials"));
@@ -55,6 +55,10 @@ public sealed class EngineHost
             .AppendLine($"log_path = {P("sunshine.log")}")
             .AppendLine($"pkey = {P("credentials/cakey.pem")}")
             .AppendLine($"cert = {P("credentials/cacert.pem")}")
+            // Wi-Fi: paket kaybına dayanıklılık için yüksek FEC + tablet ekranına yetecek bit hızı tavanı.
+            // USB kablo: kayıp yok, FEC düşük, bit hızı serbest (USB 2.0 tethering ~100+ Mbps).
+            .AppendLine(usbMode ? "fec_percentage = 10" : "fec_percentage = 35")
+            .AppendLine(usbMode ? "max_bitrate = 50000" : "max_bitrate = 15000")
             .ToString();
         File.WriteAllText(ConfFile, conf);
 

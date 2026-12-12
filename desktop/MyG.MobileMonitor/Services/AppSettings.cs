@@ -18,6 +18,13 @@ public sealed class AppSettings
     public string ApiPasswordProtected { get; set; } = "";
     public bool StartSharingOnLaunch { get; set; } = true;
 
+    /// <summary>"wifi" ya da "usb".</summary>
+    public string ConnectionMode { get; set; } = "wifi";
+    public bool IsUsbMode => ConnectionMode == "usb";
+
+    /// <summary>USB ile en az bir kez OTP gönderilip eşleştirilen cihazların adb seri numaraları.</summary>
+    public List<string> UsbPairedSerials { get; set; } = new();
+
     public static AppSettings Load()
     {
         Directory.CreateDirectory(DataDir);

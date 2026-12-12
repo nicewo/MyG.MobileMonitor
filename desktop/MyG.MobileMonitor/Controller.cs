@@ -23,6 +23,9 @@ public sealed class Controller
     EngineApi? _api;
     CancellationTokenSource? _pollCts;
     QrPairingServer? _qr;
+    UsbLink? _usb;
+
+    public string UsbStatus => _usb?.Status ?? "";
 
     public string MachineName => Environment.MachineName;
     public string? LocalIp => EngineHost.GetLocalIp();
@@ -70,7 +73,7 @@ public sealed class Controller
         {
             await Task.Run(() =>
             {
-                Engine.WriteConfig();
+                Engine.WriteConfig(Settings.IsUsbMode);
                 Engine.EnsureFirewallRule();
             });
 
@@ -115,6 +118,7 @@ public sealed class Controller
             await RefreshDevicesAsync();
             StartPolling();
             StartQrServer();
+            if (Settings.IsUsbMode) StartUsb();
         }
         catch (Exception ex)
         {
@@ -130,6 +134,7 @@ public sealed class Controller
         Set(EngineState.Stopping, "Durduruluyor…");
         _pollCts?.Cancel();
         _qr?.Stop();
+        _usb?.Stop();
         await Engine.StopAsync(_api);
         Ui(() => Devices.Clear());
         Set(EngineState.Stopped, "Paylaşım kapalı");
@@ -187,6 +192,41 @@ public sealed class Controller
             for (int i = 0; i < 5; i++) { await Task.Delay(800); await RefreshDevicesAsync(); }
         }
         return ok;
+    }
+
+    // ---- Bağlantı modu: Wi-Fi / USB kablo ----
+
+    void StartUsb()
+    {
+        _usb ??= CreateUsb();
+        _usb.Start();
+    }
+
+    UsbLink CreateUsb()
+    {
+        var u = new UsbLink(Settings, async () =>
+        {
+            if (_api is null || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalı");
+            return await _api.RequestOtpAsync();
+        });
+        u.StatusChanged += () => StateChanged?.Invoke();
+        return u;
+    }
+
+    /// <summary>Modu değiştirir; motor ayarları moda göre değiştiği için paylaşım açıksa yeniden başlatılır.</summary>
+    public async Task SetConnectionModeAsync(bool usb)
+    {
+        var mode = usb ? "usb" : "wifi";
+        if (Settings.ConnectionMode == mode) return;
+        Settings.ConnectionMode = mode;
+        Settings.Save();
+        if (!usb) _usb?.Stop();
+        if (State == EngineState.Running)
+        {
+            await StopAsync();
+            await StartAsync();
+        }
+        StateChanged?.Invoke();
     }
 
     // ---- QR ile telefon ekleme ----
