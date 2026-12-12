@@ -49,6 +49,8 @@ public sealed class EngineHost
             .AppendLine("# MyG MobileMonitor tarafından otomatik yazılır; elle değiştirmeyin.")
             .AppendLine($"sunshine_name = {Environment.MachineName}")
             .AppendLine("origin_web_ui_allowed = pc")
+            // Motorun kendi tepsi simgesi kapalı: kullanıcı yalnız MyG MobileMonitor simgesini görür
+            .AppendLine("system_tray = disabled")
             .AppendLine($"file_apps = {P("apps.json")}")
             .AppendLine($"file_state = {P("sunshine_state.json")}")
             .AppendLine($"credentials_file = {P("sunshine_state.json")}")

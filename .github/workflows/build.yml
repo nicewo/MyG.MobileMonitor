@@ -93,8 +93,7 @@ jobs:
           node --version
           cmake -B build -G Ninja -S host \
             -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF \
-            -DSUNSHINE_ENABLE_TRAY=OFF
+            -DBUILD_DOCS=OFF -DBUILD_TESTS=OFF -DBUILD_WERROR=OFF
           # -k 0: ilk hatada durma, tüm derleme hatalarını tek seferde göster
           ninja -C build -k 0
           cpack -G ZIP --config ./build/CPackConfig.cmake -B build/pkg
