@@ -188,17 +188,39 @@ public sealed class EngineHost
         }
     }
 
-    public async Task InstallDriverAsync()
+    public static string DriverLogFile => Path.Combine(AppSettings.DataDir, "driver-install.log");
+
+    /// <summary>SudoVDA'yı kurar; çıktı driver-install.log'a yazılır. Eksik dosya varsa hata mesajını döndürür.</summary>
+    public async Task<string?> InstallDriverAsync()
     {
         var script = DriverInstallScript ?? throw new FileNotFoundException("Sürücü kurulum dosyası bulunamadı.");
+        var dir = Path.GetDirectoryName(script)!;
+        var missing = new[] { "SudoVDA.dll", "nefconc.exe", "SudoVDA.inf", "sudovda.cat", "sudovda.cer" }
+            .Where(n => !File.Exists(Path.Combine(dir, n))).ToArray();
+        Directory.CreateDirectory(AppSettings.DataDir);
+        if (missing.Length > 0)
+        {
+            var msg = "Sürücü paketi eksik: " + string.Join(", ", missing) + ". Uygulamanın güncel sürümünü kurun.";
+            await File.WriteAllTextAsync(DriverLogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {msg}\r\n");
+            return msg;
+        }
         var psi = new ProcessStartInfo("cmd.exe", $"/c \"\"{script}\"\"")
         {
-            WorkingDirectory = Path.GetDirectoryName(script)!,
+            WorkingDirectory = dir,
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
         };
         using var p = Process.Start(psi)!;
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stderr = p.StandardError.ReadToEndAsync();
         await p.WaitForExitAsync();
+        await File.WriteAllTextAsync(DriverLogFile,
+            $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} exit={p.ExitCode}\r\n{await stdout}\r\n{await stderr}");
+        // Aygıtın sistemde belirmesi birkaç saniye sürebilir
+        for (int i = 0; i < 10 && !IsVirtualDisplayDriverInstalled(); i++) await Task.Delay(1000);
+        return null;
     }
 
     /// <summary>Motor exe'si için gelen bağlantı kuralını (yoksa) ekler.</summary>

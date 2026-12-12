@@ -278,10 +278,16 @@ public sealed class Controller
                 await StartAsync();
                 break;
             case WarningAction.InstallDriver:
-                await Engine.InstallDriverAsync();
+                var driverError = await Engine.InstallDriverAsync();
                 ClearWarning();
-                if (!EngineHost.IsVirtualDisplayDriverInstalled())
-                    SetWarning("Sürücü kurulumu tamamlanamadı. Bilgisayarı yeniden başlatıp tekrar deneyin.", WarningAction.None);
+                if (driverError is not null)
+                    SetWarning(driverError, WarningAction.None);
+                else if (!EngineHost.IsVirtualDisplayDriverInstalled())
+                    SetWarning("Sürücü kurulumu tamamlanamadı. Ayrıntı: driver-install.log", WarningAction.OpenDriverLog);
+                break;
+            case WarningAction.OpenDriverLog:
+                if (File.Exists(EngineHost.DriverLogFile))
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("notepad.exe", $"\"{EngineHost.DriverLogFile}\"") { UseShellExecute = true });
                 break;
             case WarningAction.OpenLog:
                 if (File.Exists(EngineHost.LogFile))
@@ -296,4 +302,4 @@ public sealed class Controller
     static void Ui(Action a) => System.Windows.Application.Current?.Dispatcher.Invoke(a);
 }
 
-public enum WarningAction { None, StopApollo, InstallDriver, OpenLog }
+public enum WarningAction { None, StopApollo, InstallDriver, OpenLog, OpenDriverLog }

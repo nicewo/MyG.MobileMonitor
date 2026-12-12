@@ -103,6 +103,7 @@ public partial class MainWindow : Window
                 WarningAction.StopApollo => "Apollo'yu durdur",
                 WarningAction.InstallDriver => "Sürücüyü kur",
                 WarningAction.OpenLog => "Kayıtları aç",
+                WarningAction.OpenDriverLog => "Ayrıntıyı aç",
                 _ => "",
             };
         }
