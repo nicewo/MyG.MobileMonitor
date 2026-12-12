@@ -100,18 +100,18 @@ jobs:
 
       - name: Paketi dist/engine'e çıkar
         if: steps.cache.outputs.cache-hit != 'true'
-        shell: bash
+        shell: pwsh
         run: |
-          set -e
-          zip=$(ls build/pkg/*.zip | head -1)
-          mkdir -p tmp-engine dist/engine
-          unzip -q "$zip" -d tmp-engine
-          exe=$(find tmp-engine -name sunshine.exe | head -1)
-          root=$(dirname "$exe")
-          cp -r "$root"/. dist/engine/
-          ls dist/engine
-          test -f dist/engine/sunshine.exe
-          test -f dist/engine/drivers/sudovda/install.bat || echo "::warning::SudoVDA sürücü dosyaları pakette yok"
+          $zip = Get-ChildItem build/pkg/*.zip | Select-Object -First 1
+          if (-not $zip) { throw "CPack ZIP paketi bulunamadı" }
+          Expand-Archive $zip.FullName -DestinationPath tmp-engine -Force
+          $exe = Get-ChildItem tmp-engine -Recurse -Filter sunshine.exe | Select-Object -First 1
+          if (-not $exe) { throw "Pakette sunshine.exe yok" }
+          New-Item -ItemType Directory -Force dist/engine | Out-Null
+          Copy-Item "$($exe.DirectoryName)\*" dist/engine -Recurse -Force
+          Get-ChildItem dist/engine
+          if (-not (Test-Path dist/engine/sunshine.exe)) { throw "dist/engine/sunshine.exe yok" }
+          if (-not (Test-Path dist/engine/drivers/sudovda/install.bat)) { "::warning::SudoVDA sürücü dosyaları pakette yok" }
 
       - name: Motoru önbelleğe kaydet
         if: steps.cache.outputs.cache-hit != 'true'
