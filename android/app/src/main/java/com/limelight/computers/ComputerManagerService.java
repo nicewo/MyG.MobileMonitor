@@ -624,7 +624,7 @@ public class ComputerManagerService extends Service {
         tuple.pollingThread.start();
     }
 
-    /** Adres, cihazın USB tethering arayüzüyle (rndis*/usb*/ncm*) aynı IPv4 alt ağında mı? */
+    /** Adres, cihazın USB tethering arayüzüyle (rndis, usb, ncm) aynı IPv4 alt ağında mı? */
     private static boolean isOnUsbTether(String address) {
         try {
             java.net.InetAddress target = java.net.InetAddress.getByName(address);
