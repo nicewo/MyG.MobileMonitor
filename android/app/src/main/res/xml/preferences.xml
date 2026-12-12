@@ -25,6 +25,19 @@
             android:summary="@string/summary_fps_list"
             android:title="@string/title_fps_list"
             app:iconSpaceReserved="false" />
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:key="checkbox_battery_saver"
+            android:summary="@string/summary_checkbox_battery_saver"
+            android:title="@string/title_checkbox_battery_saver"
+            app:iconSpaceReserved="false" />
+        <CheckBoxPreference
+            android:defaultValue="true"
+            android:dependency="checkbox_battery_saver"
+            android:key="checkbox_battery_saver_30fps"
+            android:summary="@string/summary_checkbox_battery_saver_30fps"
+            android:title="@string/title_checkbox_battery_saver_30fps"
+            app:iconSpaceReserved="false" />
         <com.limelight.preferences.SeekBarPreference
             android:dialogMessage="@string/summary_seekbar_bitrate"
             android:key="seekbar_bitrate_kbps"

@@ -47,6 +47,7 @@ import com.limelight.utils.Dialog;
 import com.limelight.utils.ExternalDisplayControlActivity;
 import com.limelight.utils.MouseModeOption;
 import com.limelight.utils.PanZoomHandler;
+import com.limelight.utils.BatterySaver;
 import com.limelight.utils.PerformanceDataTracker;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
@@ -177,6 +178,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private KeyBoardLayoutController keyBoardLayoutController;
 
     private PreferenceConfiguration prefConfig;
+
+    private BatterySaver batterySaver; // MyG pil koruma
     private SharedPreferences tombstonePrefs;
 
     private int displayWidth;
@@ -744,6 +747,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         if (prefConfig.onscreenController) {
             // If we're using OSC, always set at least gamepad 1.
             gamepadMask |= 1;
+        }
+
+        // MyG pil koruma: pil kritik ve şarj yetmiyorsa bu bağlantıyı 30 FPS ile kur
+        // (bağlantı ortasında değiştirmek sanal ekranı yeniden kurar, pencereler ana ekrana kaçar; o yüzden yalnız başlangıçta)
+        if (prefConfig.batterySaver && prefConfig.batterySaver30Fps && prefConfig.fps > 30
+                && BatterySaver.isCriticalNow(this)) {
+            LimeLog.info("BatterySaver: battery critical, streaming at 30 FPS instead of " + prefConfig.fps);
+            prefConfig.fps = 30;
+            Toast.makeText(this, getString(R.string.battery_saver_30fps_toast), Toast.LENGTH_LONG).show();
         }
 
         // Set to the optimal mode for streaming
@@ -1702,6 +1714,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     protected void onDestroy() {
         super.onDestroy();
 
+        if (batterySaver != null) {
+            batterySaver.stop();
+            batterySaver = null;
+        }
+
         instance = null;
         timerHandler.removeCallbacksAndMessages(null);
 
@@ -1743,7 +1760,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // MyG pil koruma: yayın ekranı öndeyken pili izle, gerekirse parlaklığı kademeli kıs
+        if (prefConfig != null && prefConfig.batterySaver) {
+            if (batterySaver == null) batterySaver = new BatterySaver(this);
+            batterySaver.start();
+        }
+    }
+
+    @Override
     protected void onPause() {
+        if (batterySaver != null) batterySaver.stop();
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {

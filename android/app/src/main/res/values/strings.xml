@@ -743,4 +743,11 @@
 
     <string name="title_checkbox_full_screen">Enable Full Screen</string>
     <string name="summary_checkbox_full_screen">Hide system bars with immersive mode</string>
+    <!-- MyG MobileMonitor battery saver -->
+    <string name="title_checkbox_battery_saver">Battery saver</string>
+    <string name="summary_checkbox_battery_saver" formatted="false">If the tablet is not charging or the charger cannot keep up, gradually dims the stream screen below 40% battery (60%, 35%, minimum at 15%). Restores when charging catches up.</string>
+    <string name="title_checkbox_battery_saver_30fps">30 FPS when battery is critical</string>
+    <string name="summary_checkbox_battery_saver_30fps" formatted="false">Below 15% battery and not charging, the next connection is made at 30 FPS. Static content looks the same; fast mouse movement is slightly less smooth.</string>
+    <string name="battery_saver_critical_toast">Battery critical (%1$d%%): screen dimmed. Plug in a stronger charger.</string>
+    <string name="battery_saver_30fps_toast">Battery critical: this connection uses 30 FPS to save power.</string>
 </resources>

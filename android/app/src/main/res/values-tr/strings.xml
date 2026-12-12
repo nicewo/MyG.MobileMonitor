@@ -275,4 +275,11 @@
     <string name="title_enable_commit_text">Commit-text girişini etkinleştir (kaydırma/sesli)</string>
     <string name="summary_enable_commit_text">Yazılım klavyelerinden çok karakterli metni iletir (sürükleyerek yazma, tahminler, sesli dikte). Tuş bazlı girişe ihtiyaç duyan oyunlarda sorun yaratabilir.</string>
     <string name="summary_software_update">MyG Tech sürümü - en yeni sürüm için GitHub Releases sayfasına gidin</string>
+    <!-- MyG MobileMonitor pil koruma -->
+    <string name="title_checkbox_battery_saver">Pil koruma</string>
+    <string name="summary_checkbox_battery_saver" formatted="false">Tablet şarjda değilse ya da şarj aleti tüketime yetmiyorsa, pil %40\'ın altına inince yayın ekranının parlaklığını kademeli olarak kısar (%60, %35, %15\'te en düşük). Şarj yetişince eski haline döner.</string>
+    <string name="title_checkbox_battery_saver_30fps">Pil kritikken 30 FPS</string>
+    <string name="summary_checkbox_battery_saver_30fps" formatted="false">Pil %15\'in altında ve şarj olmuyorsa sonraki bağlantı 30 FPS ile kurulur. Duran içerik aynı görünür, hızlı fare hareketi biraz daha az akıcı olur.</string>
+    <string name="battery_saver_critical_toast">Pil kritik (%%%1$d): ekran kısıldı. Daha güçlü bir şarj aleti takın.</string>
+    <string name="battery_saver_30fps_toast">Pil kritik: bu bağlantı pil için 30 FPS ile kuruldu.</string>
 </resources>
