@@ -151,6 +151,19 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
         // Set default preferences if we've never been run
         PreferenceManager.setDefaultValues(this, R.xml.preferences, false);
 
+        // MyG: bir kerelik — eski varsayılan 1280x720 kaldıysa cihazın kendi çözünürlüğüne geç (16:10 tablette siyah bant olmasın)
+        {
+            android.content.SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(this);
+            if (!p.getBoolean("myg_native_res_v1", false)) {
+                String res = p.getString("list_resolution", null);
+                android.content.SharedPreferences.Editor e = p.edit().putBoolean("myg_native_res_v1", true);
+                if (res == null || res.equals(PreferenceConfiguration.DEFAULT_RESOLUTION)) {
+                    e.putString("list_resolution", PreferenceConfiguration.getDefaultResolution(this));
+                }
+                e.apply();
+            }
+        }
+
         // Set the correct layout for the PC grid
         pcGridAdapter.updateLayoutWithPreferences(this, PreferenceConfiguration.readPreferences(this));
 

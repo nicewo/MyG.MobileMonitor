@@ -402,6 +402,25 @@ public class PreferenceConfiguration {
     private static final String NUMBER_PAN_OFFSET_X = "number_pan_offset_x";
     private static final String NUMBER_PAN_OFFSET_Y = "number_pan_offset_y";
 
+    /**
+     * Kullanıcı çözünürlük seçmediyse cihazın kendi ekranı (yatay: uzun kenar x kısa kenar).
+     * PC'deki sanal ekran bu çözünürlükte açılır, böylece 16:10 tabletlerde üstte/altta siyah bant kalmaz.
+     */
+    public static String getDefaultResolution(Context context) {
+        try {
+            android.view.WindowManager wm = (android.view.WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            wm.getDefaultDisplay().getRealMetrics(dm);
+            int w = Math.max(dm.widthPixels, dm.heightPixels) & ~1;   // kodlayıcılar çift boyut ister
+            int h = Math.min(dm.widthPixels, dm.heightPixels) & ~1;
+            if (w >= 640 && h >= 360) {
+                return w + "x" + h;
+            }
+        } catch (Exception ignored) {
+        }
+        return DEFAULT_RESOLUTION;
+    }
+
     public static boolean isNativeResolution(int width, int height) {
         // It's not a native resolution if it matches an existing resolution option
         if (width == 640 && height == 360) {
@@ -588,7 +607,7 @@ public class PreferenceConfiguration {
     public static int getDefaultBitrate(Context context) {
         SharedPreferences prefs = ProfilesManager.getInstance().getOverlayingSharedPreferences(context);
         return getDefaultBitrate(
-                prefs.getString(RESOLUTION_PREF_STRING, DEFAULT_RESOLUTION),
+                prefs.getString(RESOLUTION_PREF_STRING, getDefaultResolution(context)),
                 prefs.getString(FPS_PREF_STRING, DEFAULT_FPS));
     }
 
@@ -796,7 +815,7 @@ private static int getFramePacingValue(Context context) {
         }
         else {
             // Use the new preference location
-            String resStr = prefs.getString(RESOLUTION_PREF_STRING, PreferenceConfiguration.DEFAULT_RESOLUTION);
+            String resStr = prefs.getString(RESOLUTION_PREF_STRING, getDefaultResolution(context));
 
             // Convert legacy resolution strings to the new style
             if (!resStr.contains("x")) {
