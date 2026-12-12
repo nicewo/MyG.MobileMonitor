@@ -157,7 +157,7 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
             if (!p.getBoolean("myg_native_res_v1", false)) {
                 String res = p.getString("list_resolution", null);
                 android.content.SharedPreferences.Editor e = p.edit().putBoolean("myg_native_res_v1", true);
-                if (res == null || res.equals(PreferenceConfiguration.DEFAULT_RESOLUTION)) {
+                if (res == null || res.equals(PreferenceConfiguration.RES_720P)) {
                     e.putString("list_resolution", PreferenceConfiguration.getDefaultResolution(this));
                 }
                 e.apply();
