@@ -10,7 +10,7 @@ namespace MyG.MobileMonitor.Services;
 /// Akış (tablet takılınca, her şey otomatik):
 ///  1) adb ile cihaz görülür (tablette "USB hata ayıklama" bir kere açılmış ve PC'ye izin verilmiş olmalı)
 ///  2) uygulama yoksa ya da PC'dekinden eskiyse PC paketindeki APK kurulur
-///  3) USB tethering açılır (svc usb setFunctions rndis), PC'de RNDIS ağı belirir
+///  3) USB tethering açılır (Ayarlar'daki anahtara adb ile dokunulur; yedek: svc usb), PC'de RNDIS ağı belirir
 ///  4) PC'nin internetini tablete kaçırmasın diye RNDIS ağının önceliği en düşüğe çekilir
 ///  5) tablet uygulaması kablodaki PC IP'siyle açılır; ilk seferde OTP ile PIN'siz eşleşir
 /// </summary>
@@ -127,11 +127,15 @@ public sealed class UsbLink
         if (rndis is null)
         {
             SetStatus($"{model}: USB ağı açılıyor…");
-            await Shell(ct, serial, "svc usb setFunctions rndis");
-            rndis = await WaitRndisAsync(ct, TimeSpan.FromSeconds(12));
+            // "svc usb setFunction(s) rndis" yalnız USB modunu değiştirir, tethering'i (DHCP/IP) başlatmaz ve
+            // adb'yi düşürebilir. Her sürümde çalışan yol: Ayarlar'daki "USB tethering" anahtarına dokunmak.
+            if (await TryUiTetherAsync(ct, serial))
+                rndis = await WaitRndisAsync(ct, TimeSpan.FromSeconds(15));
             if (rndis is null)
             {
-                await Shell(ct, serial, "svc usb setFunction rndis");      // eski Android'ler
+                SetStatus($"{model}: USB ağı açılıyor (yedek yöntem)…");
+                var sdk = int.TryParse((await Shell(ct, serial, "getprop ro.build.version.sdk")).Trim(), out var v) ? v : 0;
+                await Shell(ct, serial, sdk >= 28 ? "svc usb setFunctions rndis" : "svc usb setFunction rndis,adb");
                 rndis = await WaitRndisAsync(ct, TimeSpan.FromSeconds(12));
             }
             if (rndis is null)
@@ -202,12 +206,50 @@ public sealed class UsbLink
         return m.Success && int.TryParse(m.Groups[1].Value, out var v) ? v : null;
     }
 
+    static readonly System.Text.RegularExpressions.Regex TetherLabel = new(
+        @"<node\b[^>]*?\btext=""(?<t>[^""]*)""[^>]*?\bbounds=""\[(?<x1>\d+),(?<y1>\d+)\]\[(?<x2>\d+),(?<y2>\d+)\]""",
+        System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Tablette Ayarlar → Bağlantı paylaşımı'nı açıp "USB tethering" satırına dokunur (ekran kilidi PIN'siz olmalı).</summary>
+    async Task<bool> TryUiTetherAsync(CancellationToken ct, string serial)
+    {
+        await Shell(ct, serial, "input keyevent KEYCODE_WAKEUP");
+        await Shell(ct, serial, "wm dismiss-keyguard");
+        await Shell(ct, serial, "input keyevent 82");
+        var r = await Shell(ct, serial, "am start -W -n com.android.settings/.TetherSettings");
+        if (r.Contains("Error", StringComparison.OrdinalIgnoreCase))
+            r = await Shell(ct, serial, "am start -W -n 'com.android.settings/.Settings$TetherSettingsActivity'");
+        if (r.Contains("Error", StringComparison.OrdinalIgnoreCase)) return false;
+        await Task.Delay(1500, ct);
+
+        await Shell(ct, serial, "uiautomator dump /sdcard/myg_ui.xml");
+        var xml = await Shell(ct, serial, "cat /sdcard/myg_ui.xml");
+        await Shell(ct, serial, "rm -f /sdcard/myg_ui.xml");
+
+        foreach (System.Text.RegularExpressions.Match m in TetherLabel.Matches(xml))
+        {
+            var t = m.Groups["t"].Value;
+            if (!t.Contains("USB", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!(t.Contains("tether", StringComparison.OrdinalIgnoreCase) || t.Contains("paylaş", StringComparison.OrdinalIgnoreCase))) continue;
+            var x = (int.Parse(m.Groups["x1"].Value) + int.Parse(m.Groups["x2"].Value)) / 2;
+            var y = (int.Parse(m.Groups["y1"].Value) + int.Parse(m.Groups["y2"].Value)) / 2;
+            await Shell(ct, serial, $"input tap {x} {y}");
+            await Task.Delay(2500, ct);
+            await Shell(ct, serial, "input keyevent KEYCODE_HOME");
+            return true;
+        }
+        await Shell(ct, serial, "input keyevent KEYCODE_HOME");
+        return false;
+    }
+
     static async Task<string> Adb(CancellationToken ct, params string[] args)
     {
         var psi = new ProcessStartInfo(AdbExe)
         {
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true,
+            // Tablet çıktısı UTF-8 (ör. "USB bağlantı paylaşımı"); konsol kod sayfasıyla okunursa Türkçe harfler bozulur
+            StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
