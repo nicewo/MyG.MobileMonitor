@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <PackageReference Include="Velopack" />
+    <PackageReference Include="QRCoder" />
   </ItemGroup>
 
   <ItemGroup>
@@ -40,6 +41,12 @@
   <!-- Yayın motoru: CI'da ..\..\dist\engine altına çıkarılır, çıktı ve yayın klasöründe engine\ olarak yer alır -->
   <ItemGroup Condition="Exists('..\..\dist\engine\sunshine.exe')">
     <None Include="..\..\dist\engine\**\*" LinkBase="engine"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Android uygulaması: CI'da ..\..\dist\apk altına konur; PC uygulaması QR ile telefona sunar -->
+  <ItemGroup Condition="Exists('..\..\dist\apk\MyG.MobileMonitor.apk')">
+    <None Include="..\..\dist\apk\MyG.MobileMonitor.apk" Link="apk\MyG.MobileMonitor.apk"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 

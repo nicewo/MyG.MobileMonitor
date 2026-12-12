@@ -11,8 +11,8 @@ android {
         minSdk 21
         targetSdk 34
 
-        versionName "1.0.0"
-        versionCode = 1
+        versionName System.getenv("MYG_VERSION_NAME") ?: "1.0.0"
+        versionCode = (System.getenv("MYG_VERSION_CODE") ?: "1").toInteger()
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
         ndk.debugSymbolLevel = 'FULL'
@@ -93,6 +93,20 @@ android {
         }
     }
 
+    // Yayın imzası: CI'da GitHub Secrets'tan gelir (MYG_KEYSTORE_FILE, MYG_KEYSTORE_PASSWORD, MYG_KEY_ALIAS, MYG_KEY_PASSWORD).
+    // Değişkenler yoksa (yerel derleme) release APK imzasız kalır.
+    signingConfigs {
+        release {
+            def ks = System.getenv("MYG_KEYSTORE_FILE")
+            if (ks != null && new File(ks).exists()) {
+                storeFile file(ks)
+                storePassword System.getenv("MYG_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("MYG_KEY_ALIAS")
+                keyPassword System.getenv("MYG_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix ".debug"
@@ -104,6 +118,9 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
         release {
+            if (System.getenv("MYG_KEYSTORE_FILE") != null) {
+                signingConfig signingConfigs.release
+            }
             resValue "string", "app_label", "MyG MobileMonitor"
             resValue "string", "app_label_root", "MyG MobileMonitor (Root)"
             resValue "string", "app_label_game", "MyG MobileMonitor (Game)"
@@ -124,6 +141,8 @@ android {
             enable true
             reset()
             include "x86", "x86_64", "armeabi-v7a", "arm64-v8a"
+            // Tek dosyada tüm işlemciler: PC uygulaması QR ile telefona bunu sunar
+            universalApk true
         }
     }
 

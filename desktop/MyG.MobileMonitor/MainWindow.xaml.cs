@@ -76,6 +76,7 @@ public partial class MainWindow : Window
         ToggleButton.Background = s == EngineState.Running ? Res("Red") : Res("Blue");
         ToggleButton.IsEnabled = s is not (EngineState.Starting or EngineState.Stopping) && _c.Engine.EngineExe is not null;
         PairButton.IsEnabled = s == EngineState.Running;
+        QrButton.IsEnabled = s == EngineState.Running;
 
         var ip = _c.LocalIp;
         PcIpText.Text = ip is null ? "Ağ bağlantısı yok" : $"IP: {ip}";
@@ -150,6 +151,12 @@ public partial class MainWindow : Window
 
     void PinBox_PreviewTextInput(object sender, TextCompositionEventArgs e) =>
         e.Handled = !e.Text.All(char.IsDigit);
+
+    void QrButton_Click(object sender, RoutedEventArgs e)
+    {
+        var w = new QrWindow(_c) { Owner = this };
+        w.ShowDialog();
+    }
 
     async void PairButton_Click(object sender, RoutedEventArgs e)
     {

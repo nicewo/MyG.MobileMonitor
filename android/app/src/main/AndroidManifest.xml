@@ -187,7 +187,8 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="art" />
+                <!-- MyG MobileMonitor eşleştirme bağlantısı: mygmm://IP:PORT?pin=OTP&passphrase=..&name=.. (PC uygulamasındaki QR) -->
+                <data android:scheme="mygmm" />
             </intent-filter>
         </activity>
         <activity

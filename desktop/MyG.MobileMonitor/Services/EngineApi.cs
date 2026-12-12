@@ -105,6 +105,20 @@ public sealed class EngineApi : IDisposable
             undo = Array.Empty<object>(),
         }, ct);
 
+    /// <summary>
+    /// QR ile PIN'siz eşleştirme: motordan 3 dakika geçerli tek kullanımlık OTP ister.
+    /// Telefon mygmm://IP:PORT?pin=OTP&amp;passphrase=... bağlantısıyla gelince PIN sorulmadan eşleşir.
+    /// </summary>
+    public async Task<(string otp, string passphrase)> RequestOtpAsync(CancellationToken ct = default)
+    {
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+        var passphrase = System.Security.Cryptography.RandomNumberGenerator.GetString(chars, 8);
+        var node = await CallAsync(HttpMethod.Post, "api/otp", new { passphrase, deviceName = "" }, ct);
+        var otp = node?["otp"]?.GetValue<string>();
+        if (string.IsNullOrEmpty(otp)) throw new InvalidOperationException(node?["message"]?.ToString() ?? "OTP alınamadı");
+        return (otp, passphrase);
+    }
+
     public Task DisconnectAsync(string uuid, CancellationToken ct = default) =>
         CallAsync(HttpMethod.Post, "api/clients/disconnect", new { uuid }, ct);
 

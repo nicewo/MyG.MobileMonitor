@@ -165,7 +165,11 @@
                     <StackPanel>
                         <TextBlock Text="Cihaz ekle" FontSize="15" FontWeight="SemiBold"/>
                         <TextBlock Foreground="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,4,0,10"
-                                   Text="Tablette MyG MobileMonitor'u aç, listede bu PC'ye dokun. Ekranda çıkan 4 haneli PIN'i buraya yaz."/>
+                                   Text="QR'ı telefonla okut: uygulama yüklüyse doğrudan eşleşir, yüklü değilse kurulumu açar."/>
+                        <Button x:Name="QrButton" Style="{StaticResource Btn}" Content="QR ile ekle" HorizontalAlignment="Stretch"
+                                Margin="0,0,0,12" Click="QrButton_Click"/>
+                        <TextBlock Foreground="{StaticResource SubText}" TextWrapping="Wrap" Margin="0,0,0,8" FontSize="12"
+                                   Text="Ya da PIN ile: tablette bu PC'ye dokun, çıkan 4 haneli PIN'i yaz."/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="90"/>

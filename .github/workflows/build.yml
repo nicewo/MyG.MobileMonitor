@@ -1,6 +1,7 @@
 name: build
 
-# PC tarafı: yayın motoru (host/, C++ MSYS2) + MyG.MobileMonitor.exe (desktop/, WPF) → Velopack → GitHub Release.
+# PC tarafı: yayın motoru (host/, C++ MSYS2) + Android APK (android/) + MyG.MobileMonitor.exe (desktop/, WPF) → Velopack → GitHub Release.
+# APK PC kurulumunun içine gömülür; PC uygulaması QR ile telefona sunar.
 #
 # - Motor derlemesi uzun sürer (~30-60 dk); host/ klasörünün git ağacına (submodule sürümleri dahil) göre
 #   önbelleğe alınır, yalnızca host/ değişince yeniden derlenir.
@@ -126,9 +127,71 @@ jobs:
           path: dist/engine
           retention-days: 7
 
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" > /dev/null
+
+      - name: İmza anahtarı (GitHub Secrets)
+        id: sign
+        env:
+          KS_B64: ${{ secrets.MYG_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "::warning::MYG_KEYSTORE_BASE64 secret yok: APK imzalanamaz, PC paketine eklenmeyecek."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/myg.jks"
+          echo "MYG_KEYSTORE_FILE=$RUNNER_TEMP/myg.jks" >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: APK derle
+        working-directory: android
+        env:
+          MYG_VERSION_NAME: ${{ env.VERSION }}
+          MYG_VERSION_CODE: ${{ github.run_number }}
+          MYG_KEYSTORE_PASSWORD: ${{ secrets.MYG_KEYSTORE_PASSWORD }}
+          MYG_KEY_ALIAS: ${{ secrets.MYG_KEY_ALIAS }}
+          MYG_KEY_PASSWORD: ${{ secrets.MYG_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleNonRoot_gameRelease --no-daemon --stacktrace
+
+      - name: Universal APK'yı ayır
+        if: steps.sign.outputs.signed == 'true'
+        shell: bash
+        run: |
+          set -e
+          apk=$(find android/app/build/outputs/apk -name "*universal-release.apk" | head -1)
+          test -n "$apk" || { echo "::error::universal release APK bulunamadı"; find android/app/build/outputs/apk -name "*.apk"; exit 1; }
+          mkdir -p dist/apk
+          cp "$apk" dist/apk/MyG.MobileMonitor.apk
+          ls -la dist/apk
+
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: android-apk
+          path: dist/apk
+          retention-days: 7
+
   desktop:
     name: MyG.MobileMonitor.exe + Release
-    needs: engine
+    needs: [engine, android]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -140,6 +203,12 @@ jobs:
         with:
           name: engine-win64
           path: dist/engine
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true # imza secret'ı yoksa APK üretilmez; PC uygulaması GitHub bağlantısı gösterir
+        with:
+          name: android-apk
+          path: dist/apk
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -164,7 +233,7 @@ jobs:
             echo "Önceki release yok: ilk release yayınlanacak." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          app=$(git diff --name-only "$last" HEAD | grep -E '^(desktop/|host/|\.gitmodules$)' || true)
+          app=$(git diff --name-only "$last" HEAD | grep -E '^(desktop/|host/|android/|\.gitmodules$)' || true)
           if [ -n "$app" ]; then
             echo "release=true" >> "$GITHUB_OUTPUT"
             { echo "**$last** sonrası PC uygulaması değişti → release yayınlanacak:"; echo '```'; echo "$app" | head -50; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
@@ -180,6 +249,8 @@ jobs:
           dotnet publish desktop/MyG.MobileMonitor/MyG.MobileMonitor.csproj -c Release -r win-x64 --self-contained true `
             -p:Version=$env:VERSION -o publish
           if (-not (Test-Path publish/engine/sunshine.exe)) { throw "engine\sunshine.exe yayın klasöründe yok" }
+          if (Test-Path publish/apk/MyG.MobileMonitor.apk) { "APK pakette: $((Get-Item publish/apk/MyG.MobileMonitor.apk).Length) bayt" }
+          else { "::warning::APK pakette yok (imza secret'ları eklenmemiş olabilir)" }
 
       - name: Install vpk
         if: steps.changes.outputs.release == 'true'
@@ -206,3 +277,9 @@ jobs:
           --publish --releaseName "MyG MobileMonitor v${{ env.VERSION }}" --tag v${{ env.VERSION }}
           --targetCommitish ${{ github.sha }}
           --token ${{ secrets.GITHUB_TOKEN }}
+
+      - name: APK'yı Release'e ekle (telefona doğrudan indirme için)
+        if: steps.changes.outputs.release == 'true' && hashFiles('dist/apk/MyG.MobileMonitor.apk') != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload v${{ env.VERSION }} dist/apk/MyG.MobileMonitor.apk --repo ${{ github.repository }} --clobber

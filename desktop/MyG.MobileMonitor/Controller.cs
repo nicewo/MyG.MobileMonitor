@@ -22,6 +22,7 @@ public sealed class Controller
 
     EngineApi? _api;
     CancellationTokenSource? _pollCts;
+    QrPairingServer? _qr;
 
     public string MachineName => Environment.MachineName;
     public string? LocalIp => EngineHost.GetLocalIp();
@@ -113,6 +114,7 @@ public sealed class Controller
             Set(EngineState.Running, "Paylaşım açık");
             await RefreshDevicesAsync();
             StartPolling();
+            StartQrServer();
         }
         catch (Exception ex)
         {
@@ -127,6 +129,7 @@ public sealed class Controller
         if (State is EngineState.Stopped or EngineState.Error && !Engine.IsRunning) return;
         Set(EngineState.Stopping, "Durduruluyor…");
         _pollCts?.Cancel();
+        _qr?.Stop();
         await Engine.StopAsync(_api);
         Ui(() => Devices.Clear());
         Set(EngineState.Stopped, "Paylaşım kapalı");
@@ -185,6 +188,35 @@ public sealed class Controller
         }
         return ok;
     }
+
+    // ---- QR ile telefon ekleme ----
+
+    void StartQrServer()
+    {
+        try
+        {
+            _qr ??= new QrPairingServer(async () =>
+            {
+                if (_api is null || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalı");
+                return await _api.RequestOtpAsync();
+            });
+            _qr.Start();
+        }
+        catch (Exception ex)
+        {
+            SetWarning($"QR sunucusu açılamadı (port {QrPairingServer.Port}): {ex.Message}", WarningAction.None);
+        }
+    }
+
+    /// <summary>Telefonun okutacağı QR adresi (10 dk geçerli). Paylaşım kapalıysa ya da ağ yoksa null.</summary>
+    public string? OpenQrSession()
+    {
+        if (State != EngineState.Running || LocalIp is not { } ip) return null;
+        if (_qr is not { IsRunning: true }) StartQrServer();
+        return _qr?.NewSession(ip);
+    }
+
+    public void CloseQrSession() => _qr?.EndSession();
 
     public async Task DisconnectAsync(PairedDevice d) { if (_api is not null) await _api.DisconnectAsync(d.Uuid); }
 

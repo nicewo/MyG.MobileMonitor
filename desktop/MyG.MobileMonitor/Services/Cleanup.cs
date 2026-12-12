@@ -26,13 +26,16 @@ public static class Cleanup
     {
         StopEngines();
         try { AutoStart.Set(false); } catch { }
-        try
+        foreach (var rule in new[] { EngineHost.FirewallRuleName, QrPairingServer.FirewallRuleName })
         {
-            using var p = Process.Start(new ProcessStartInfo("netsh.exe",
-                $"advfirewall firewall delete rule name=\"{EngineHost.FirewallRuleName}\"")
-            { UseShellExecute = false, CreateNoWindow = true })!;
-            p.WaitForExit(10000);
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo("netsh.exe",
+                    $"advfirewall firewall delete rule name=\"{rule}\"")
+                { UseShellExecute = false, CreateNoWindow = true })!;
+                p.WaitForExit(10000);
+            }
+            catch { }
         }
-        catch { }
     }
 }
