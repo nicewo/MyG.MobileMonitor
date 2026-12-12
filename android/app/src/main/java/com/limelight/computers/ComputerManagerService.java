@@ -624,6 +624,43 @@ public class ComputerManagerService extends Service {
         tuple.pollingThread.start();
     }
 
+    /** Adres, cihazın USB tethering arayüzüyle (rndis*/usb*/ncm*) aynı IPv4 alt ağında mı? */
+    private static boolean isOnUsbTether(String address) {
+        try {
+            java.net.InetAddress target = java.net.InetAddress.getByName(address);
+            if (!(target instanceof Inet4Address)) {
+                return false;
+            }
+            byte[] t = target.getAddress();
+            java.util.Enumeration<java.net.NetworkInterface> ifs = java.net.NetworkInterface.getNetworkInterfaces();
+            while (ifs != null && ifs.hasMoreElements()) {
+                java.net.NetworkInterface nif = ifs.nextElement();
+                String n = nif.getName();
+                if (n == null || !nif.isUp() || !(n.startsWith("rndis") || n.startsWith("usb") || n.startsWith("ncm"))) {
+                    continue;
+                }
+                for (java.net.InterfaceAddress ia : nif.getInterfaceAddresses()) {
+                    if (!(ia.getAddress() instanceof Inet4Address)) {
+                        continue;
+                    }
+                    byte[] a = ia.getAddress().getAddress();
+                    int prefix = ia.getNetworkPrefixLength();
+                    if (prefix <= 0 || prefix > 32) {
+                        prefix = 24;
+                    }
+                    int mask = prefix == 32 ? -1 : ~((1 << (32 - prefix)) - 1);
+                    int ai = ((a[0] & 0xff) << 24) | ((a[1] & 0xff) << 16) | ((a[2] & 0xff) << 8) | (a[3] & 0xff);
+                    int ti = ((t[0] & 0xff) << 24) | ((t[1] & 0xff) << 16) | ((t[2] & 0xff) << 8) | (t[3] & 0xff);
+                    if ((ai & mask) == (ti & mask)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
     private ComputerDetails parallelPollPc(ComputerDetails details) throws InterruptedException {
         ParallelPollTuple localInfo = new ParallelPollTuple(details.localAddress, details);
         ParallelPollTuple manualInfo = new ParallelPollTuple(details.manualAddress, details);
@@ -638,52 +675,31 @@ public class ComputerManagerService extends Service {
         startParallelPollThread(remoteInfo, uniqueAddresses);
         startParallelPollThread(ipv6Info, uniqueAddresses);
 
+        // MyG: tablet USB kabloyla bağlıysa (USB tethering: rndis0) PC'nin kablodaki adresi önce denenir.
+        // Yoksa mDNS ile bulunan Wi-Fi adresi her zaman kazanır ve yayın kablo yerine Wi-Fi'dan akar.
+        java.util.List<ParallelPollTuple> order = new java.util.ArrayList<>();
+        for (ParallelPollTuple t : new ParallelPollTuple[]{localInfo, manualInfo, remoteInfo, ipv6Info}) {
+            if (t.address != null && isOnUsbTether(t.address.address)) {
+                order.add(t);
+            }
+        }
+        for (ParallelPollTuple t : new ParallelPollTuple[]{localInfo, manualInfo, remoteInfo, ipv6Info}) {
+            if (!order.contains(t)) {
+                order.add(t);
+            }
+        }
+
         try {
-            // Check local first
-            synchronized (localInfo) {
-                while (!localInfo.complete) {
-                    localInfo.wait();
-                }
+            for (ParallelPollTuple t : order) {
+                synchronized (t) {
+                    while (!t.complete) {
+                        t.wait();
+                    }
 
-                if (localInfo.returnedDetails != null) {
-                    localInfo.returnedDetails.activeAddress = localInfo.address;
-                    return localInfo.returnedDetails;
-                }
-            }
-
-            // Now manual
-            synchronized (manualInfo) {
-                while (!manualInfo.complete) {
-                    manualInfo.wait();
-                }
-
-                if (manualInfo.returnedDetails != null) {
-                    manualInfo.returnedDetails.activeAddress = manualInfo.address;
-                    return manualInfo.returnedDetails;
-                }
-            }
-
-            // Now remote IPv4
-            synchronized (remoteInfo) {
-                while (!remoteInfo.complete) {
-                    remoteInfo.wait();
-                }
-
-                if (remoteInfo.returnedDetails != null) {
-                    remoteInfo.returnedDetails.activeAddress = remoteInfo.address;
-                    return remoteInfo.returnedDetails;
-                }
-            }
-
-            // Now global IPv6
-            synchronized (ipv6Info) {
-                while (!ipv6Info.complete) {
-                    ipv6Info.wait();
-                }
-
-                if (ipv6Info.returnedDetails != null) {
-                    ipv6Info.returnedDetails.activeAddress = ipv6Info.address;
-                    return ipv6Info.returnedDetails;
+                    if (t.returnedDetails != null) {
+                        t.returnedDetails.activeAddress = t.address;
+                        return t.returnedDetails;
+                    }
                 }
             }
         } finally {
