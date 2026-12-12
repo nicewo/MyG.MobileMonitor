@@ -9,7 +9,7 @@ namespace MyG.MobileMonitor.Services;
 /// bunun yerine tabletin USB tethering'i (RNDIS) açılır ve kablo üzerinden gerçek bir ağ kurulur.
 /// Akış (tablet takılınca, her şey otomatik):
 ///  1) adb ile cihaz görülür (tablette "USB hata ayıklama" bir kere açılmış ve PC'ye izin verilmiş olmalı)
-///  2) uygulama yoksa PC paketindeki APK kurulur
+///  2) uygulama yoksa ya da PC'dekinden eskiyse PC paketindeki APK kurulur
 ///  3) USB tethering açılır (svc usb setFunctions rndis), PC'de RNDIS ağı belirir
 ///  4) PC'nin internetini tablete kaçırmasın diye RNDIS ağının önceliği en düşüğe çekilir
 ///  5) tablet uygulaması kablodaki PC IP'siyle açılır; ilk seferde OTP ile PIN'siz eşleşir
@@ -109,6 +109,19 @@ public sealed class UsbLink
             var r = await Adb(ct, "-s", serial, "install", "-r", QrPairingServer.ApkPath);
             if (!r.Contains("Success")) { SetStatus($"{model}: uygulama kurulamadı. {Last(r)}"); return; }
         }
+        else if (QrPairingServer.HasApk && QrPairingServer.ApkVersion is { } apk &&
+                 await InstalledVersionCodeAsync(ct, serial) is { } current && current < apk.code)
+        {
+            // Tablettaki sürüm PC'dekinden eski: sessizce güncelle (-r ayarları ve eşleşmeyi korur)
+            SetStatus($"{model}: uygulama güncelleniyor ({apk.name})…");
+            var r = await Adb(ct, "-s", serial, "install", "-r", QrPairingServer.ApkPath);
+            if (!r.Contains("Success"))
+            {
+                // Farklı imzalı eski kurulum vb. — bağlantıyı engellemesin, eski sürümle devam et
+                SetStatus($"{model}: güncelleme kurulamadı, mevcut sürümle devam ediliyor. {Last(r)}");
+                await Task.Delay(3000, ct);
+            }
+        }
 
         // 3) USB tethering
         if (rndis is null)
@@ -180,6 +193,14 @@ public sealed class UsbLink
     }
 
     Task<string> Shell(CancellationToken ct, string serial, string command) => Adb(ct, "-s", serial, "shell", command);
+
+    /// <summary>Tablette kurulu uygulamanın versionCode'u ("versionCode=10 minSdk=21 targetSdk=34"). Okunamazsa null.</summary>
+    async Task<int?> InstalledVersionCodeAsync(CancellationToken ct, string serial)
+    {
+        var o = await Shell(ct, serial, $"dumpsys package {Package}");
+        var m = System.Text.RegularExpressions.Regex.Match(o, @"versionCode=(\d+)");
+        return m.Success && int.TryParse(m.Groups[1].Value, out var v) ? v : null;
+    }
 
     static async Task<string> Adb(CancellationToken ct, params string[] args)
     {

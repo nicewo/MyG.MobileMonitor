@@ -55,5 +55,9 @@
     <None Include="..\..\dist\apk\MyG.MobileMonitor.apk" Link="apk\MyG.MobileMonitor.apk"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="Exists('..\..\dist\apk\version.json')">
+    <None Include="..\..\dist\apk\version.json" Link="apk\version.json"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 
 </Project>

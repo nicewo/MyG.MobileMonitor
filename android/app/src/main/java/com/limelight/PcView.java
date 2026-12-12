@@ -24,6 +24,7 @@ import com.limelight.preferences.StreamSettings;
 import com.limelight.profiles.ProfilesManager;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
+import com.limelight.utils.ApkUpdater;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.HelpLauncher;
 import com.limelight.utils.ServerHelper;
@@ -854,6 +855,11 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
     }
 
     private void updateComputer(ComputerDetails details) {
+        // PC'deki MyG MobileMonitor daha yeni APK taşıyorsa güncellemeyi öner (10 dk'da bir, arka planda)
+        if (details.state == ComputerDetails.State.ONLINE && details.activeAddress != null) {
+            ApkUpdater.check(this, details.activeAddress.address);
+        }
+
         ComputerObject existingEntry = null;
 
         for (int i = 0; i < pcGridAdapter.getCount(); i++) {

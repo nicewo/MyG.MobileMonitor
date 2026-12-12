@@ -11,6 +11,7 @@ namespace MyG.MobileMonitor.Services;
 ///  /link?t=...    → her çağrıda taze OTP'li eşleştirme bağlantısı (kurulum 3 dakikayı aşsa da sorun olmaz)
 ///  /kur?t=...     → "Uygulama yok, kuralım mı?" sayfası
 ///  /MyG.MobileMonitor.apk → PC kurulumunun içindeki APK
+///  /surum         → paketteki APK sürümü (tablet uygulaması kendini güncellemek için sorar)
 /// QR oturumu (t) yalnızca QR penceresi açıkken ve en fazla 10 dakika geçerlidir; ağdaki başka biri eşleşme alamaz.
 /// </summary>
 public sealed class QrPairingServer : IDisposable
@@ -28,6 +29,22 @@ public sealed class QrPairingServer : IDisposable
 
     public static string ApkPath => Path.Combine(AppContext.BaseDirectory, "apk", "MyG.MobileMonitor.apk");
     public static bool HasApk => File.Exists(ApkPath);
+
+    static readonly Lazy<(int code, string name)?> _apkVersion = new(() =>
+    {
+        try
+        {
+            var f = Path.Combine(AppContext.BaseDirectory, "apk", "version.json");
+            if (!HasApk || !File.Exists(f)) return null;
+            using var doc = JsonDocument.Parse(File.ReadAllText(f));
+            var r = doc.RootElement;
+            return (r.GetProperty("versionCode").GetInt32(), r.GetProperty("versionName").GetString() ?? "");
+        }
+        catch { return null; }
+    });
+
+    /// <summary>Paketteki APK'nın sürümü (CI'ın yazdığı apk\version.json). Yoksa null.</summary>
+    public static (int code, string name)? ApkVersion => _apkVersion.Value;
     public bool IsRunning => _listener?.IsListening == true;
 
     public void Start()
@@ -96,6 +113,11 @@ public sealed class QrPairingServer : IDisposable
                     var intent = $"intent://{host}:{EngineHost.BasePort}?pin={otp}&passphrase={passphrase}&name={name}" +
                                  $"#Intent;scheme=mygmm;package={AndroidPackage};S.browser_fallback_url={fallback};end";
                     await WriteJson(res, new { intent });
+                    break;
+                case "/surum" when ApkVersion is { } v:
+                    // Tablet uygulaması bağlanınca sorar; kendi sürümü eskiyse APK'yı buradan indirip güncellemeyi önerir.
+                    // Token gerekmez: sürüm bilgisi gizli değil, APK zaten açık ve Android yalnızca aynı imzalı APK'yı güncelleme olarak kabul eder.
+                    await WriteJson(res, new { versionCode = v.code, versionName = v.name });
                     break;
                 case "/MyG.MobileMonitor.apk" when HasApk:
                     res.ContentType = "application/vnd.android.package-archive";

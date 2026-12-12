@@ -179,6 +179,9 @@ jobs:
           test -n "$apk" || { echo "::error::universal release APK bulunamadı"; find android/app/build/outputs/apk -name "*.apk"; exit 1; }
           mkdir -p dist/apk
           cp "$apk" dist/apk/MyG.MobileMonitor.apk
+          # PC uygulaması tabletteki sürümle karşılaştırıp güncelleme önerir (USB: adb, Wi-Fi: /surum)
+          printf '{"versionCode":%s,"versionName":"%s"}\n' "${{ github.run_number }}" "${{ env.VERSION }}" > dist/apk/version.json
+          cat dist/apk/version.json
           ls -la dist/apk
 
       - uses: actions/upload-artifact@v4

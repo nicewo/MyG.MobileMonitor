@@ -282,4 +282,11 @@
     <string name="summary_checkbox_battery_saver_30fps" formatted="false">Pil %15\'in altında ve şarj olmuyorsa sonraki bağlantı 30 FPS ile kurulur. Duran içerik aynı görünür, hızlı fare hareketi biraz daha az akıcı olur.</string>
     <string name="battery_saver_critical_toast">Pil kritik (%%%1$d): ekran kısıldı. Daha güçlü bir şarj aleti takın.</string>
     <string name="battery_saver_30fps_toast">Pil kritik: bu bağlantı pil için 30 FPS ile kuruldu.</string>
+    <string name="apk_update_title">Güncelleme var</string>
+    <string name="apk_update_message">Bu PC\'de MyG MobileMonitor %1$s, bu cihazda %2$s var. Şimdi güncellensin mi? Dosya PC\'den iner, internet gerekmez.</string>
+    <string name="apk_update_yes">Güncelle</string>
+    <string name="apk_update_later">Sonra</string>
+    <string name="apk_update_allow_toast">Bu kaynaktan uygulama yüklemeye izin verip geri dönün. Güncelleme tekrar önerilecek.</string>
+    <string name="apk_update_downloading">PC\'den indiriliyor… %1$d%%</string>
+    <string name="apk_update_failed">Güncelleme yapılamadı: %1$s</string>
 </resources>

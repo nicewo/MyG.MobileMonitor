@@ -750,4 +750,11 @@
     <string name="summary_checkbox_battery_saver_30fps" formatted="false">Below 15% battery and not charging, the next connection is made at 30 FPS. Static content looks the same; fast mouse movement is slightly less smooth.</string>
     <string name="battery_saver_critical_toast">Battery critical (%1$d%%): screen dimmed. Plug in a stronger charger.</string>
     <string name="battery_saver_30fps_toast">Battery critical: this connection uses 30 FPS to save power.</string>
+    <string name="apk_update_title">Update available</string>
+    <string name="apk_update_message">This PC has MyG MobileMonitor %1$s; this device has %2$s. Update now? The file comes from the PC, no internet needed.</string>
+    <string name="apk_update_yes">Update</string>
+    <string name="apk_update_later">Later</string>
+    <string name="apk_update_allow_toast">Allow installing apps from this source, then come back. The update will be offered again.</string>
+    <string name="apk_update_downloading">Downloading from PC… %1$d%%</string>
+    <string name="apk_update_failed">Update failed: %1$s</string>
 </resources>
