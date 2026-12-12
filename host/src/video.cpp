@@ -826,11 +826,9 @@ namespace video {
       },
       {
         // SDR-specific options
-        {"profile"s, [](const config_t &cfg) {
-           if (cfg.profile == 66) return "baseline"s;
-           if (cfg.profile == 77) return "main"s;
-           return "high"s;
-         }},
+        // MyG: Apollo'nun config_t yapısında 'profile' alanı yok (Sunshine'dan gelen ayar derlenmiyordu);
+        // istemciler profil istemediği için H.264 AMF her zaman 'high' kullanır (önceki davranışla aynı)
+        {"profile"s, "high"s},
       },
       {},  // HDR-specific options
       {},  // YUV444 SDR-specific options
