@@ -779,4 +779,10 @@
     <string name="myg_apps_hint">Ek monitörü başlatmak için Masaüstü\'ne dokunun.</string>
     <string name="myg_add_pc_hint">PC\'deki MyG MobileMonitor penceresinde yazan IP adresini girin.</string>
     <string name="myg_add">Ekle</string>
+    <!-- Kütüphane metinlerinin Türkçesi (androidx.preference) ve ortak buton -->
+    <string name="expand_button_title">Gelişmiş</string>
+    <string name="not_set">Ayarlanmadı</string>
+    <string name="copy">Kopyala</string>
+    <string name="preference_copied">\"%1$s\" panoya kopyalandı.</string>
+    <string name="myg_ok">Tamam</string>
 </resources>
