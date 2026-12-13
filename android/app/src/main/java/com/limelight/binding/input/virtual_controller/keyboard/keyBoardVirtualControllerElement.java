@@ -242,17 +242,17 @@ public abstract class keyBoardVirtualControllerElement extends View {
     protected void showConfigurationDialog() {
         AlertDialog.Builder alertBuilder = new AlertDialog.Builder(getContext());
 
-        alertBuilder.setTitle("Configuration");
+        alertBuilder.setTitle("Yapılandırma");
 
         CharSequence functions[] = new CharSequence[]{
-                "Move",
-                "Resize",
+                "Taşı",
+                "Boyutlandır",
             /*election
             "Set n
             Disable color sormal color",
             "Set pressed color",
             */
-                "Cancel"
+                "İptal"
         };
 
         alertBuilder.setItems(functions, new DialogInterface.OnClickListener() {

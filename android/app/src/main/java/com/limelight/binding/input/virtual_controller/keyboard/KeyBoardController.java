@@ -495,7 +495,7 @@ public class KeyBoardController {
                     }
                 } catch (Exception e) {
                     e.printStackTrace();
-                    Toast.makeText(context, "Error loading custom keys: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(context, "Özel tuşlar yüklenemedi: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                 }
             }
 

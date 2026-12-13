@@ -154,7 +154,7 @@ public class StreamSettings extends AppCompatActivity {
                 startActivity(intent, null);
             } else {
                 if (newPrefs.language == PreferenceConfiguration.DEFAULT_LANGUAGE) {
-                    Toast.makeText(this, "Language has been reset to default, please restart the app!", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "Dil varsayılana döndü, uygulamayı yeniden başlatın!", Toast.LENGTH_LONG).show();
                     System.exit(0);
                 }
             }

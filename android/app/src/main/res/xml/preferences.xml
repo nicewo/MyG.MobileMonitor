@@ -1000,6 +1000,7 @@
         app:iconSpaceReserved="false">
 
         <com.limelight.preferences.LanguagePreference
+            app:isPreferenceVisible="false"
             android:defaultValue="default"
             android:entries="@array/language_names"
             android:entryValues="@array/language_values"
