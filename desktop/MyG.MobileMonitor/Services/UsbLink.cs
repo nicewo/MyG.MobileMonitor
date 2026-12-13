@@ -253,13 +253,43 @@ public sealed class UsbLink
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
+        // İstemciyi hemen iş nesnesine al: başlattığı adb sunucusu da aynı iş nesnesinde doğar,
+        // uygulama çökse bile Windows ikisini de kapatır
+        KillOnCloseJob.Assign(p);
         var outTask = p.StandardOutput.ReadToEndAsync(ct);
         var errTask = p.StandardError.ReadToEndAsync(ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(120));   // APK kurulumu uzun sürebilir
         try { await p.WaitForExitAsync(timeout.Token); }
         catch { try { p.Kill(true); } catch { } throw; }
+        AdoptAdbServer();
         return await outTask + await errTask;
+    }
+
+    static readonly HashSet<int> _adopted = new();
+
+    /// <summary>
+    /// Bizim adb.exe'mizden çalışan sunucu henüz iş nesnesinde değilse ekler (istemci atanmadan önce sunucuyu
+    /// başlatmış olabilir). Böylece çökme/Görev Yöneticisi'nden sonlandırmada adb arkada kalmaz.
+    /// </summary>
+    static void AdoptAdbServer()
+    {
+        lock (_adopted)
+        foreach (var proc in Process.GetProcessesByName("adb"))
+        {
+            using (proc)
+            {
+                try
+                {
+                    if (_adopted.Contains(proc.Id) || proc.HasExited) continue;
+                    var path = proc.MainModule?.FileName;
+                    if (path is null || !string.Equals(Path.GetFullPath(path), Path.GetFullPath(AdbExe), StringComparison.OrdinalIgnoreCase)) continue;
+                    KillOnCloseJob.Assign(proc);
+                    _adopted.Add(proc.Id);
+                }
+                catch { /* erişilemeyen ya da kapanmış süreç */ }
+            }
+        }
     }
 
     static string Last(string s) => s.Trim().Split('\n').LastOrDefault()?.Trim() ?? "";
