@@ -1,0 +1,2 @@
+01-ana-pencere.png | Ana pencere: paylaşım açık, Wi-Fi ve USB ile bağlı iki ek monitör
+02-qr-eslestirme.png | QR ile telefon ekleme: okutunca uygulama doğrudan eşleşir

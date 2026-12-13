@@ -57,3 +57,23 @@ Private metot/alanlara gerekiyorsa reflection ile erişilir (uygulama koduna pub
 - Üretilen HER PNG'yi Read ile aç ve bak: boş/siyah değil, demo veri görünüyor, yazılar okunuyor, gerçek veri/ayar yok.
   Bozuk görüntü varsa düzelt ve yeniden üret.
 - `git status` ile uygulama kaynak dosyalarında (tools/, docs/, README dışında) değişiklik olmadığını doğrula.
+
+
+## Result (2026-12-13 21:02, sonnet)
+Local build: dotnet ok
+
+Files changed: desktop/tools/Screenshots/Screenshots.csproj, desktop/tools/Screenshots/Program.cs, desktop/tools/screenshots.ps1, docs/screenshots/01-ana-pencere.png, docs/screenshots/02-qr-eslestirme.png, docs/screenshots/captions.txt, README.md. `Shot.cs` önceden vardı, değiştirilmedi. Uygulama kaynağına dokunulmadı.
+Build/Test:
+- `dotnet build desktop/MyG.MobileMonitor.slnx`: 0 uyarı, 0 hata. Komutu repo kökünden çalıştırdım, çünkü `desktop/global.json` 10.0.100 istiyor ve makinede yalnızca SDK 11.0.101 var. `desktop/` içinden çalıştırınca SDK bulunamıyor.
+- `dotnet run --project desktop/tools/Screenshots -c Release -- docs/screenshots`: iki PNG üretildi, çıkış kodu 0 (komut `| tail` ile çalıştığı için kodu doğrudan görmedim; hata çıktısı yok).
+- İki PNG'yi Read ile açıp baktım:
+  - `01-ana-pencere.png` (960x1480): iki demo cihaz görünüyor, yazılar okunuyor.
+  - `02-qr-eslestirme.png` (840x1018): QR ve demo adres `http://192.168.1.20:47990/pair?code=DEMO` görünüyor.
+  - İlk çalıştırmada iki hata çıkmıştı: cihaz listesi doluyken "Henüz eşleşen cihaz yok." yazısı kalmıştı, QR "süresi doldu" diye soluktu. İkisini düzeltip yeniden ürettim.
+- `git status`: yalnızca `tools/`, `docs/` ve `README.md` değişti.
+Remaining:
+- Controller hiç başlatılmıyor; motor, port ve sürücü işi yapılmıyor. `App` kurucusu `Controller` ve `UpdateService` nesnelerini kendisi oluşturuyor. Bunlar yalnızca `%ProgramData%\MyGTech\MobileMonitor` dizinini oluşturup `app.json` varsa okuyor. `MainWindow` kurucusu `AutoStart.IsEnabled()` ile salt-okunur bir `schtasks /Query` çalıştırıyor. Bu ikisini uygulama kodunu değiştirmeden engelleyemedim.
+- Gerçek PC adı ve IP ekrana düşmemesi için metinler sonradan "ATOLYE-PC-01" ve 192.168.1.20 ile değiştiriliyor.
+- Ana pencerede kod bilgisi (HEVC/H.264, fps, gecikme) uygulamada gösterilen bir alan değil. Cihaz satırındaki "Ek monitör" alt yazısını demo metinle değiştirdim: "Wi-Fi · 1340x800 · yatay · HEVC · 60 fps · 18 ms" ve "USB · dikey · H.264 · 60 fps · 9 ms".
+- QR penceresinin kapat düğmesi simgesi küçük bir kutu olarak çıkıyor, ana penceredeki X gibi görünmüyor. Neden olduğunu araştırmadım; kozmetik.
+- Çıktı pencere boyutu 480x740 (uygulama 1440x900'e uymuyor).

@@ -10,6 +10,14 @@ Eski Android telefon ve tabletleri Windows PC'ye **kablosuz ek monitör** olarak
 
 Host, PC'de sanal bir ekran oluşturur (SudoVDA sürücüsü); Windows bunu gerçek bir ek monitör gibi görür. İstemci bu ekranı Wi-Fi üzerinden düşük gecikmeyle gösterir, dokunmatik ve fare girişini PC'ye geri gönderir.
 
+## Ekran görüntüleri
+
+Görüntüler demo veriyle üretilir (`desktop/tools/screenshots.ps1`); gerçek cihaz veya ağ bilgisi içermez.
+
+![Ana pencere](docs/screenshots/01-ana-pencere.png)
+
+![QR ile eşleştirme](docs/screenshots/02-qr-eslestirme.png)
+
 ## Kurulum
 
 En güncel sürümler: [Releases](https://github.com/nicewo/MyG.MobileMonitor/releases/latest)
