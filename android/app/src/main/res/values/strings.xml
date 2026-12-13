@@ -757,4 +757,19 @@
     <string name="apk_update_allow_toast">Allow installing apps from this source, then come back. The update will be offered again.</string>
     <string name="apk_update_downloading">Downloading from PC… %1$d%%</string>
     <string name="apk_update_failed">Update failed: %1$s</string>
+    <!-- MyG arayüz metinleri -->
+    <string name="myg_header_subtitle">Ready · v%1$s</string>
+    <string name="myg_settings">Settings</string>
+    <string name="myg_section_pcs">Computers</string>
+    <string name="myg_section_pcs_hint">Tap a computer to use this device as its extra monitor.</string>
+    <string name="myg_searching_title">Looking for computers…</string>
+    <string name="myg_searching_hint">Open MyG MobileMonitor on your PC and make sure sharing is on. Same Wi-Fi or a USB cable is enough; you can also scan the QR code shown on the PC.</string>
+    <string name="myg_pc_state_ready">Ready to connect</string>
+    <string name="myg_pc_state_streaming">Connected</string>
+    <string name="myg_pc_state_offline">Offline</string>
+    <string name="myg_pc_state_unpaired">Not paired, tap to pair</string>
+    <string name="myg_pc_state_checking">Checking…</string>
+    <string name="myg_apps_hint">Tap Desktop to start the extra monitor.</string>
+    <string name="myg_add_pc_hint">Enter the IP address shown in the MyG MobileMonitor window on your PC.</string>
+    <string name="myg_add">Add</string>
 </resources>

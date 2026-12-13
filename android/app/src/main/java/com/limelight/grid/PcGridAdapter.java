@@ -74,9 +74,35 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
             txtView.setAlpha(0.4f);
         }
 
+        // MyG: kartın altındaki durum satırı
+        TextView statusView = parentView.findViewById(R.id.grid_status);
+        if (statusView != null) {
+            int textRes;
+            int colorRes;
+            if (obj.details.state == ComputerDetails.State.UNKNOWN) {
+                textRes = R.string.myg_pc_state_checking;
+                colorRes = R.color.myg_subtext;
+            } else if (obj.details.state == ComputerDetails.State.OFFLINE) {
+                textRes = R.string.myg_pc_state_offline;
+                colorRes = R.color.myg_subtext;
+            } else if (obj.details.pairState == PairingManager.PairState.NOT_PAIRED) {
+                textRes = R.string.myg_pc_state_unpaired;
+                colorRes = R.color.myg_orange;
+            } else if (obj.details.runningGameId != 0) {
+                textRes = R.string.myg_pc_state_streaming;
+                colorRes = R.color.myg_green;
+            } else {
+                textRes = R.string.myg_pc_state_ready;
+                colorRes = R.color.myg_green;
+            }
+            statusView.setText(textRes);
+            statusView.setTextColor(parentView.getResources().getColor(colorRes));
+        }
+
         if (obj.details.state == ComputerDetails.State.OFFLINE) {
             overlayView.setImageResource(R.drawable.ic_pc_offline);
-            overlayView.setAlpha(0.4f);
+            overlayView.setColorFilter(parentView.getResources().getColor(R.color.myg_subtext));
+            overlayView.setAlpha(1.0f);
             overlayView.setVisibility(View.VISIBLE);
         }
         // We must check if the status is exactly online and unpaired
@@ -84,6 +110,7 @@ public class PcGridAdapter extends GenericGridAdapter<PcView.ComputerObject> {
         else if (obj.details.state == ComputerDetails.State.ONLINE &&
                 obj.details.pairState == PairingManager.PairState.NOT_PAIRED) {
             overlayView.setImageResource(R.drawable.ic_lock);
+            overlayView.setColorFilter(parentView.getResources().getColor(R.color.myg_orange));
             overlayView.setAlpha(1.0f);
             overlayView.setVisibility(View.VISIBLE);
         }

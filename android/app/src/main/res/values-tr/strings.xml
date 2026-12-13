@@ -289,4 +289,19 @@
     <string name="apk_update_allow_toast">Bu kaynaktan uygulama yüklemeye izin verip geri dönün. Güncelleme tekrar önerilecek.</string>
     <string name="apk_update_downloading">PC\'den indiriliyor… %1$d%%</string>
     <string name="apk_update_failed">Güncelleme yapılamadı: %1$s</string>
+    <!-- MyG arayüz metinleri -->
+    <string name="myg_header_subtitle">Hazır · v%1$s</string>
+    <string name="myg_settings">Ayarlar</string>
+    <string name="myg_section_pcs">Bilgisayarlar</string>
+    <string name="myg_section_pcs_hint">Bu cihazı ek monitör yapmak için bilgisayara dokunun.</string>
+    <string name="myg_searching_title">Bilgisayar aranıyor…</string>
+    <string name="myg_searching_hint">PC\'de MyG MobileMonitor\'u açın ve paylaşımın açık olduğundan emin olun. Aynı Wi-Fi ya da USB kablo yeterli; PC\'deki QR kodu da okutabilirsiniz.</string>
+    <string name="myg_pc_state_ready">Bağlanmaya hazır</string>
+    <string name="myg_pc_state_streaming">Bağlı</string>
+    <string name="myg_pc_state_offline">Çevrimdışı</string>
+    <string name="myg_pc_state_unpaired">Eşleşmedi, eşleştirmek için dokunun</string>
+    <string name="myg_pc_state_checking">Kontrol ediliyor…</string>
+    <string name="myg_apps_hint">Ek monitörü başlatmak için Masaüstü\'ne dokunun.</string>
+    <string name="myg_add_pc_hint">PC\'deki MyG MobileMonitor penceresinde yazan IP adresini girin.</string>
+    <string name="myg_add">Ekle</string>
 </resources>

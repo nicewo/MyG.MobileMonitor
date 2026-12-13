@@ -58,6 +58,7 @@ import android.widget.AdapterView;
 import android.widget.AdapterView.OnItemClickListener;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.TextView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.Toast;
@@ -72,7 +73,7 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 public class PcView extends AppCompatActivity implements AdapterFragmentCallbacks {
-    private RelativeLayout noPcFoundLayout;
+    private View noPcFoundLayout;
     private PcGridAdapter pcGridAdapter;
     private ShortcutHelper shortcutHelper;
     private ComputerManagerService.ComputerManagerBinder managerBinder;
@@ -140,6 +141,12 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
 
     private void initializeViews() {
         setContentView(R.layout.activity_pc_view);
+
+        // MyG başlığı: sürüm bilgisi
+        TextView headerSubtitle = findViewById(R.id.mygHeaderSubtitle);
+        if (headerSubtitle != null) {
+            headerSubtitle.setText(getString(R.string.myg_header_subtitle, BuildConfig.VERSION_NAME));
+        }
 
         UiHelper.notifyNewRootView(this);
 

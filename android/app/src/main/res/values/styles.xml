@@ -19,10 +19,85 @@
         <!-- All customizations that are NOT specific to a particular API-level can go here. -->
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:statusBarColor">#1A1A1A</item>
-        <item name="android:navigationBarColor">#1A1A1A</item>
-        <item name="android:colorBackground">#1A1A1A</item>
-        <item name="android:windowBackground">#1A1A1A</item>
+        <item name="android:statusBarColor">@color/myg_bg</item>
+        <item name="android:navigationBarColor">@color/myg_bg</item>
+        <item name="android:colorBackground">@color/myg_bg</item>
+        <item name="android:windowBackground">@color/myg_bg</item>
+
+        <!-- MyG paleti: PC uygulamasıyla aynı renkler -->
+        <item name="colorPrimary">@color/myg_blue</item>
+        <item name="colorPrimaryDark">@color/myg_bg</item>
+        <item name="colorPrimaryVariant">@color/myg_blue_pressed</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorSecondary">@color/myg_blue</item>
+        <item name="colorOnSecondary">@android:color/white</item>
+        <item name="colorAccent">@color/myg_blue</item>
+        <item name="colorSurface">@color/myg_card</item>
+        <item name="colorOnSurface">@color/myg_text</item>
+        <item name="colorOnBackground">@color/myg_text</item>
+        <item name="colorControlActivated">@color/myg_blue</item>
+        <item name="colorControlNormal">@color/myg_subtext</item>
+        <item name="android:colorAccent">@color/myg_blue</item>
+        <item name="android:colorControlActivated">@color/myg_blue</item>
+        <item name="android:textColorPrimary">@color/myg_text</item>
+        <item name="android:textColorSecondary">@color/myg_subtext</item>
+        <item name="android:textColorHint">@color/myg_subtext</item>
+        <item name="android:alertDialogTheme">@style/MyG.Dialog.Framework</item>
+        <item name="alertDialogTheme">@style/MyG.Dialog</item>
+        <item name="materialAlertDialogTheme">@style/MyG.Dialog</item>
+    </style>
+
+    <!-- android.app.AlertDialog (ör. ApkUpdater, Dialog yardımcıları) -->
+    <style name="MyG.Dialog.Framework" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_myg_dialog</item>
+        <item name="android:colorAccent">@color/myg_blue</item>
+        <item name="android:textColorPrimary">@color/myg_text</item>
+        <item name="android:textColorSecondary">@color/myg_subtext</item>
+        <item name="android:colorBackground">@color/myg_card</item>
+    </style>
+
+    <!-- AppCompat / Material dialogları -->
+    <style name="MyG.Dialog" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_myg_dialog</item>
+        <item name="colorPrimary">@color/myg_blue</item>
+        <item name="colorAccent">@color/myg_blue</item>
+        <item name="colorSurface">@color/myg_card</item>
+        <item name="android:textColorPrimary">@color/myg_text</item>
+        <item name="android:textColorSecondary">@color/myg_subtext</item>
+    </style>
+
+    <!-- Başlık ve yazı stilleri -->
+    <style name="MyG.Text.Title">
+        <item name="android:textColor">@color/myg_text</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="MyG.Text.Section">
+        <item name="android:textColor">@color/myg_text</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="MyG.Text.Sub">
+        <item name="android:textColor">@color/myg_subtext</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="MyG.IconButton">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">@drawable/bg_myg_icon_button</item>
+        <item name="android:tint">@color/myg_subtext</item>
+    </style>
+    <style name="MyG.Button" parent="Widget.MaterialComponents.Button.UnelevatedButton">
+        <item name="backgroundTint">@color/myg_blue</item>
+        <item name="android:textColor">@android:color/white</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="cornerRadius">8dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingLeft">20dp</item>
+        <item name="android:paddingRight">20dp</item>
     </style>
 
     <style name="StreamBaseTheme" parent="AppBaseTheme">
@@ -49,11 +124,8 @@
         <item name="colorButtonNormal">@android:color/white</item>
     </style>
 
-    <style name="SettingsTheme" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:colorBackground">@android:color/transparent</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
+    <!-- Ayarlar/profil ekranları da aynı paleti kullanır -->
+    <style name="SettingsTheme" parent="AppTheme">
     </style>
 
     <style name="ExternalDisplayControllerTheme" parent="AppTheme">
