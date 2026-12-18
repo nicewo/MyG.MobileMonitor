@@ -14,7 +14,10 @@ namespace MyG.MobileMonitor;
 /// </summary>
 public sealed class ChargeOverlayWindow : Window
 {
-    readonly TextBlock _text;
+    readonly StackPanel _lines;
+    static readonly System.Globalization.CultureInfo Tr = new("tr-TR");
+    static readonly Brush Orange = new SolidColorBrush(Color.FromRgb(0xFF, 0xA5, 0x3A));
+    static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xFF, 0x5A, 0x5A));
 
     public ChargeOverlayWindow()
     {
@@ -33,16 +36,8 @@ public sealed class ChargeOverlayWindow : Window
         // Ekran dışı bir konum (ör. -10000) Windows'ta en yakın ekrana, yani soldaki tablete düşüyordu.
         Left = 0; Top = 0; Opacity = 0;
 
-        _text = new TextBlock
-        {
-            FontFamily = new FontFamily("Segoe UI Semibold"),
-            FontSize = 13,
-            Foreground = Brushes.White,
-            Margin = new Thickness(4, 0, 4, 0),
-            // Arka plan yok; açık/koyu duvar kâğıdında okunsun diye sadece hafif gölge
-            Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 4, ShadowDepth = 0, Opacity = 0.95 },
-        };
-        Content = _text;
+        _lines = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        Content = _lines;
 
         SourceInitialized += (_, _) =>
         {
@@ -57,11 +52,31 @@ public sealed class ChargeOverlayWindow : Window
         };
     }
 
-    public void SetReading(ChargeReading r)
+    /// <summary>Her cihaz için bir satır: ad, durum, güç, pil yüzdesi.</summary>
+    public void SetReadings(IReadOnlyList<ChargeReading> list)
     {
-        _text.Text = r.IsFull
-            ? $"⚡ Dolu  %{r.Percent}"
-            : string.Format(new System.Globalization.CultureInfo("tr-TR"), "⚡ {0:0.0} W  %{1}", r.Watts, r.Percent);
+        _lines.Children.Clear();
+        foreach (var r in list)
+        {
+            string state; Brush color = Brushes.White;
+            if (r.IsFull) state = "⚡ Dolu";
+            else if (r.IsCharging) state = string.Format(Tr, "⚡ {0:0.0} W", r.Watts);
+            else if (r.IsHolding) state = "🔌 USB'den besleniyor";
+            else { state = string.Format(Tr, "▼ {0:0.0} W", r.Watts); color = Orange; }
+            if (!r.IsCharging && !r.IsFull && r.Percent < 15) color = Red;
+
+            _lines.Children.Add(new TextBlock
+            {
+                Text = $"{r.Model}  {state}  %{r.Percent}",
+                FontFamily = new FontFamily("Segoe UI Semibold"),
+                FontSize = 13,
+                Foreground = color,
+                TextAlignment = TextAlignment.Right,
+                Margin = new Thickness(4, 0, 4, 0),
+                // Arka plan yok; açık/koyu duvar kâğıdında okunsun diye sadece hafif gölge
+                Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 4, ShadowDepth = 0, Opacity = 0.95 },
+            });
+        }
         if (!IsVisible) Show();
         Reposition();
     }

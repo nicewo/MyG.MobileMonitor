@@ -56,7 +56,7 @@ public partial class App : System.Windows.Application
 
         if (!e.Args.Contains("--tray")) ShowMainWindow();
 
-        _charge.Updated += r => Dispatcher.BeginInvoke(() => OnChargeReading(r));
+        _charge.Updated += list => Dispatcher.BeginInvoke(() => OnChargeReadings(list));
         if (Controller.Settings.ShowChargeOverlay) _charge.Start();
 
         _ = Controller.InitializeAsync();
@@ -80,11 +80,11 @@ public partial class App : System.Windows.Application
         _window.Topmost = false;
     }
 
-    void OnChargeReading(ChargeReading? r)
+    void OnChargeReadings(IReadOnlyList<ChargeReading> list)
     {
-        if (r is null || !r.IsPlugged || !Controller.Settings.ShowChargeOverlay) { _chargeWindow?.Hide(); return; }
+        if (list.Count == 0 || !Controller.Settings.ShowChargeOverlay) { _chargeWindow?.Hide(); return; }
         _chargeWindow ??= new ChargeOverlayWindow();
-        _chargeWindow.SetReading(r);
+        _chargeWindow.SetReadings(list);
     }
 
     /// <summary>Masaüstündeki şarj göstergesini aç/kapat (ayar kalıcı).</summary>
