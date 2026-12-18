@@ -34,6 +34,7 @@ public partial class MainWindow : Window
         PcNameText.Text = _c.MachineName;
         AutoStartBox.IsChecked = AutoStart.IsEnabled();
         ShareOnLaunchBox.IsChecked = _c.Settings.StartSharingOnLaunch;
+        ChargeOverlayBox.IsChecked = _c.Settings.ShowChargeOverlay;
         ModeUsb.IsChecked = _c.Settings.IsUsbMode;
         ModeWifi.IsChecked = !_c.Settings.IsUsbMode;
 
@@ -225,6 +226,11 @@ public partial class MainWindow : Window
         _c.Settings.StartSharingOnLaunch = ShareOnLaunchBox.IsChecked == true;
         _c.Settings.Save();
     }
+
+    void ChargeOverlayBox_Click(object sender, RoutedEventArgs e) =>
+        ((App)System.Windows.Application.Current).SetChargeOverlay(ChargeOverlayBox.IsChecked == true);
+
+    public void SyncChargeOverlay(bool on) => ChargeOverlayBox.IsChecked = on;
 
     void LogLink_Click(object sender, RoutedEventArgs e)
     {

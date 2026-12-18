@@ -25,6 +25,9 @@ public sealed class AppSettings
     /// <summary>USB ile en az bir kez OTP gönderilip eşleştirilen cihazların adb seri numaraları.</summary>
     public List<string> UsbPairedSerials { get; set; } = new();
 
+    /// <summary>USB ile takılı telefonun şarj gücünü masaüstünde (saatin üstünde) göster.</summary>
+    public bool ShowChargeOverlay { get; set; } = true;
+
     public static AppSettings Load()
     {
         Directory.CreateDirectory(DataDir);

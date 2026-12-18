@@ -242,7 +242,7 @@ public sealed class UsbLink
         return false;
     }
 
-    static async Task<string> Adb(CancellationToken ct, params string[] args)
+    internal static async Task<string> Adb(CancellationToken ct, params string[] args)
     {
         var psi = new ProcessStartInfo(AdbExe)
         {

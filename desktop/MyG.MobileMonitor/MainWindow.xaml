@@ -244,6 +244,9 @@
                                   Click="AutoStartBox_Click"/>
                         <CheckBox x:Name="ShareOnLaunchBox" Content="Uygulama açılınca paylaşımı başlat" Foreground="{StaticResource Text}"
                                   Margin="0,6,0,0" Click="ShareOnLaunchBox_Click"/>
+                        <CheckBox x:Name="ChargeOverlayBox" Content="Telefon şarj gücünü saatin üstünde göster" Foreground="{StaticResource Text}"
+                                  Margin="0,6,0,0" Click="ChargeOverlayBox_Click"
+                                  ToolTip="USB ile takılı telefonda USB hata ayıklama açık olmalı; paylaşım kapalıyken de çalışır"/>
                     </StackPanel>
                 </DockPanel>
             </Grid>

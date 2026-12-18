@@ -26,6 +26,10 @@ public partial class App : System.Windows.Application
     MainWindow? _window;
     bool _exiting;
 
+    readonly ChargeMonitor _charge = new();
+    ChargeOverlayWindow? _chargeWindow;
+    Forms.ToolStripMenuItem? _chargeItem;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -52,6 +56,9 @@ public partial class App : System.Windows.Application
 
         if (!e.Args.Contains("--tray")) ShowMainWindow();
 
+        _charge.Updated += r => Dispatcher.BeginInvoke(() => OnChargeReading(r));
+        if (Controller.Settings.ShowChargeOverlay) _charge.Start();
+
         _ = Controller.InitializeAsync();
         _ = CheckUpdatesAsync();
     }
@@ -73,6 +80,23 @@ public partial class App : System.Windows.Application
         _window.Topmost = false;
     }
 
+    void OnChargeReading(ChargeReading? r)
+    {
+        if (r is null || !r.IsPlugged || !Controller.Settings.ShowChargeOverlay) { _chargeWindow?.Hide(); return; }
+        _chargeWindow ??= new ChargeOverlayWindow();
+        _chargeWindow.SetReading(r);
+    }
+
+    /// <summary>Masaüstündeki şarj göstergesini aç/kapat (ayar kalıcı).</summary>
+    public void SetChargeOverlay(bool on)
+    {
+        Controller.Settings.ShowChargeOverlay = on;
+        Controller.Settings.Save();
+        if (on) _charge.Start(); else _charge.Stop();
+        if (_chargeItem is not null) _chargeItem.Checked = on;
+        _window?.SyncChargeOverlay(on);
+    }
+
     static Icon LoadIcon(string name)
     {
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)!;
@@ -89,6 +113,11 @@ public partial class App : System.Windows.Application
         menu.Items.Add("Aç", null, (_, _) => ShowMainWindow());
         _toggleItem = new Forms.ToolStripMenuItem("Paylaşımı başlat", null, async (_, _) => await Controller.ToggleAsync());
         menu.Items.Add(_toggleItem);
+        _chargeItem = new Forms.ToolStripMenuItem("Şarj göstergesi (saat üstü)", null, (_, _) => SetChargeOverlay(!Controller.Settings.ShowChargeOverlay))
+        {
+            Checked = Controller.Settings.ShowChargeOverlay,
+        };
+        menu.Items.Add(_chargeItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Çıkış (paylaşımı kapatır)", null, async (_, _) => await ExitAsync());
 
@@ -131,6 +160,8 @@ public partial class App : System.Windows.Application
         _exiting = true;
         _window?.ShowClosingOverlay();
         await Controller.StopAsync();
+        _charge.Stop();
+        _chargeWindow?.Close();
         Cleanup.StopAdb();
         if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
 
@@ -145,6 +176,7 @@ public partial class App : System.Windows.Application
     {
         // Oturum kapanıyor / Windows kapanıyor: beklemeden motoru kapat
         Controller.Engine.KillNow();
+        _charge.Stop();
         Cleanup.StopAdb();
         if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
         base.OnSessionEnding(e);
