@@ -40,6 +40,8 @@ public class BatterySaver {
     private static final float RAMP_STEP = 0.02f;
     private static final long TREND_WINDOW_MS = 10 * 60_000;
     private static final int CURRENT_THRESHOLD_MA = 50;  // bunun altındaki akım "kararsız" sayılır
+    /** Bu voltajın üstünde pil fiilen dolu kabul edilir; yüzde ölçeri bozuk ROM'larda (ör. %22'de takılı) kısmayı önler. */
+    private static final int FULL_VOLTAGE_MV = 4100;
 
     private final Activity activity;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -110,7 +112,7 @@ public class BatterySaver {
         int raw = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
         if (raw < 0 || scale <= 0) return;
-        int level = Math.round(raw * 100f / scale);
+        int level = effectiveLevel(b, Math.round(raw * 100f / scale));
         int status = b.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN);
         boolean plugged = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
 
@@ -127,7 +129,10 @@ public class BatterySaver {
         }
 
         boolean draining;
-        if (!plugged || status == BatteryManager.BATTERY_STATUS_DISCHARGING
+        if (plugged && currentSaysHolding()) {
+            // Kablodan besleniyor, pil akımı ~0: ne doluyor ne boşalıyor (PC USB portu gibi). Kısmaya gerek yok.
+            draining = false;
+        } else if (!plugged || status == BatteryManager.BATTERY_STATUS_DISCHARGING
                 || status == BatteryManager.BATTERY_STATUS_NOT_CHARGING) {
             draining = true;
         } else if (status == BatteryManager.BATTERY_STATUS_FULL) {
@@ -165,6 +170,20 @@ public class BatterySaver {
         if (levelHistory.size() < 2) return false;
         long[] first = levelHistory.peekFirst(), last = levelHistory.peekLast();
         return first[1] - last[1] >= 2;
+    }
+
+    /** Son örneklerin hepsinde pil akımı eşiğin altında: pil yerinde sayıyor. */
+    private boolean currentSaysHolding() {
+        if (currentSamples.size() < 2) return false;
+        for (int c : currentSamples) if (Math.abs(c) >= CURRENT_THRESHOLD_MA) return false;
+        return true;
+    }
+
+    /** Pil voltajı tam dolu seviyedeyse yüzde ölçer ne derse desin %100 say. */
+    private static int effectiveLevel(Intent b, int level) {
+        int mv = b.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0);
+        if (mv > 0 && mv < 100) mv *= 1000;          // bazı cihazlar volt verir
+        return mv >= FULL_VOLTAGE_MV ? Math.max(level, 100) : level;
     }
 
     /** Akım ölçümü güvenilirse (işaret öğrenildiyse) ve son örnekler boşalma yönündeyse. */
@@ -215,7 +234,7 @@ public class BatterySaver {
         int raw = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
         if (raw < 0 || scale <= 0) return false;
-        int level = Math.round(raw * 100f / scale);
+        int level = effectiveLevel(b, Math.round(raw * 100f / scale));
         int status = b.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN);
         return level <= LEVEL_CRITICAL && status != BatteryManager.BATTERY_STATUS_CHARGING
                 && status != BatteryManager.BATTERY_STATUS_FULL;
