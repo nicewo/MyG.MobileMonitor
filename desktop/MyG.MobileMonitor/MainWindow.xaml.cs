@@ -206,6 +206,15 @@ public partial class MainWindow : Window
             try { await _c.DisconnectAsync(d); } catch { }
     }
 
+    async void Rename_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.Tag is not PairedDevice d) return;
+        var dlg = new RenameDialog(this, d.Name);
+        if (dlg.ShowDialog() != true || dlg.Value == d.Name) return;
+        try { await _c.RenameAsync(d, dlg.Value); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Ad değiştirilemedi", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
     async void Unpair_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as Button)?.Tag is not PairedDevice d) return;

@@ -18,7 +18,7 @@ public sealed class UsbLink
 {
     const string Package = QrPairingServer.AndroidPackage;
 
-    readonly Func<Task<(string otp, string passphrase)>> _requestOtp;
+    readonly Func<string, Task<(string otp, string passphrase)>> _requestOtp;
     readonly AppSettings _settings;
     readonly HashSet<string> _ready = new();      // bu oturumda kurulumu tamamlanan cihazlar
     CancellationTokenSource? _cts;
@@ -26,7 +26,7 @@ public sealed class UsbLink
     public string Status { get; private set; } = "";
     public event Action? StatusChanged;
 
-    public UsbLink(AppSettings settings, Func<Task<(string otp, string passphrase)>> requestOtp)
+    public UsbLink(AppSettings settings, Func<string, Task<(string otp, string passphrase)>> requestOtp)
     {
         _settings = settings;
         _requestOtp = requestOtp;
@@ -159,7 +159,7 @@ public sealed class UsbLink
         }
         else
         {
-            var (otp, pass) = await _requestOtp();
+            var (otp, pass) = await _requestOtp(model);
             url = $"mygmm://{ip}:{EngineHost.BasePort}?pin={otp}&passphrase={pass}&name={name}";
             _settings.UsbPairedSerials.Add(serial);
             _settings.Save();

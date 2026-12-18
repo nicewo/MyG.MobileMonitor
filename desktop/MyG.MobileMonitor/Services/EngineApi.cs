@@ -92,11 +92,11 @@ public sealed class EngineApi : IDisposable
     }
 
     /// <summary>Cihazı monitör olarak ayarlar: tam girdi izni + her bağlantıda sanal ekran.</summary>
-    public Task ConfigureAsMonitorAsync(PairedDevice d, CancellationToken ct = default) =>
+    public Task ConfigureAsMonitorAsync(PairedDevice d, string? newName = null, CancellationToken ct = default) =>
         CallAsync(HttpMethod.Post, "api/clients/update", new
         {
             uuid = d.Uuid,
-            name = d.Name,
+            name = string.IsNullOrWhiteSpace(newName) ? d.Name : newName.Trim(),
             display_mode = "",
             perm = MonitorPerm,
             enable_legacy_ordering = true,
@@ -110,11 +110,11 @@ public sealed class EngineApi : IDisposable
     /// QR ile PIN'siz eşleştirme: motordan 3 dakika geçerli tek kullanımlık OTP ister.
     /// Telefon mygmm://IP:PORT?pin=OTP&amp;passphrase=... bağlantısıyla gelince PIN sorulmadan eşleşir.
     /// </summary>
-    public async Task<(string otp, string passphrase)> RequestOtpAsync(CancellationToken ct = default)
+    public async Task<(string otp, string passphrase)> RequestOtpAsync(string deviceName = "", CancellationToken ct = default)
     {
         const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
         var passphrase = System.Security.Cryptography.RandomNumberGenerator.GetString(chars, 8);
-        var node = await CallAsync(HttpMethod.Post, "api/otp", new { passphrase, deviceName = "" }, ct);
+        var node = await CallAsync(HttpMethod.Post, "api/otp", new { passphrase, deviceName }, ct);
         var otp = node?["otp"]?.GetValue<string>();
         if (string.IsNullOrEmpty(otp)) throw new InvalidOperationException(node?["message"]?.ToString() ?? "OTP alınamadı");
         return (otp, passphrase);

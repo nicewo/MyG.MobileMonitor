@@ -204,10 +204,10 @@ public sealed class Controller
 
     UsbLink CreateUsb()
     {
-        var u = new UsbLink(Settings, async () =>
+        var u = new UsbLink(Settings, async deviceName =>
         {
             if (_api is null || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalı");
-            return await _api.RequestOtpAsync();
+            return await _api.RequestOtpAsync(deviceName);   // USB'de cihazın kendi modeliyle eşleşir
         });
         u.StatusChanged += () => StateChanged?.Invoke();
         return u;
@@ -259,6 +259,14 @@ public sealed class Controller
     public void CloseQrSession() => _qr?.EndSession();
 
     public async Task DisconnectAsync(PairedDevice d) { if (_api is not null) await _api.DisconnectAsync(d.Uuid); }
+
+    /// <summary>Eşleşen cihazın adını değiştirir (monitör ayarları korunur).</summary>
+    public async Task RenameAsync(PairedDevice d, string name)
+    {
+        if (_api is null || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalıyken ad değiştirilemez.");
+        await _api.ConfigureAsMonitorAsync(d, name);
+        await RefreshDevicesAsync();
+    }
 
     public async Task UnpairAsync(PairedDevice d)
     {

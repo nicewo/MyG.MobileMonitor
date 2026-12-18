@@ -29,7 +29,9 @@ public sealed class ChargeOverlayWindow : Window
         Focusable = false;
         IsHitTestVisible = false;
         WindowStartupLocation = WindowStartupLocation.Manual;
-        Left = -10000; Top = -10000;
+        // (0,0) her zaman birincil ekranda: pencere orada doğar, ekranlar arası DPI geçişi olmaz.
+        // Ekran dışı bir konum (ör. -10000) Windows'ta en yakın ekrana, yani soldaki tablete düşüyordu.
+        Left = 0; Top = 0; Opacity = 0;
 
         _text = new TextBlock
         {
@@ -90,6 +92,14 @@ public sealed class ChargeOverlayWindow : Window
             right = mi.rcWork.Right; bottom = mi.rcWork.Bottom;
         }
         SetWindowPos(h, HWND_TOPMOST, right - width - 8, bottom - height - 2, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        Opacity = 1;
+        try
+        {
+            GetWindowRect(h, out var after);
+            File.WriteAllText(Path.Combine(AppSettings.DataDir, "sarj-gostergesi.log"),
+                $"{DateTime.Now:HH:mm:ss} hedef={right - width - 8},{bottom - height - 2} pencere={after.Left},{after.Top}-{after.Right},{after.Bottom} tray={(tray != IntPtr.Zero)}");
+        }
+        catch { }
     }
 
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
