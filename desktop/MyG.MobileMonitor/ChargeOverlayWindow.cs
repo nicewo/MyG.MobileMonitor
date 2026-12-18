@@ -28,6 +28,8 @@ public sealed class ChargeOverlayWindow : Window
         SizeToContent = SizeToContent.WidthAndHeight;
         Focusable = false;
         IsHitTestVisible = false;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = -10000; Top = -10000;
 
         _text = new TextBlock
         {
@@ -59,17 +61,50 @@ public sealed class ChargeOverlayWindow : Window
             ? $"⚡ Dolu  %{r.Percent}"
             : string.Format(new System.Globalization.CultureInfo("tr-TR"), "⚡ {0:0.0} W  %{1}", r.Watts, r.Percent);
         if (!IsVisible) Show();
-        Topmost = true;
         Reposition();
     }
 
+    /// <summary>
+    /// Ana ekrandaki görev çubuğunun (Shell_TrayWnd) sağ üst köşesine, yani saatin hemen üstüne yerleşir.
+    /// Fiziksel piksel ile çalışır; farklı DPI'lı ek ekranlar (tablet) konumu kaydırmaz.
+    /// </summary>
     void Reposition()
     {
-        // Çalışma alanının sağ alt köşesi = görev çubuğu alttaysa saatin hemen üstü
-        var wa = SystemParameters.WorkArea;
-        Left = wa.Right - ActualWidth - 6;
-        Top = wa.Bottom - ActualHeight - 2;
+        var h = new WindowInteropHelper(this).Handle;
+        if (h == IntPtr.Zero || !GetWindowRect(h, out var w)) return;
+        int width = w.Right - w.Left, height = w.Bottom - w.Top;
+
+        int right, bottom;
+        var tray = FindWindow("Shell_TrayWnd", null);
+        if (tray != IntPtr.Zero && GetWindowRect(tray, out var t) && (t.Right - t.Left) > (t.Bottom - t.Top) && t.Top > 0)
+        {
+            // Görev çubuğu altta: sağ kenarına hizala, üst kenarının hemen üstüne koy
+            right = t.Right; bottom = t.Top;
+        }
+        else
+        {
+            // Görev çubuğu yanda/üstte ya da gizli: ana ekranın çalışma alanının sağ altı
+            var mon = MonitorFromPoint(new POINT { X = 0, Y = 0 }, MONITOR_DEFAULTTOPRIMARY);
+            var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+            if (!GetMonitorInfo(mon, ref mi)) return;
+            right = mi.rcWork.Right; bottom = mi.rcWork.Bottom;
+        }
+        SetWindowPos(h, HWND_TOPMOST, right - width - 8, bottom - height - 2, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
     }
+
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+
+    static readonly IntPtr HWND_TOPMOST = new(-1);
+    const uint SWP_NOSIZE = 0x1, SWP_NOACTIVATE = 0x10;
+    const uint MONITOR_DEFAULTTOPRIMARY = 1;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string lpClassName, string? lpWindowName);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
     const int GWL_EXSTYLE = -20;
     const int WS_EX_TRANSPARENT = 0x20, WS_EX_LAYERED = 0x80000, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000;
