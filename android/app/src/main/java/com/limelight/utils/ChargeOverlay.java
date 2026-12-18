@@ -40,7 +40,7 @@ public class ChargeOverlay {
         this.context = context;
         this.view = view;
         this.batteryManager = (BatteryManager) context.getSystemService(Context.BATTERY_SERVICE);
-        this.enabled = prefs().getBoolean(PREF_KEY, true);
+        this.enabled = prefs().getBoolean(PREF_KEY, false);   // varsayılan kapalı: gösterge PC'de saatin üstünde
         view.setVisibility(View.GONE);
     }
 
