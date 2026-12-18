@@ -48,6 +48,7 @@ import com.limelight.utils.ExternalDisplayControlActivity;
 import com.limelight.utils.MouseModeOption;
 import com.limelight.utils.PanZoomHandler;
 import com.limelight.utils.BatterySaver;
+import com.limelight.utils.ChargeOverlay;
 import com.limelight.utils.PerformanceDataTracker;
 import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
@@ -180,6 +181,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private PreferenceConfiguration prefConfig;
 
     private BatterySaver batterySaver; // MyG pil koruma
+    private ChargeOverlay chargeOverlay; // MyG şarj göstergesi (sağ alt)
     private SharedPreferences tombstonePrefs;
 
     private int displayWidth;
@@ -525,6 +527,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         performanceOverlayLite = findViewById(R.id.performanceOverlayLite);
 
         performanceOverlayBig = findViewById(R.id.performanceOverlayBig);
+
+        chargeOverlay = new ChargeOverlay(this, findViewById(R.id.chargeOverlay));
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this);
 
@@ -1767,11 +1771,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             if (batterySaver == null) batterySaver = new BatterySaver(this);
             batterySaver.start();
         }
+        if (chargeOverlay != null) chargeOverlay.start();
     }
 
     @Override
     protected void onPause() {
         if (batterySaver != null) batterySaver.stop();
+        if (chargeOverlay != null) chargeOverlay.stop();
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {
@@ -4233,6 +4239,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // Always exit zoom mode if mouse mode has changed
         isPanZoomMode = false;
         updateZoomButtonAppearance();
+    }
+
+    public void toggleChargeOverlay() {
+        if (chargeOverlay != null) chargeOverlay.toggle();
+    }
+
+    public boolean isChargeOverlayEnabled() {
+        return chargeOverlay != null && chargeOverlay.isEnabled();
     }
 
     public void toggleHUD() {

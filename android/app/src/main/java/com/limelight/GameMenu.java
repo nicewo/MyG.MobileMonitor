@@ -320,6 +320,9 @@ public class GameMenu implements Game.GameMenuCallbacks {
         options.add(new MenuOption(getString(game.isZoomModeEnabled() ? R.string.game_menu_disable_zoom_mode : R.string.game_menu_enable_zoom_mode), true,
                 game::toggleZoomMode));
 
+        options.add(new MenuOption(game.isChargeOverlayEnabled() ? "Şarj göstergesini gizle" : "Şarj göstergesini göster", true,
+                game::toggleChargeOverlay));
+
         if (dialogScreenContext == game) {
             options.add(new MenuOption(getString(R.string.game_menu_rotate_screen), true,
                     game::rotateScreen));
