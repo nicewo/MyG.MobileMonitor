@@ -154,3 +154,17 @@ Android ana ekranı mevcut streaming ekranından ayrılmalıdır. `PcView` ve st
 - Artemis/Moonlight düşük seviye stream/input kodunu değiştirmek.
 - Kullanıcı onayı olmadan pairing, izin veya oturum başlatmak.
 - Tasarım demosunda gerçek olmayan telemetriyi gerçek sistem verisi gibi göstermek.
+
+
+## Repository'de uygulanan görsel değişiklikler
+
+Bu tasarım rehberinin ilk uygulama turunda aşağıdaki mevcut ekranlar doğrudan yenilenmiştir:
+
+- `desktop/MyG.MobileMonitor/MainWindow.xaml`: ana pencere geniş masaüstü kontrol merkezi düzenine alındı; özel başlık alanı, PC paylaşım kartı, QR/PIN eşleştirme paneli, uygulama tercihleri ve cihaz listesi aynı görsel sistemde toplandı. Mevcut code-behind tarafından kullanılan kontrol adları ve event handler bağlantıları korundu.
+- `desktop/MyG.MobileMonitor/App.xaml`: WPF tema token'ları ortak MYG renk paletine göre düzenlendi.
+- `android/app/src/main/res/layout/activity_pc_view.xml`: Android ana ekran başlığı, bağlantı tanıtım kartı, cihaz keşif başlığı ve boş/yükleniyor durumu yeniden tasarlandı.
+- `android/app/src/main/res/layout/pc_grid_item.xml`: PC keşif kartları yatay, daha kompakt ve durum bilgisini öne çıkaran tasarıma alındı.
+- `android/app/src/main/res/layout/pc_grid_view.xml`: responsive cihaz grid aralıkları düzenlendi.
+- `android/app/src/main/res/values/colors.xml`: Android renk token'ları WPF ile eşitlendi.
+
+Bu UI turu görsel katmanı yeniler; henüz Deck backend'i, cihaz profili, mod değiştirme, auto-start veya telemetri davranışı eklemez. Bu kontroller backend sözleşmeleri netleştiğinde aynı tasarım sistemi üzerinde gerçek durumla bağlanmalıdır. Mevcut Android PC kartına dokunma davranışı ve Windows code-behind event isimleri korunmuştur.
