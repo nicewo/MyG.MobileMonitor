@@ -257,6 +257,34 @@ Deck çalışma alanları aynı uygulama içinde hazır sayfa gruplarıdır:
 
 Bunlar ayrı uygulama veya ayrı backend değildir.
 
+### 8.4 Deck profili, yerleşim senkronizasyonu ve düzenleme (karar, Aralık 2026)
+
+**Karar:** Deck profilleri, sayfalar ve widget yerleşimleri yalnızca PC'deki `WidgetEngine` içinde saklanır (tek doğru kaynak). Android bunları `DeckApiHost` üzerinden çeker, native olarak çizer; Android'de yapılan düzenlemeler PC'ye gönderilir ve PC'de kaydedilir. Böylece tek Deck profili hem PC'den hem telefondan düzenlenebilir ve birden fazla Android cihaz aynı profili kullanabilir.
+
+| İşlem | PC | Android |
+|---|---|---|
+| Widget ekleme/silme | ✓ | ✓ |
+| Sürükle-bırak yerleşim | ✓ | ✓ |
+| Sayfa oluşturma | ✓ | ✓ |
+| Hazır şablonlar | ✓ | ✓ |
+| Sistem verisi toplama | ✓ | — |
+| Panel görüntüleme | — | ✓ |
+| Dokunmatik komutlar | — | ✓ |
+
+Uygulama kuralları:
+
+1. **Sürüm ve çakışma:** Her Deck profili artan bir `revision` taşır. `profile.update` mesajı `baseRevision` içerir; PC'deki sürüm farklıysa güncelleme `error` (conflict) ile reddedilir, istemci güncel profili alıp yeniden uygular. Kaydedilen her değişiklik bağlı tüm istemcilere `profile.changed` ile itilir. Sessiz üzerine yazma yoktur.
+2. **Ekran sınıfına göre yerleşim:** Widget ve sayfa tanımları profilde ortaktır; yerleşim (`layout`) ekran sınıfına göre ayrı tutulur: `phonePortrait`, `phoneLandscape`, `tablet`. Bir sınıf için yerleşim yoksa widget sırasına göre otomatik dizilir.
+3. **Cihaz–profil ataması:** `DeviceProfile` hangi Deck profilini kullandığını tutar (`DeckProfileId`). Varsayılan tek ortak profil; cihaz başına farklı profil atanabilir.
+4. **Düzenleme yetkisi:** Görüntüleme her eşleşmiş ve Deck izni verilmiş cihaza açıktır. Düzenleme cihaz başına ayrı bir izindir (`CanEditDeck`, varsayılan kapalı; PC'den açılır).
+5. **Komut güvenliği:** Android'den eklenen komut widget'ları yalnızca PC'deki allowlist'ten seçim yapabilir. İstemci komut metni, betik veya yeni komut tanımı gönderemez; PC, `widget.command` isteğini allowlist ve cihaz iznine göre doğrular.
+6. **Bağlantısız durum:** Android son alınan profili önbellekte tutar ve salt okunur gösterir; düzenleme bağlantı varken yapılır. Telemetri yoksa kart `unavailable`/bağlantı yok durumunu gösterir, sahte değer gösterilmez.
+7. **Şablonlar:** Hazır şablonlar (Monitoring, Control, Medya vb.) PC tarafında tanımlıdır; bir şablondan profil oluşturmak normal bir `profile.update` işlemidir.
+
+Mesaj grupları buna göre genişler: `profile.list`, `profile.get`, `profile.update` (`baseRevision`), `profile.changed`, `profile.create`, `profile.delete`, `template.list`.
+
+Fazlar: Faz 5 — profil alma/kaydetme ve sürüm kontrolü protokolü; Faz 6 — telemetri ve native widget çizimi; Faz 7 — PC ve Android'de sürükle-bırak düzenleyici, sayfa oluşturma, şablonlar.
+
 ## 9. Güvenlik modeli
 
 - Her Android cihaz için kalıcı, benzersiz cihaz kimliği.
