@@ -1,0 +1,63 @@
+using System.Text.Json;
+
+namespace MyG.MobileMonitor.Deck.Protocol;
+
+/// <summary>
+/// Her WebSocket mesajının zarfı. <see cref="ReplyTo"/>, yanıtın ait olduğu isteğin <see cref="MessageId"/>'sidir.
+/// Cihaz kimliği zarfta taşınmaz: oturumun kimliği TLS istemci sertifikasından gelir.
+/// </summary>
+public sealed record DeckEnvelope
+{
+    public int Version { get; init; }
+    public required string MessageId { get; init; }
+    public required string Type { get; init; }
+    public DateTimeOffset TimestampUtc { get; init; }
+    public string? ReplyTo { get; init; }
+    public JsonElement Payload { get; init; }
+}
+
+public static class DeckMessageTypes
+{
+    public const string SessionHello = "session.hello", SessionReady = "session.ready", SessionClose = "session.close";
+    public const string Ping = "ping", Pong = "pong", Error = "error";
+    public const string ProfileList = "profile.list", ProfileListResult = "profile.list.result";
+    public const string ProfileGet = "profile.get", ProfileUpdate = "profile.update";
+    public const string ProfileSnapshot = "profile.snapshot", ProfileChanged = "profile.changed";
+
+    /// <summary>İstemcinin gönderebileceği tipler; diğerleri <see cref="DeckErrorCodes.UnknownType"/> ile reddedilir.</summary>
+    public static readonly IReadOnlySet<string> FromClient = new HashSet<string>(StringComparer.Ordinal)
+        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate };
+}
+
+public static class DeckErrorCodes
+{
+    public const string BadRequest = "bad_request", UnsupportedVersion = "unsupported_version", UnknownType = "unknown_type";
+    public const string TooLarge = "too_large", RateLimited = "rate_limited", Replay = "replay", Forbidden = "forbidden";
+    public const string Conflict = "conflict", NotFound = "not_found", Invalid = "invalid", Internal = "internal";
+}
+
+// ---- Oturum ----
+/// <summary>İstemcinin ilk mesajı. Desteklediği en yüksek protokol sürümünü ve ekran sınıfını bildirir.</summary>
+public sealed record SessionHello(int ProtocolVersion, string AppVersion, DeckScreenClass ScreenClass);
+
+/// <summary>Kimlik doğrulandıktan sonra sunucunun yanıtı. Kimlik ve yetkiler PC'deki kayıttan gelir.</summary>
+public sealed record SessionReady(int ProtocolVersion, string DeviceId, string DeviceName, bool CanEditDeck, string ProfileId, long ProfileRevision);
+
+public sealed record SessionClose(string Reason);
+
+public sealed record Empty;
+
+// ---- Profil ----
+public sealed record ProfileSummary(string Id, string Name, long Revision);
+public sealed record ProfileListResult(List<ProfileSummary> Profiles);
+
+/// <summary><see cref="ProfileId"/> boşsa cihaza atanmış profil döner.</summary>
+public sealed record ProfileGet(string? ProfileId);
+public sealed record ProfileUpdate(string ProfileId, long BaseRevision, DeckProfileContent Content);
+public sealed record ProfileSnapshot(DeckProfile Profile);
+
+/// <summary>Kaydedilen değişiklik bağlı tüm istemcilere itilir.</summary>
+public sealed record ProfileChanged(DeckProfile Profile);
+
+/// <summary>Hata. <c>conflict</c>'te <see cref="Current"/> PC'deki güncel profildir; <c>invalid</c>'de <see cref="Details"/> doğrulama hatalarıdır.</summary>
+public sealed record DeckError(string Code, string Message, List<string>? Details = null, DeckProfile? Current = null);
