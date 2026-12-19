@@ -24,6 +24,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması | Bekliyor |
 | 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | Bekliyor |
 | 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları | Bekliyor |
+| 8 | USB aksesuar bağlantısı (AOA): hata ayıklama ve tethering olmadan kablo; aşağıdaki tasarım | Bekliyor |
 
 ## Faz 1 davranış değişiklikleri
 
@@ -49,6 +50,27 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - Profil şeması v2: v1 Monitör profillerine otomatik başlat + yeniden bağlan verilir (Faz 1 USB davranışı korunur). Açık "Monitör olarak kur" / eşleştirme de bunları açar.
 - USB hata ayıklama ile otomatik kurulum ayrı bir seçenek (`AppSettings.UsbDebugSetup`), **varsayılan kapalı**. Açmak uyarı onayı ister. Kapalıyken adb hiç çalışmaz: PC yalnızca kullanıcının telefonda açtığı USB tethering ağını bulur ve önceliğini düşürür; bağlantıyı ve ilk eşleştirmeyi (PIN/QR) telefondaki uygulama başlatır. Keşif listesi bu modda USB cihazı göstermez. Eski sürümden gelen ve USB modunu kullanan kurulumlarda açık kalır (`AppSettings.FromJson`). Şarj göstergesi de varsayılan kapalı; telefona root ile yazan komut kaldırıldı, gösterge yalnız okur.
 - Sınır: Wi-Fi bağlantısını tablet başlatır; "Kullanılmıyor" modu motordaki izinleri geri almaz (Faz 4 oturum yöneticisinde ele alınacak).
+
+## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
+
+**Neden:** adb'li yol güvenlik açısından varsayılan kapalı; adb'siz yol kullanıcının tethering'i açmasını istiyor. AOA'da kullanıcı yalnızca kabloyu takar ve telefonda bir kez "MyG açılsın mı? [Her zaman]" der. Hata ayıklama, tethering, IP ağı gerekmez.
+
+**Rakip doğrulaması (spacedesk):** Kılavuzdaki "Android USB Cable Connection" adımları: PC'de Driver Console → Communication Interfaces → "USB Cable Android" işaretlenir, kablo takılır, Android viewer kendiliğinden bağlanır. Kılavuz bu açıkken dosya aktarımı gibi diğer USB uygulamalarının devre dışı kaldığını söylüyor; bu, telefonun MTP yerine aksesuar moduna alındığını gösterir (AOA olduğu çıkarımımız, kılavuz adını vermiyor). Hata ayıklama/tethering istenmiyor.
+
+**PC tarafı**
+1. Android cihazı yakala: varsayılan MTP sürücüsü cihazı tuttuğu için sürücü değiştirmeden erişim gerekir → **UsbDk** (Apache-2.0, cihazı geçici olarak ele geçirir, kaldırınca eski sürücü döner) ya da yalnız aksesuar kimliği için WinUSB INF. Tercih: UsbDk ile el sıkışma + `18D1:2D00/2D01` için WinUSB.
+2. AOA el sıkışması (control transfer): `51` GET_PROTOCOL (≥1) → `52` SEND_STRING (üretici "MYG TECH", model "MyG MobileMonitor", açıklama, sürüm, URI, seri) → `53` START. Cihaz `18D1:2D00` (ya da adb açıksa `2D01`) olarak yeniden görünür.
+3. Bulk IN/OUT uç noktaları üzerinde çoklayıcı (mux): çerçeve `{kanal:u8, tür:u8, uzunluk:u32, veri}`; kanallar motorun TCP (47984/47989/48010) ve UDP (47998-48000) portlarına PC'de 127.0.0.1 üzerinden bağlanan röle soketleri. UDP için datagram sınırı çerçevede korunur.
+4. Ayar: "USB aksesuar bağlantısı" (varsayılan açık olabilir; telefonda kullanıcı onayı zaten var). Açıkken bu cihazda MTP dosya aktarımı çalışmaz — UI'da yazılır.
+
+**Android tarafı**
+1. `res/xml/accessory_filter.xml` (manufacturer="MYG TECH", model="MyG MobileMonitor") + `USB_ACCESSORY_ATTACHED` intent filter → sistem onay diyaloğu, "Her zaman" seçilebilir.
+2. `UsbManager.openAccessory()` → FileDescriptor; aynı mux, telefonda 127.0.0.1 portlarında dinleyen röle; Moonlight istemcisi `127.0.0.1` hedefiyle bağlanır (eşleştirme aynı sertifika akışı).
+3. Kablo çıkınca röle kapanır, oturum Wi-Fi'ye düşmez (kullanıcı tercihi).
+
+**Riskler / doğrulanacaklar:** USB 2.0 bulk pratikte ~30-40 MB/sn (1080p60 HEVC için yeterli); bazı üreticilerde aksesuar modu kısıtlı; UsbDk imzalı sürücü kurulumu yönetici ister; gecikme ölçümü (hedef < tethering).
+
+**Adımlar:** (a) PC'de el sıkışma + cihazın 2D00 olarak döndüğünü gösteren deneme aracı, (b) Android'de aksesuar açılışı + yankı testi, (c) mux + TCP röle, (d) UDP röle + akış, (e) UI ve ayar, (f) gecikme/bant genişliği ölçümü.
 
 ## Test
 
