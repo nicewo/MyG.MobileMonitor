@@ -18,7 +18,8 @@ public sealed class UsbLink
 {
     const string Package = QrPairingServer.AndroidPackage;
 
-    readonly Func<string, Task<(string otp, string passphrase)>> _requestOtp;
+    readonly Func<string, string, Task<(string otp, string passphrase)>> _requestOtp;   // (seri, model)
+    readonly Func<string, bool> _isTrustedSerial;
     readonly AppSettings _settings;
     readonly HashSet<string> _ready = new();      // bu oturumda kurulumu tamamlanan cihazlar
     // Kullanıcının bu takılışta eşleştirmesine izin verdiği yeni cihazlar (seri no). UI iş parçacığından yazılır.
@@ -39,10 +40,11 @@ public sealed class UsbLink
     public string Status { get; private set; } = "";
     public event Action? StatusChanged;
 
-    public UsbLink(AppSettings settings, Func<string, Task<(string otp, string passphrase)>> requestOtp)
+    public UsbLink(AppSettings settings, Func<string, bool> isTrustedSerial, Func<string, string, Task<(string otp, string passphrase)>> requestOtp)
     {
         _settings = settings;
         _requestOtp = requestOtp;
+        _isTrustedSerial = isTrustedSerial;
     }
 
     public static string AdbExe => Path.Combine(AppContext.BaseDirectory, "adb", "adb.exe");
@@ -99,7 +101,11 @@ public sealed class UsbLink
             return;
         }
 
-        var serial = lines.First(p => p[1] == "device")[0];
+        // Öncelik: kurulumu bitmiş cihaz (oturum korunur) → güvenilen/onaylanan cihaz → ilk cihaz (onay ister)
+        var devices = lines.Where(p => p[1] == "device").Select(p => p[0]).ToList();
+        var serial = devices.FirstOrDefault(_ready.Contains)
+                     ?? devices.FirstOrDefault(s => _isTrustedSerial(s) || _approved.ContainsKey(s))
+                     ?? devices[0];
         var rndis = FindRndis();
 
         if (_ready.Contains(serial))
@@ -111,8 +117,17 @@ public sealed class UsbLink
         var model = (await Shell(ct, serial, "getprop ro.product.model")).Trim();
         if (model.Length == 0) model = serial;
 
-        // 1b) Keşif eşleştirme başlatmaz: daha önce eşleşmemiş cihaz için kullanıcı onayı gerekir
-        if (!_settings.UsbPairedSerials.Contains(serial) && !_approved.ContainsKey(serial))
+        // USB ağı tek bağdaştırıcıyla çalışır: bir cihaz kuruluyken ikincisi için kurulum başlatılmaz
+        if (_ready.Count > 0 && !_ready.Contains(serial))
+        {
+            SetStatus($"USB'de aynı anda tek cihaz desteklenir. {model} için önce diğer cihazın kablosunu çıkarın.");
+            return;
+        }
+
+        // 1b) Keşif eşleştirme başlatmaz: eşleşmesi doğrulanmış (profile bağlı) olmayan cihaz için kullanıcı onayı gerekir.
+        // Seri numarası tek başına güven kaynağı değildir.
+        bool trusted = _isTrustedSerial(serial);
+        if (!trusted && !_approved.ContainsKey(serial))
         {
             PendingApproval = (serial, model);
             SetStatus($"{model} USB ile bulundu. Bu cihazı eşleştirmek için \"USB cihazını eşleştir\" düğmesine basın.");
@@ -176,16 +191,15 @@ public sealed class UsbLink
         var ip = rndis.Value.ip;
         var name = Uri.EscapeDataString(Environment.MachineName);
         string url;
-        if (_settings.UsbPairedSerials.Contains(serial))
+        if (trusted)
         {
             url = $"mygmm://{ip}:{EngineHost.BasePort}?name={name}";
         }
         else
         {
-            var (otp, pass) = await _requestOtp(model);
+            // Kullanıcı onayladı: tek kullanımlık OTP. Uygulama zaten eşleşmişse yeniden eşleşmez, sadece bağlanır.
+            var (otp, pass) = await _requestOtp(serial, model);
             url = $"mygmm://{ip}:{EngineHost.BasePort}?pin={otp}&passphrase={pass}&name={name}";
-            _settings.UsbPairedSerials.Add(serial);
-            _settings.Save();
         }
         await Shell(ct, serial, $"am start -a android.intent.action.VIEW -d '{url}' {Package}");
 

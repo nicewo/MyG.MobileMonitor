@@ -331,7 +331,10 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
                                 details.activeAddress.equals(pendingPairingAddress)
                             ) {
                                 PcView.this.runOnUiThread(() -> {
-                                    doPair(details, pendingPairingPin, pendingPairingPassphrase);
+                                    // Zaten eşleşmiş PC'ye yeniden eşleştirme yapılmaz (motorda çift kayıt oluşmasın); sadece bağlanılır
+                                    if (details.pairState != PairState.PAIRED) {
+                                        doPair(details, pendingPairingPin, pendingPairingPassphrase);
+                                    }
                                     pendingPairingAddress = null;
                                     pendingPairingPin = null;
                                     pendingPairingPassphrase = null;

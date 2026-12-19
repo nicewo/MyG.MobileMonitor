@@ -95,6 +95,37 @@ public sealed class DeviceInventory(DeviceProfileStore store)
         return results;
     }
 
+    /// <summary>USB seri numarası bu cihazla eşleşmiş bir profile bağlı ve cihaz motorda hâlâ eşleşmiş mi.</summary>
+    public bool IsTrustedUsbSerial(string serial, IEnumerable<string> pairedDeviceIds)
+    {
+        var ids = pairedDeviceIds.ToHashSet(StringComparer.Ordinal);
+        return Store.GetAll().Any(p => p.UsbSerial == serial && ids.Contains(p.DeviceId));
+    }
+
+    /// <summary>Seri numarasını profile bağlar; aynı seri başka profilde varsa oradan kaldırılır.</summary>
+    public bool LinkUsbSerial(string serial, string deviceId)
+    {
+        if (Store.Get(deviceId) is not { } target) return false;
+        foreach (var other in Store.GetAll().Where(p => p.UsbSerial == serial && p.DeviceId != deviceId))
+        {
+            other.UsbSerial = null;
+            Store.Upsert(other);
+        }
+        target.UsbSerial = serial;
+        Store.Upsert(target);
+        return true;
+    }
+
+    /// <summary>
+    /// Onaylanan USB cihazı zaten eşleşmişse (yeni kayıt oluşmaz) bağ, onaydan sonra yeni bağlanan
+    /// cihazla kurulur. Belirsizlikte (birden fazla aday) bağ kurulmaz.
+    /// </summary>
+    public static string? PickUsbLinkCandidate(IEnumerable<DeviceEntry> entries, IReadOnlySet<string> connectedBefore)
+    {
+        var c = entries.Where(e => e.Device.Connected && e.Profile is { UsbSerial: null } && !connectedBefore.Contains(e.Uuid)).ToList();
+        return c.Count == 1 ? c[0].Uuid : null;
+    }
+
     /// <summary>Yalnızca adı değiştirir; motordaki izin ve sanal ekran ayarları olduğu gibi korunur.</summary>
     public async Task RenameAsync(IEngineClient engine, PairedDevice d, string newName, CancellationToken ct = default)
     {

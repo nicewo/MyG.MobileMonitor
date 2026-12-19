@@ -22,7 +22,7 @@ public sealed class AppSettings
     public string ConnectionMode { get; set; } = "wifi";
     public bool IsUsbMode => ConnectionMode == "usb";
 
-    /// <summary>USB ile en az bir kez OTP gönderilip eşleştirilen cihazların adb seri numaraları.</summary>
+    /// <summary>Eski sürüm kaydı; artık güven kaynağı değil (bkz. DeviceProfile.UsbSerial). Dosya uyumluluğu için duruyor.</summary>
     public List<string> UsbPairedSerials { get; set; } = new();
 
     /// <summary>USB ile takılı telefonun şarj gücünü masaüstünde (saatin üstünde) göster.</summary>

@@ -136,3 +136,65 @@ public sealed class DeviceInventoryTests : IDisposable
         Assert.Null(_inv.Store.Get("A"));
     }
 }
+
+public sealed class UsbTrustTests : IDisposable
+{
+    readonly TempDir _dir = new();
+    readonly DeviceInventory _inv;
+
+    public UsbTrustTests() => _inv = new DeviceInventory(new DeviceProfileStore(_dir.File("devices.json")));
+    public void Dispose() => _dir.Dispose();
+
+    void Profile(string id, string? serial = null) =>
+        _inv.Store.Upsert(new DeviceProfile { DeviceId = id, DisplayName = id, PreferredMode = DeviceMode.Monitor, UsbSerial = serial });
+
+    [Fact]
+    public void Unlinked_serial_is_not_trusted()
+    {
+        Profile("TAB");
+        Assert.False(_inv.IsTrustedUsbSerial("SER1", ["TAB"]));
+    }
+
+    [Fact]
+    public void Linked_serial_is_trusted_only_while_engine_pairing_exists()
+    {
+        Profile("TAB", "SER1");
+        Assert.True(_inv.IsTrustedUsbSerial("SER1", ["TAB"]));
+        Assert.False(_inv.IsTrustedUsbSerial("SER1", []));   // motorda eşleşme kaldırıldı
+    }
+
+    [Fact]
+    public async Task Unpair_removes_usb_trust()
+    {
+        var engine = new RecordingEngine();
+        engine.Devices.Add(RecordingEngine.Monitor("TAB"));
+        Profile("TAB", "SER1");
+        await _inv.UnpairAsync(engine, engine.Devices[0]);
+        Assert.False(_inv.IsTrustedUsbSerial("SER1", ["TAB"]));
+    }
+
+    [Fact]
+    public void Linking_moves_serial_to_single_profile()
+    {
+        Profile("A", "SER1");
+        Profile("B");
+        Assert.True(_inv.LinkUsbSerial("SER1", "B"));
+        Assert.Null(_inv.Store.Get("A")!.UsbSerial);
+        Assert.Equal("SER1", _inv.Store.Get("B")!.UsbSerial);
+        Assert.False(_inv.LinkUsbSerial("SER2", "YOK"));
+    }
+
+    [Fact]
+    public void Link_candidate_requires_exactly_one_newly_connected_unlinked_device()
+    {
+        var withProfile = new DeviceProfile { DeviceId = "x", DisplayName = "x", PreferredMode = DeviceMode.Monitor };
+        DeviceEntry E(string id, bool connected, string? serial = null) =>
+            DeviceInventory.Classify(RecordingEngine.Monitor(id, connected: connected),
+                new DeviceProfile { DeviceId = id, DisplayName = id, PreferredMode = DeviceMode.Monitor, UsbSerial = serial });
+
+        var before = new HashSet<string> { "OLD" };
+        Assert.Equal("NEW", DeviceInventory.PickUsbLinkCandidate([E("OLD", true), E("NEW", true), E("OFF", false)], before));
+        Assert.Null(DeviceInventory.PickUsbLinkCandidate([E("N1", true), E("N2", true)], before));          // belirsiz
+        Assert.Null(DeviceInventory.PickUsbLinkCandidate([E("N1", true, "SER9")], before));                 // zaten bağlı
+    }
+}

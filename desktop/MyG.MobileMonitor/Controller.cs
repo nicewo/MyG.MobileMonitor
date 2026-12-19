@@ -24,6 +24,10 @@ public sealed class Controller
     static readonly TimeSpan UsbPairingWindow = TimeSpan.FromMinutes(5);
     volatile IReadOnlyList<string> _lastKnownIds = [];
 
+    // Onaylanan USB cihazını profile bağlamak için bekleyen seri numarası
+    readonly object _usbLinkGate = new();
+    (string Serial, HashSet<string> ConnectedBefore, DateTimeOffset Expires)? _pendingUsbLink;
+
     public EngineState State { get; private set; } = EngineState.Stopped;
     public string StatusText { get; private set; } = "Hazır";
     public string? Warning { get; private set; }
@@ -173,6 +177,7 @@ public sealed class Controller
                 }
                 try { await CompleteUserInitiatedPairingsAsync(); } catch { }
                 try { await RefreshDevicesAsync(); } catch { }
+                try { LinkPendingUsbDevice(); } catch { }
             }
         }, ct);
     }
@@ -191,6 +196,21 @@ public sealed class Controller
             Devices.Clear();
             foreach (var e in entries) Devices.Add(e);
         });
+        _lastEntries = entries;
+    }
+
+    IReadOnlyList<DeviceEntry> _lastEntries = [];
+
+    /// <summary>Onaylanan USB cihazı zaten eşleşmişse, onaydan sonra bağlanan cihazı o seri numarasına bağlar.</summary>
+    void LinkPendingUsbDevice()
+    {
+        lock (_usbLinkGate)
+        {
+            if (_pendingUsbLink is not { } p) return;
+            if (DateTimeOffset.UtcNow > p.Expires) { _pendingUsbLink = null; return; }
+            if (DeviceInventory.PickUsbLinkCandidate(_lastEntries, p.ConnectedBefore) is { } id && Inventory.LinkUsbSerial(p.Serial, id))
+                _pendingUsbLink = null;
+        }
     }
 
     /// <summary>Kullanıcının PC'de başlattığı eşleştirme sonucu yeni beliren cihazları Monitör olarak kurar.</summary>
@@ -198,8 +218,18 @@ public sealed class Controller
     {
         if (_api is not { } api || State != EngineState.Running) return;
         foreach (var r in await Inventory.CompleteUserInitiatedPairingsAsync(api, _pairingConsent))
+        {
             if (r.Error is not null)
+            {
                 SetWarning($"'{r.Device.Name}' eşleşti ama monitör olarak ayarlanamadı: {r.Error}", WarningAction.None);
+                continue;
+            }
+            lock (_usbLinkGate)
+            {
+                // USB onayıyla yeni eşleşen cihaz: seri numarasını bu profile bağla
+                if (_pendingUsbLink is { } p && Inventory.LinkUsbSerial(p.Serial, r.Device.Uuid)) _pendingUsbLink = null;
+            }
+        }
     }
 
     /// <summary>Kullanıcının açık isteğiyle eşleşmiş bir cihazı Monitör olarak kurar.</summary>
@@ -246,10 +276,13 @@ public sealed class Controller
 
     UsbLink CreateUsb()
     {
-        var u = new UsbLink(Settings, async deviceName =>
+        var u = new UsbLink(Settings, serial => Inventory.IsTrustedUsbSerial(serial, _lastKnownIds), async (serial, deviceName) =>
         {
             if (_api is null || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalı");
             await BeginPairingWindowAsync(UsbPairingWindow);   // yalnızca kullanıcı USB cihazını onayladıktan sonra çağrılır
+            lock (_usbLinkGate)
+                _pendingUsbLink = (serial, _lastEntries.Where(e => e.Device.Connected).Select(e => e.Uuid).ToHashSet(StringComparer.Ordinal),
+                    DateTimeOffset.UtcNow + UsbPairingWindow);
             return await _api.RequestOtpAsync(deviceName);   // USB'de cihazın kendi modeliyle eşleşir
         });
         u.StatusChanged += () => StateChanged?.Invoke();

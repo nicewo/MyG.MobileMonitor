@@ -27,6 +27,12 @@ public sealed class DeviceProfile
     public bool AutoReconnect { get; set; }
     public bool StartWithWindows { get; set; }
     public DeviceTransport? LastKnownTransport { get; set; }
+
+    /// <summary>
+    /// Bu profile bağlı USB (adb) seri numarası. Kimlik değildir: USB'de onaysız bağlantı yalnızca bu bağ
+    /// varsa ve cihaz motorda hâlâ (sertifikayla) eşleşmişse yapılır. Bağ, kullanıcı onayından sonra kurulur.
+    /// </summary>
+    public string? UsbSerial { get; set; }
     public DeviceProfileOrigin Origin { get; init; }
     public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
     public int ProfileVersion { get; set; } = CurrentVersion;

@@ -31,7 +31,9 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - İlk açılışta, motorda zaten monitör ayarlı cihazlara tek seferlik `Monitor` profili verilir (`Origin = LegacyMigration`); mevcut tabletler çalışmaya devam eder.
 - Yeni cihaz yalnızca PC'de kullanıcının başlattığı eşleştirme penceresinde (PIN gir: 2 dk, QR göster: 10 dk, USB onayı: 5 dk) belirirse Monitör olarak kurulur.
 - Pencere dışında beliren cihaz "Kullanım modu seçilmedi" durumunda listelenir; "Monitör olarak kur" düğmesi onay diyaloğuyla kurar.
-- USB'de daha önce eşleşmemiş cihaz için "USB cihazını eşleştir" onayı olmadan APK kurulumu, tethering veya eşleştirme yapılmaz. Daha önce eşleşmiş seri numaralı cihazlar eski davranışla otomatik bağlanır (Faz 3'te profile bağlanacak).
+- USB'de onaysız bağlantı yalnızca seri numarası bir profile bağlıysa ve cihaz motorda hâlâ eşleşmişse yapılır (`DeviceProfile.UsbSerial`). Eski `UsbPairedSerials` listesi artık güven kaynağı değil. Diğer cihazlar için "USB cihazını eşleştir" onayı olmadan APK kurulumu, tethering veya eşleştirme yapılmaz; bağ, onaydan sonra eşleşen (ya da zaten eşleşmişse yeni bağlanan) cihazla kurulur. Eşleşme kaldırılınca USB güveni de kalkar.
+- USB ağı tek bağdaştırıcıyla çalıştığı için aynı anda tek USB cihazı kurulur; ikinci cihaz için açıklayıcı mesaj gösterilir.
+- Android: QR/USB bağlantısıyla gelen OTP, uygulama o PC ile zaten eşleşmişse kullanılmaz (motorda çift kayıt önlenir).
 - Ad değiştirme yalnızca adı değiştirir; izin, sanal ekran, görüntü modu ve do/undo korunur. `ConfigureAsMonitorAsync` artık kullanıcının do/undo komutlarını silmez.
 - Eşleşmeyi kaldırmak motordaki sertifika kaydını ve cihaz profilini siler.
 - Profil dosyası okunamazsa ezilmez; `devices.json.bad-<zaman>` olarak yedeklenir ve uyarı gösterilir.
