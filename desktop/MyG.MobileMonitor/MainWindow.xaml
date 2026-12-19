@@ -83,10 +83,10 @@
                     </Border>
                 </Grid>
 
-                <Border x:Name="UpdateBox" Grid.Row="1" Visibility="Collapsed" Background="#10263D" BorderBrush="{StaticResource Blue}" BorderThickness="1" CornerRadius="9" Padding="12" Margin="0,0,0,12">
+                <StackPanel Grid.Row="1">\n                <Border x:Name="UpdateBox" Visibility="Collapsed" Background="#10263D" BorderBrush="{StaticResource Blue}" BorderThickness="1" CornerRadius="9" Padding="12" Margin="0,0,0,12">
                     <DockPanel><Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Yeniden başlat" Margin="10,0,0,0" Click="OnRestartForUpdate"/><TextBlock x:Name="UpdateText" TextWrapping="Wrap" VerticalAlignment="Center"/></DockPanel>
                 </Border>
-                <Border x:Name="WarningBox" Grid.Row="1" Visibility="Collapsed" Background="#302719" BorderBrush="{StaticResource Orange}" BorderThickness="1" CornerRadius="9" Padding="12" Margin="0,0,0,12">
+                <Border x:Name="WarningBox" Visibility="Collapsed" Background="#302719" BorderBrush="{StaticResource Orange}" BorderThickness="1" CornerRadius="9" Padding="12" Margin="0,0,0,12">
                     <DockPanel><Button x:Name="WarningButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Background="{StaticResource Orange}" Margin="10,0,0,0" VerticalAlignment="Center" Click="WarningButton_Click"/><TextBlock x:Name="WarningText" TextWrapping="Wrap" VerticalAlignment="Center"/></DockPanel>
                 </Border>
 
@@ -181,7 +181,7 @@
                         </Grid>
                     </Border>
                 </Grid>
-                <TextBlock Grid.Row="3" Text="MYG TECH  ·  LOCAL CONTROL  ·  SECURE BY DESIGN" Foreground="#596471" FontSize="9" CharacterSpacing="120" Margin="2,12,0,0"/>
+                <TextBlock Grid.Row="3" Text="MYG TECH  ·  LOCAL CONTROL  ·  SECURE BY DESIGN" Foreground="#596471" FontSize="9" Margin="2,12,0,0"/>
             </Grid>
             <Border x:Name="ClosingOverlay" Grid.RowSpan="2" Background="#CC15181C" Visibility="Collapsed">
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"><ProgressBar IsIndeterminate="True" Width="190" Height="3" Foreground="{StaticResource Blue}"/><TextBlock Text="Paylaşım kapatılıyor…" FontSize="15" HorizontalAlignment="Center" Margin="0,14,0,0"/></StackPanel>
