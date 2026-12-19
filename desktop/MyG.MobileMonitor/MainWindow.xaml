@@ -83,12 +83,14 @@
                     </Border>
                 </Grid>
 
-                <StackPanel Grid.Row="1">\n                <Border x:Name="UpdateBox" Visibility="Collapsed" Background="#10263D" BorderBrush="{StaticResource Blue}" BorderThickness="1" CornerRadius="9" Padding="12" Margin="0,0,0,12">
+                <StackPanel Grid.Row="1">
+                <Border x:Name="UpdateBox" Visibility="Collapsed" Background="#10263D" BorderBrush="{StaticResource Blue}" BorderThickness="1" CornerRadius="9" Padding="12" Margin="0,0,0,12">
                     <DockPanel><Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Yeniden başlat" Margin="10,0,0,0" Click="OnRestartForUpdate"/><TextBlock x:Name="UpdateText" TextWrapping="Wrap" VerticalAlignment="Center"/></DockPanel>
                 </Border>
                 <Border x:Name="WarningBox" Visibility="Collapsed" Background="#302719" BorderBrush="{StaticResource Orange}" BorderThickness="1" CornerRadius="9" Padding="12" Margin="0,0,0,12">
                     <DockPanel><Button x:Name="WarningButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Background="{StaticResource Orange}" Margin="10,0,0,0" VerticalAlignment="Center" Click="WarningButton_Click"/><TextBlock x:Name="WarningText" TextWrapping="Wrap" VerticalAlignment="Center"/></DockPanel>
                 </Border>
+                </StackPanel>
 
                 <Grid Grid.Row="2">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="350"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -154,7 +156,7 @@
                                 </Grid>
                             </Border>
                             <Grid Grid.Row="2">
-                                <TextBlock x:Name="EmptyText" Text="Henüz eşleşmiş cihaz yok.\n\nİlk cihazını QR kod veya PIN ile eşleştir." Foreground="{StaticResource SubText}" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="13"/>
+                                <TextBlock x:Name="EmptyText" Text="Henüz eşleşmiş cihaz yok.&#10;&#10;İlk cihazını QR kod veya PIN ile eşleştir." Foreground="{StaticResource SubText}" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="13"/>
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="DeviceList">
                                     <ItemsControl.ItemTemplate><DataTemplate>
                                         <Border Background="#1B2128" BorderBrush="{StaticResource CardBorder}" BorderThickness="1" CornerRadius="10" Padding="13" Margin="0,0,0,9">
