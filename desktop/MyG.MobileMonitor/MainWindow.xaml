@@ -57,7 +57,7 @@
                         <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                             <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{StaticResource Green}" VerticalAlignment="Center"/>
                             <TextBlock x:Name="StatusText" Text="Hazır" Foreground="{StaticResource SubText}" FontSize="11" Margin="7,0,10,0"/>
-                            <Button x:Name="UpdateLink" Style="{StaticResource LinkButton}" Content="Güncellemeleri denetle" Click="OnCheckUpdates"/>
+                            <Button x:Name="UpdateLink" Style="{StaticResource LinkButton}" Content="Güncellemeleri denetle" Click="OnCheckUpdates" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>
