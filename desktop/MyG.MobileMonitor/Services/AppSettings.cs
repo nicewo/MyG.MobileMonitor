@@ -29,6 +29,12 @@ public sealed class AppSettings
     /// </summary>
     public bool UsbDebugSetup { get; set; }
 
+    /// <summary>
+    /// USB aksesuar (AOA) bağlantısı: hata ayıklama ve tethering olmadan kablo. UsbDk sürücüsü gerekir; açılırken
+    /// kurulu değilse kullanıcıya sorulup kurulur. Deneysel (Faz 8), varsayılan kapalı.
+    /// </summary>
+    public bool UsbAccessory { get; set; }
+
     /// <summary>Eski sürüm kaydı; artık güven kaynağı değil (bkz. DeviceProfile.UsbSerial). Dosya uyumluluğu için duruyor.</summary>
     public List<string> UsbPairedSerials { get; set; } = new();
 

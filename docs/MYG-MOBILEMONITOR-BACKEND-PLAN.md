@@ -80,6 +80,8 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 
 **Riskler / doğrulanacaklar:** USB 2.0 bulk pratikte ~30-40 MB/sn (1080p60 HEVC için yeterli); bazı üreticilerde aksesuar modu kısıtlı; UsbDk imzalı sürücü kurulumu yönetici ister; gecikme ölçümü (hedef < tethering).
 
+**Sürücü kurulumu (yapıldı):** `UsbDkInstaller` — USB modunda "USB aksesuar bağlantısı (deneysel)" kutusu işaretlenince UsbDk yoksa kullanıcıya sorulur; onaylanırsa resmî GitHub sürümü (UsbDk 1.0.22 x64) `%ProgramData%\MyGTech\MobileMonitor\drivers` altına indirilir, sabit SHA-256 ile doğrulanır, `msiexec /qn` yönetici izniyle (UAC) kurulur. UAC reddi/iptal kutuyu geri kapatır; 3010 yeniden başlatma uyarısı verir. Ayar: `AppSettings.UsbAccessory` (varsayılan kapalı). Veri yolu henüz bağlı değil.
+
 **Adımlar:** (a) PC'de el sıkışma + cihazın 2D00 olarak döndüğünü gösteren deneme aracı, (b) Android'de aksesuar açılışı + yankı testi, (c) mux + TCP röle, (d) UDP röle + akış, (e) UI ve ayar, (f) gecikme/bant genişliği ölçümü.
 
 ## Test
