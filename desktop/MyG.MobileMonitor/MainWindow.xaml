@@ -41,7 +41,7 @@
     <Border x:Name="RootBorder" BorderBrush="{StaticResource CardBorder}" BorderThickness="1">
         <Grid>
             <Grid.RowDefinitions><RowDefinition Height="66"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <Grid Grid.Row="0" Background="#191E24" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+            <Grid Grid.Row="0" Background="#191E24">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="22,0,0,0">
                     <Border Width="38" Height="38" CornerRadius="11" Background="#202F40" BorderBrush="#31516D" BorderThickness="1">
