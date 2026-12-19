@@ -839,21 +839,15 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
     }
 
     /** Geniş ekranda (>= 720dp) iki kolon ve açık ayarlar; dar ekranda dikey ve katlanmış ayarlar. */
+    /** Tek kompozisyon: ekran seçimi, ayarlar ve başlatma aynı akışta kalır. */
     private void applyMygBodyOrientation(Configuration config) {
         LinearLayout body = findViewById(R.id.mygAppBody);
         View panel = findViewById(R.id.mygAppPanelScroll);
-        View apps = findViewById(R.id.mygAppsColumn);
-        if (body == null) return;
-        boolean wide = config.screenWidthDp >= 720;
-        float density = getResources().getDisplayMetrics().density;
-        body.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        panel.setLayoutParams(wide
-                ? new LinearLayout.LayoutParams((int) (380 * density), LinearLayout.LayoutParams.MATCH_PARENT)
-                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        apps.setLayoutParams(wide
-                ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        setDisplayOptionsExpanded(wide);
+        if (body == null || panel == null) return;
+        body.setOrientation(LinearLayout.VERTICAL);
+        panel.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        setDisplayOptionsExpanded(true);
     }
 
     private void setDisplayOptionsExpanded(boolean expanded) {
