@@ -14,6 +14,7 @@ import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
 import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.preferences.StreamSettings;
 import com.limelight.profiles.ProfilesManager;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
@@ -48,6 +49,20 @@ import android.widget.AdapterView.OnItemClickListener;
 import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.LinearLayout;
+import android.util.DisplayMetrics;
+import android.view.Display;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.switchmaterial.SwitchMaterial;
+
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
+import java.util.Collections;
 import android.widget.AdapterView.AdapterContextMenuInfo;
 
 import androidx.annotation.Nullable;
@@ -173,6 +188,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
         super.onConfigurationChanged(newConfig);
 
         this.prefConfig = PreferenceConfiguration.readPreferences(this);
+        applyMygBodyOrientation(newConfig);
 
         // If appGridAdapter is initialized, let it know about the configuration change.
         // If not, it will pick it up when it initializes.
@@ -241,6 +257,8 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
 
                     return;
                 }
+
+                AppView.this.runOnUiThread(AppView.this::updateMygConnectionCard);
 
                 // App list is the same or empty
                 if (details.rawAppList == null || details.rawAppList.equals(lastRawApplist)) {
@@ -333,6 +351,8 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
 
         this.prefConfig = PreferenceConfiguration.readPreferences(this);
 
+        setupMygPanel();
+
         // Bind to the computer manager service
         bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
                 Service.BIND_AUTO_CREATE);
@@ -397,6 +417,8 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
 
         inForeground = true;
         startComputerUpdates();
+        bindDisplayOptions();
+        updateMygConnectionCard();
 
         ExtendedFloatingActionButton profilesButton = findViewById(R.id.profilesButton);
         // User report Samsung and Xiaomi devices have this problem
@@ -757,22 +779,311 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
                         openContextMenu(arg1);
                     }
                 } else {
-                    if (prefConfig.useVirtualDisplay && !(computer.vDisplaySupported && computer.vDisplayDriverReady)) {
-                        UiHelper.displayVdisplayConfirmationDialog(
-                                AppView.this,
-                                computer,
-                                () -> ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, true),
-                                null
-                        );
-                    } else {
-                        ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, prefConfig.useVirtualDisplay);
-                    }
+                    startAppWithVdisplayCheck(app);
                 }
             }
         });
         UiHelper.applyStatusBarPadding(listView);
         registerForContextMenu(listView);
         listView.requestFocus();
+    }
+
+    /** Kart dokunuşuyla aynı başlatma yolu: sanal ekran sürücüsü hazır değilse önce onay. */
+    private void startAppWithVdisplayCheck(AppObject app) {
+        if (prefConfig.useVirtualDisplay && !(computer.vDisplaySupported && computer.vDisplayDriverReady)) {
+            UiHelper.displayVdisplayConfirmationDialog(
+                    AppView.this,
+                    computer,
+                    () -> ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, true),
+                    null
+            );
+        } else {
+            ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, prefConfig.useVirtualDisplay);
+        }
+    }
+
+    // ---------------- MYG ekran paneli (yalnızca UI; başlatma mantığı yukarıdaki yollarla aynı) ----------------
+
+    // PreferenceConfiguration / StreamSettings ile aynı anahtarlar
+    private static final String PREF_RESOLUTION = "list_resolution";
+    private static final String PREF_FPS = "list_fps";
+    private static final String PREF_BITRATE = "seekbar_bitrate_kbps";
+    private static final String PREF_AUTO_ORIENTATION = "checkbox_auto_orientation";
+    private static final String PREF_VIRTUAL_DISPLAY = "checkbox_use_virtual_display";
+
+    private boolean bindingDisplayOptions;
+
+    private void setupMygPanel() {
+        findViewById(R.id.mygStartButton).setOnClickListener(v -> startPrimaryApp());
+        findViewById(R.id.mygAllSettings).setOnClickListener(v -> startActivity(new Intent(this, StreamSettings.class)));
+        findViewById(R.id.mygDisplaySummaryRow).setOnClickListener(v -> setDisplayOptionsExpanded(
+                findViewById(R.id.mygDisplayOptions).getVisibility() != View.VISIBLE));
+        applyMygBodyOrientation(getResources().getConfiguration());
+        bindDisplayOptions();
+        updateMygConnectionCard();
+    }
+
+    /** Geniş ekranda (>= 720dp) iki kolon ve açık ayarlar; dar ekranda dikey ve katlanmış ayarlar. */
+    private void applyMygBodyOrientation(Configuration config) {
+        LinearLayout body = findViewById(R.id.mygAppBody);
+        View panel = findViewById(R.id.mygAppPanelScroll);
+        View apps = findViewById(R.id.mygAppsColumn);
+        if (body == null) return;
+        boolean wide = config.screenWidthDp >= 720;
+        float density = getResources().getDisplayMetrics().density;
+        body.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        panel.setLayoutParams(wide
+                ? new LinearLayout.LayoutParams((int) (380 * density), LinearLayout.LayoutParams.MATCH_PARENT)
+                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        apps.setLayoutParams(wide
+                ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        setDisplayOptionsExpanded(wide);
+    }
+
+    private void setDisplayOptionsExpanded(boolean expanded) {
+        View options = findViewById(R.id.mygDisplayOptions);
+        if (options == null) return;
+        options.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        findViewById(R.id.mygDisplayExpand).setRotation(expanded ? 180f : 0f);
+    }
+
+    /** Çipleri kaydedilmiş gerçek tercihlerle doldurur. Aktif profil varsa değerleri profil belirler; çipler kilitlenir. */
+    private void bindDisplayOptions() {
+        ChipGroup resGroup = findViewById(R.id.mygResGroup);
+        if (resGroup == null) return;
+        bindingDisplayOptions = true;
+        prefConfig = PreferenceConfiguration.readPreferences(this);
+        SharedPreferences effective = ProfilesManager.getInstance().getOverlayingSharedPreferences(this);
+        String profileName = ProfilesManager.getInstance().getActiveName();
+        boolean editable = profileName == null || profileName.isEmpty();
+
+        TextView note = findViewById(R.id.mygProfileNote);
+        note.setVisibility(editable ? View.GONE : View.VISIBLE);
+        if (!editable) note.setText(getString(R.string.myg_display_profile_locked, profileName));
+
+        // Çözünürlük: cihaz ekranından büyük seçenekler gösterilmez
+        int[] screen = physicalScreenSize();
+        int screenLong = Math.max(screen[0], screen[1]);
+        String storedRes = effective.getString(PREF_RESOLUTION, PreferenceConfiguration.getDefaultResolution(this));
+        String[] resNames = getResources().getStringArray(R.array.resolution_names);
+        String[] resValues = getResources().getStringArray(R.array.resolution_values);
+        resGroup.removeAllViews();
+        boolean resMatched = false;
+        for (int i = 0; i < resValues.length; i++) {
+            int w = Integer.parseInt(resValues[i].split("x")[0]);
+            boolean current = resValues[i].equals(storedRes);
+            if (w > screenLong && !current) continue;
+            resMatched |= current;
+            final String value = resValues[i];
+            addChoiceChip(resGroup, resNames[i], current, editable, () -> {
+                SharedPreferences.Editor e = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit();
+                e.putString(PREF_RESOLUTION, value);
+                e.putInt(PREF_BITRATE, PreferenceConfiguration.getDefaultBitrate(value, currentFpsString()));   // Ayarlar ekranıyla aynı
+                e.apply();
+            });
+        }
+        if (!resMatched) {
+            // Yerel/özel çözünürlük: yalnızca gösterilir, Ayarlar ekranından değiştirilir
+            String prefix = getString(PreferenceConfiguration.isNativeResolution(prefConfig.width, prefConfig.height)
+                    ? R.string.resolution_prefix_native : R.string.resolution_prefix_custom);
+            addChoiceChip(resGroup, prefix + " " + prefConfig.width + "×" + prefConfig.height, true, editable, null);
+        }
+
+        // Yenileme hızı: ekranın desteklediği en yüksek hızdan fazlası gösterilmez (FPS kilidi kapalıysa)
+        float maxRefresh = maxDisplayRefreshRate();
+        String storedFps = currentFpsString();
+        String[] fpsNames = getResources().getStringArray(R.array.fps_names);
+        String[] fpsValues = getResources().getStringArray(R.array.fps_values);
+        ChipGroup fpsGroup = findViewById(R.id.mygFpsGroup);
+        fpsGroup.removeAllViews();
+        boolean fpsMatched = false;
+        for (int i = 0; i < fpsValues.length; i++) {
+            int f = Integer.parseInt(fpsValues[i]);
+            boolean current = fpsValues[i].equals(storedFps);
+            if (!prefConfig.unlockFps && f > maxRefresh + 2 && !current) continue;
+            fpsMatched |= current;
+            final String value = fpsValues[i];
+            addChoiceChip(fpsGroup, fpsNames[i], current, editable, () -> {
+                SharedPreferences.Editor e = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit();
+                e.putString(PREF_FPS, value);
+                e.putInt(PREF_BITRATE, PreferenceConfiguration.getDefaultBitrate(currentResString(), value));
+                e.apply();
+            });
+        }
+        if (!fpsMatched) addChoiceChip(fpsGroup, Math.round(prefConfig.fps) + " " + getString(R.string.fps_suffix_fps), true, editable, null);
+
+        // Yön: otomatik döndür ya da mevcut yönde sabit (yayın ekranının mevcut davranışı)
+        ChipGroup orientGroup = findViewById(R.id.mygOrientGroup);
+        orientGroup.removeAllViews();
+        boolean auto = prefConfig.autoOrientation;
+        addChoiceChip(orientGroup, getString(R.string.myg_orient_auto), auto, editable,
+                () -> putBoolean(PREF_AUTO_ORIENTATION, true));
+        addChoiceChip(orientGroup, getString(R.string.myg_orient_locked), !auto, editable,
+                () -> putBoolean(PREF_AUTO_ORIENTATION, false));
+
+        SwitchMaterial vd = findViewById(R.id.mygVdSwitch);
+        vd.setOnCheckedChangeListener(null);
+        vd.setChecked(prefConfig.useVirtualDisplay);
+        vd.setEnabled(editable);
+        vd.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingDisplayOptions) return;
+            putBoolean(PREF_VIRTUAL_DISPLAY, checked);
+            refreshDisplaySummary();
+        });
+
+        refreshDisplaySummary();
+        bindingDisplayOptions = false;
+    }
+
+    private String currentResString() {
+        return ProfilesManager.getInstance().getOverlayingSharedPreferences(this)
+                .getString(PREF_RESOLUTION, PreferenceConfiguration.getDefaultResolution(this));
+    }
+
+    private String currentFpsString() {
+        return ProfilesManager.getInstance().getOverlayingSharedPreferences(this)
+                .getString(PREF_FPS, "60");   // PreferenceConfiguration.DEFAULT_FPS
+    }
+
+    private void putBoolean(String key, boolean value) {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit().putBoolean(key, value).apply();
+    }
+
+    private void addChoiceChip(ChipGroup group, String text, boolean checked, boolean enabled, @Nullable Runnable onSelect) {
+        Chip chip = new Chip(this);
+        chip.setText(text);
+        chip.setCheckable(true);
+        chip.setCheckedIconVisible(false);
+        chip.setChipBackgroundColorResource(R.color.myg_chip_bg);
+        chip.setChipStrokeColorResource(R.color.myg_chip_stroke);
+        chip.setChipStrokeWidth(getResources().getDisplayMetrics().density);
+        chip.setTextColor(getResources().getColorStateList(R.color.myg_chip_text));
+        chip.setEnsureMinTouchTargetSize(true);
+        chip.setChecked(checked);
+        chip.setEnabled(enabled && (onSelect != null || checked));
+        chip.setOnCheckedChangeListener((b, isChecked) -> {
+            if (bindingDisplayOptions || !isChecked || onSelect == null) return;
+            onSelect.run();
+            prefConfig = PreferenceConfiguration.readPreferences(this);
+            refreshDisplaySummary();
+        });
+        group.addView(chip);
+    }
+
+    private void refreshDisplaySummary() {
+        TextView summary = findViewById(R.id.mygDisplaySummary);
+        if (summary == null) return;
+        prefConfig = PreferenceConfiguration.readPreferences(this);
+        summary.setText(prefConfig.width + "×" + prefConfig.height + " · " + Math.round(prefConfig.fps) + " "
+                + getString(R.string.fps_suffix_fps) + " · "
+                + getString(prefConfig.autoOrientation ? R.string.myg_orient_auto_short : R.string.myg_orient_locked_short)
+                + (prefConfig.useVirtualDisplay ? " · " + getString(R.string.myg_display_vd) : ""));
+    }
+
+    private int[] physicalScreenSize() {
+        DisplayMetrics m = new DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(m);
+        return new int[] { m.widthPixels, m.heightPixels };
+    }
+
+    private float maxDisplayRefreshRate() {
+        Display display = getWindowManager().getDefaultDisplay();
+        float max = display.getRefreshRate();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            for (Display.Mode mode : display.getSupportedModes()) max = Math.max(max, mode.getRefreshRate());
+        }
+        return max;
+    }
+
+    /** Ana buton: çalışan ekran varsa ona dön, yoksa ilk ekranı kart dokunuşuyla aynı yoldan başlat. */
+    private void startPrimaryApp() {
+        if (computer == null || managerBinder == null || appGridAdapter == null || appGridAdapter.getCount() == 0) {
+            Toast.makeText(this, R.string.myg_no_screen, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        AppObject target = null;
+        for (int i = 0; i < appGridAdapter.getCount(); i++) {
+            AppObject a = (AppObject) appGridAdapter.getItem(i);
+            if (a.isRunning) { target = a; break; }
+        }
+        if (target != null) {
+            ServerHelper.doStart(AppView.this, target.app, computer, managerBinder, prefConfig.useVirtualDisplay);   // devam et
+        } else {
+            startAppWithVdisplayCheck((AppObject) appGridAdapter.getItem(0));
+        }
+    }
+
+    /** Bağlantı kartı: gerçek ağ arayüzünden USB / Wi-Fi tespiti ve PC durumu. */
+    private void updateMygConnectionCard() {
+        TextView title = findViewById(R.id.mygConnTitle);
+        if (title == null) return;
+        TextView detail = findViewById(R.id.mygConnDetail);
+        TextView badge = findViewById(R.id.mygConnBadge);
+        ImageView icon = findViewById(R.id.mygConnIcon);
+        ImageView dot = findViewById(R.id.mygConnDot);
+        MaterialButton start = findViewById(R.id.mygStartButton);
+
+        ComputerDetails c = computer;
+        if (c == null || c.activeAddress == null) {
+            title.setText(R.string.myg_conn_checking);
+            detail.setText("");
+            badge.setText("");
+            dot.setImageResource(R.drawable.myg_status_dot_neutral);
+            return;
+        }
+
+        String ifName = localInterfaceFor(c.activeAddress.address);
+        String n = ifName == null ? "" : ifName.toLowerCase(java.util.Locale.ROOT);
+        boolean usb = n.startsWith("rndis") || n.startsWith("usb") || n.startsWith("ncm");
+        boolean wifi = n.startsWith("wlan") || n.startsWith("wifi");
+        boolean eth = n.startsWith("eth");
+        title.setText(usb ? R.string.myg_conn_usb : wifi ? R.string.myg_conn_wifi : eth ? R.string.myg_conn_ethernet : R.string.myg_conn_network);
+        icon.setImageResource(usb ? R.drawable.ic_usb : wifi ? R.drawable.ic_wifi : R.drawable.ic_computer);
+
+        boolean running = c.runningGameId != 0;
+        boolean vdMissing = prefConfig.useVirtualDisplay && !(c.vDisplaySupported && c.vDisplayDriverReady);
+        detail.setText(vdMissing ? c.activeAddress.address + " · " + getString(R.string.myg_conn_vd_missing) : c.activeAddress.address);
+        if (running) {
+            badge.setText(R.string.myg_conn_badge_active);
+            badge.setTextColor(getResources().getColor(R.color.myg_green));
+            dot.setImageResource(R.drawable.myg_status_dot);
+        } else if (vdMissing) {
+            badge.setText(R.string.myg_conn_badge_vd_missing);
+            badge.setTextColor(getResources().getColor(R.color.myg_orange));
+            dot.setImageResource(R.drawable.myg_status_dot_neutral);
+        } else {
+            badge.setText(R.string.myg_conn_badge_ready);
+            badge.setTextColor(getResources().getColor(R.color.myg_blue));
+            dot.setImageResource(R.drawable.myg_status_dot_neutral);
+        }
+        start.setText(running ? R.string.myg_resume_monitor : R.string.myg_start_monitor);
+    }
+
+    /** PC adresinin bulunduğu alt ağa sahip yerel ağ arayüzünün adı (rndis0, wlan0 …); bulunamazsa null. */
+    @Nullable
+    private static String localInterfaceFor(String host) {
+        try {
+            InetAddress target = InetAddress.getByName(host);   // adres IP ise ağ sorgusu yapılmaz
+            if (!(target instanceof Inet4Address)) return null;
+            byte[] t = target.getAddress();
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    if (!(ia.getAddress() instanceof Inet4Address)) continue;
+                    byte[] a = ia.getAddress().getAddress();
+                    int prefix = ia.getNetworkPrefixLength();
+                    if (prefix <= 0 || prefix > 32) continue;
+                    int mask = prefix == 32 ? -1 : ~((1 << (32 - prefix)) - 1);
+                    int ai = ((a[0] & 0xff) << 24) | ((a[1] & 0xff) << 16) | ((a[2] & 0xff) << 8) | (a[3] & 0xff);
+                    int ti = ((t[0] & 0xff) << 24) | ((t[1] & 0xff) << 16) | ((t[2] & 0xff) << 8) | (t[3] & 0xff);
+                    if ((ai & mask) == (ti & mask)) return ni.getName();
+                }
+            }
+        } catch (Exception ignored) {
+            // Tespit edilemezse genel "ağ" gösterilir
+        }
+        return null;
     }
 
     public static class AppObject {

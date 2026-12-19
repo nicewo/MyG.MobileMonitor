@@ -1,52 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Sanal ekran / uygulama kartı. grid_image, grid_mask, grid_overlay, grid_text kimlikleri AppGridAdapter tarafından kullanılır. -->
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="170dp"
-    android:layout_height="220dp">
+    android:layout_height="200dp">
 
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_margin="10dp"
-        app:cardCornerRadius="12dp"
+        android:layout_margin="8dp"
         app:cardBackgroundColor="@color/myg_card"
-        app:strokeColor="@color/myg_card_border"
-        app:strokeWidth="1dp"
+        app:cardCornerRadius="12dp"
+        app:cardElevation="0dp"
         app:rippleColor="@color/myg_card_pressed"
-        app:cardElevation="0dp">
+        app:strokeColor="@color/myg_card_border"
+        app:strokeWidth="1dp">
 
-        <ImageView
-            android:id="@+id/grid_image"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:cropToPadding="false"
-            android:scaleType="centerCrop" />
+            android:orientation="vertical">
 
-        <RelativeLayout
-            android:id="@+id/grid_mask"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent">
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@color/myg_surface_elevated">
 
-            <ImageView
-                android:id="@+id/grid_overlay"
-                android:layout_width="50dp"
-                android:layout_height="50dp"
-                android:layout_centerHorizontal="true"
-                android:layout_marginTop="50dp" />
+                <ImageView
+                    android:id="@+id/grid_image"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:cropToPadding="false"
+                    android:scaleType="centerCrop" />
+
+                <RelativeLayout
+                    android:id="@+id/grid_mask"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent">
+
+                    <ImageView
+                        android:id="@+id/grid_overlay"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_centerInParent="true"
+                        android:contentDescription="@null" />
+                </RelativeLayout>
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/grid_text"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:layout_below="@id/grid_overlay"
-                android:layout_margin="5dp"
-                android:gravity="center|center_vertical"
+                android:layout_height="wrap_content"
                 android:background="#00FFFFFF"
-                android:textAlignment="center"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:textColor="@color/myg_text" />
-        </RelativeLayout>
-
+                android:ellipsize="end"
+                android:gravity="center_vertical|start"
+                android:maxLines="2"
+                android:minHeight="44dp"
+                android:paddingLeft="12dp"
+                android:paddingTop="8dp"
+                android:paddingRight="12dp"
+                android:paddingBottom="8dp"
+                android:textAlignment="viewStart"
+                android:textColor="@color/myg_text"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 </RelativeLayout>
