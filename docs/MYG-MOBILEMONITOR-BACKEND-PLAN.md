@@ -21,7 +21,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 2 | Keşif: Windows tarafında USB/ADB olaylarından `Discovered` listesi (eşleşmemiş), Android'de mevcut mDNS ile; manuel yenileme; keşif listesi ile eşleşmiş liste ayrımı (UI) | **PC tamamlandı** (Android dokunulmadı) |
 | 3 | Profil ve politika: cihaz detay paneli (mod, otomatik başlat, yeniden bağlan, transport); `DevicePolicyService` (tüm koşullar sağlanmadan auto-start yok); USB bilinen cihaz otomatik bağlantısının profile bağlanması; sınırlı backoff | **PC tamamlandı** |
 | 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | **PC tamamlandı** |
-| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Devam ediyor** (5.0–5.2 tamam) |
+| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Devam ediyor** (5.0–5.3 tamam, 5.4 başladı) |
 | 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | Bekliyor |
 | 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları | Bekliyor |
 | 8 | USB aksesuar bağlantısı (AOA): hata ayıklama ve tethering olmadan kablo; aşağıdaki tasarım | Bekliyor |
@@ -68,8 +68,8 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 5.0 | Deck için asgari Faz 2-3: kartta Monitör/Deck seçimi, `DeckSession`, `DeviceProfile.DeckProfileId` + `CanEditDeck` (şema v3) | **Tamamlandı** |
 | 5.1 | `DeckProfile` modeli (sayfa, widget, ekran sınıfına göre `layout`) + `DeckProfileStore` (`deck-profiles.json`, varsayılan ortak profil, artan `revision`, atomik yazma, `baseRevision` çakışma kontrolü, doğrulama: widget tipi allowlist, sayı/boyut sınırları) | **Tamamlandı** |
 | 5.2 | Protokol: sürümlü zarf (`version`, `messageId`, `type`, `timestampUtc`, `payload`), tipli payload DTO'ları, kodlayıcı (mesaj boyutu sınırı, bilinmeyen sürüm/tip → `error`), replay koruması (messageId penceresi + saat sapması sınırı) | **Tamamlandı** |
-| 5.3 | Bağlantı başına token-bucket rate limit (saf sınıf, zaman sağlayıcıyla test) | Bekliyor |
-| 5.4 | `DeckApiHost`: `TcpListener` + `SslStream` + `WebSocket.CreateFromStream` (ek bağımlılık yok, motordan bağımsız, yalnız LAN). Karşılıklı TLS: sunucu sertifikası motorun `credentials/cacert.pem` (Android bunu Moonlight eşleştirmesinde zaten pinledi); istemci sertifikası Android'in eşleştirme sertifikası, `sunshine_state.json` içindeki kayıtla parmak izinden `DeviceId`'ye eşlenir. Bağlantı yalnız profil modu Deck ise kabul edilir; eşleşme iptali sertifikayı sildiği için eski kimlik reddedilir. Cihaz kimliği mesajdan değil sertifikadan alınır | Bekliyor |
+| 5.3 | Bağlantı başına token-bucket rate limit (saf sınıf, zaman sağlayıcıyla test) | **Tamamlandı** |
+| 5.4 | `DeckApiHost`: `TcpListener` + `SslStream` + `WebSocket.CreateFromStream` (ek bağımlılık yok, motordan bağımsız, yalnız LAN). Karşılıklı TLS: sunucu sertifikası motorun `credentials/cacert.pem` (Android bunu Moonlight eşleştirmesinde zaten pinledi); istemci sertifikası Android'in eşleştirme sertifikası, `sunshine_state.json` içindeki kayıtla parmak izinden `DeviceId`'ye eşlenir. Bağlantı yalnız profil modu Deck ise kabul edilir; eşleşme iptali sertifikayı sildiği için eski kimlik reddedilir. Cihaz kimliği mesajdan değil sertifikadan alınır | **Devam ediyor** (kimlik/yetki tamam, sunucu döngüsü bekliyor) |
 | 5.5 | Oturum: `session.hello`/`session.ready`/`session.close`, `ping`/`pong`, boşta zaman aşımı; `profile.list`/`profile.get`/`profile.update` (`CanEditDeck` zorunlu, çakışmada `error: conflict`), `profile.changed` yayını; mod Deck'ten çıkınca `DeckSession.DeactivateAsync` cihazın Deck bağlantılarını kapatır | Bekliyor |
 | 5.6 | WPF entegrasyonu: host uygulamayla açılır (motor kapalıyken de), port ayarı, durum göstergesi, güvenlik duvarı kuralı (yalnız özel ağ) | Bekliyor |
 | 5.7 | Android istemci: WSS istemcisi (mevcut kimlik + pinli sunucu sertifikası), son profil önbelleği salt okunur; APK CI'da `workflow_dispatch` ile doğrulanır | Bekliyor |
@@ -96,6 +96,16 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - Cihaz kimliği zarfta yok; oturum kimliği TLS istemci sertifikasından gelir.
 - `DeckCodec`: sıra boyut (1 MiB) → JSON (derinlik 16) → zarf alanları → sürüm (1) → tip (yalnız istemciye açık tipler). Payload katı: bilinmeyen alan, eksik zorunlu alan, null ve sayısal enum reddedilir. En büyük geçerli profil (16×48 widget, üç yerleşim, kaçışlı Türkçe başlıklar) sınırın altında kalır (test).
 - `ReplayGuard`: bağlantı başına son 4096 messageId tekrarı ve `session.hello`'da ölçülen saat sapmasına göre ±2 dk kayma reddi (cihaz saati yanlış olsa da çalışır). TLS zaten oturumlar arası tekrarı engeller.
+
+### 5.3 Rate limit
+
+- `DeckRateLimiter`: bağlantı başına token bucket (20 jeton patlama, saniyede 10). Maliyet: `profile.update` 5, `profile.list`/`profile.get` 2, diğerleri 1. Aşımda `rate_limited`; art arda 20 red bağlantının kapatılmasını ister, başarılı istek sayacı sıfırlar.
+
+### 5.4 Kimlik ve yetki (ilk kısım)
+
+- Motor kodundan doğrulandı: `sunshine_state.json` → `root.named_devices[]` her kayıtta `uuid` + PEM `cert` (host/src/nvhttp.cpp). Android istemcisi eşleştirmede PC sertifikasını pinler (`NvHTTP` trust manager, `ComputerDetails.serverCert`) ve kendi istemci sertifikası + anahtarıyla bağlanır (`AndroidCryptoProvider`).
+- `Deck/Host/DeckIdentity.cs`: `PairedClientCertificates` (SHA-256 DER parmak izi → uuid; dosya yoksa boş = kimse bağlanamaz, bozuk kayıt atlanır), `DeckDeviceAuthorizer` (sertifika eşleşmiş bir cihaza ait **ve** profil modu Deck olmalı; her bağlantıda güncel kayıt okunur, eşleşme iptali anında geçerli), `DeckPrincipal` (kimlik, ad, `CanEditDeck`, profil — hepsi PC kaydından), `DeckServerCertificate` (motorun `credentials/cacert.pem` + `cakey.pem`; SChannel için PKCS#12 ile yeniden yüklenir).
+- Mimari belgeden sapma (bilinçli): yeni anahtar üretilmediği için DPAPI/Android Keystore gerekmedi; PC'de motorun mevcut anahtarı, Android'de uygulamanın mevcut eşleştirme kimliği kullanılır. Ayrı eşleştirme adımı yok, güven kökü tek.
 
 ## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
 
