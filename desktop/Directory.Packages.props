@@ -7,5 +7,6 @@
     <PackageVersion Include="Velopack" Version="1.2.161" />
     <!-- QR kod (telefondan okutup kurulum/eşleştirme); MIT lisanslı -->
     <PackageVersion Include="QRCoder" Version="1.9.0" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 </Project>

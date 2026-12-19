@@ -11,6 +11,7 @@
                             CornerRadius="0" UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolVis"/>
         <Style x:Key="CaptionButton" TargetType="Button">
             <Setter Property="Width" Value="46"/><Setter Property="Height" Value="34"/>
             <Setter Property="Foreground" Value="{StaticResource SubText}"/><Setter Property="Background" Value="Transparent"/>
@@ -110,6 +111,7 @@
                                         <RadioButton x:Name="ModeUsb" GroupName="Mode" Content="USB kablo" Foreground="{StaticResource Text}" VerticalContentAlignment="Center" Click="Mode_Click" ToolTip="Tablet USB ile takılınca USB ağı açılır ve bağlanır"/>
                                     </StackPanel>
                                     <TextBlock x:Name="UsbStatusText" Foreground="{StaticResource Orange}" TextWrapping="Wrap" Margin="0,9,0,0" Visibility="Collapsed"/>
+                                    <Button x:Name="UsbApproveButton" Style="{StaticResource SoftButton}" Content="USB cihazını eşleştir" HorizontalAlignment="Left" Margin="0,9,0,0" Visibility="Collapsed" Click="UsbApprove_Click"/>
                                 </StackPanel>
                             </Border>
 
@@ -164,9 +166,16 @@
                                                 <Border Width="36" Height="36" CornerRadius="9" Background="#19334A"><TextBlock Text="&#xE8EA;" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Blue}" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,8,0">
                                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13"/>
-                                                    <TextBlock Text="Eşleşmiş cihaz · Monitor bağlantısı" Foreground="{StaticResource SubText}" FontSize="11" Margin="0,3,0,0"/>
+                                                    <TextBlock Text="{Binding StatusText}" FontSize="11" Margin="0,3,0,0" TextWrapping="Wrap">
+                                                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource SubText}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding State}" Value="ActiveMonitor"><Setter Property="Foreground" Value="{StaticResource Green}"/></DataTrigger>
+                                                                <DataTrigger Binding="{Binding State}" Value="NeedsAttention"><Setter Property="Foreground" Value="{StaticResource Orange}"/></DataTrigger>
+                                                            </Style.Triggers></Style></TextBlock.Style>
+                                                    </TextBlock>
                                                 </StackPanel>
                                                 <WrapPanel Grid.Column="2" VerticalAlignment="Center">
+                                                    <Button Style="{StaticResource SoftButton}" Content="Monitör olarak kur" Foreground="{StaticResource Blue}" Tag="{Binding}" Margin="0,0,6,0" Click="SetupMonitor_Click" Visibility="{Binding CanSetupMonitor, Converter={StaticResource BoolVis}}"/>
                                                     <Button Style="{StaticResource SoftButton}" Content="Adlandır" Tag="{Binding}" Margin="0,0,6,0" Click="Rename_Click"/>
                                                     <Button Style="{StaticResource SoftButton}" Content="Bağlantıyı kes" Tag="{Binding}" Margin="0,0,6,0" Click="Disconnect_Click"/>
                                                     <Button Style="{StaticResource SoftButton}" Content="Kaldır" Foreground="#FF9A9E" Tag="{Binding}" Click="Unpair_Click"/>

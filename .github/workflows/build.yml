@@ -254,6 +254,9 @@ jobs:
       - name: Build
         run: dotnet build desktop/MyG.MobileMonitor.slnx -c Release -p:Version=${{ env.VERSION }}
 
+      - name: Test (cihaz yönetimi)
+        run: desktop/MyG.MobileMonitor.Tests/bin/Release/net10.0-windows/MyG.MobileMonitor.Tests.exe
+
       - name: Release gerekli mi? (PC uygulaması dosyaları değişti mi)
         id: changes
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

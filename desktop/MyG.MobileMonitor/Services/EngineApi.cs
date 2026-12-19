@@ -6,10 +6,23 @@ using System.Text.Json.Nodes;
 
 namespace MyG.MobileMonitor.Services;
 
-public sealed record PairedDevice(string Uuid, string Name, uint Perm, bool AlwaysVirtualDisplay);
+/// <summary>Motorun eşleşmiş cihaz kaydı (named_certs). Uuid eşleştirmede atanır ve istemci sertifikasına bağlıdır.</summary>
+public sealed record PairedDevice(string Uuid, string Name, uint Perm, bool AlwaysVirtualDisplay)
+{
+    public string DisplayMode { get; init; } = "";
+    public bool EnableLegacyOrdering { get; init; } = true;
+    public bool AllowClientCommands { get; init; } = true;
+    /// <summary>Motorun aktif RTSP oturumlarından hesapladığı gerçek bağlantı durumu.</summary>
+    public bool Connected { get; init; }
+    public JsonArray? DoCommands { get; init; }
+    public JsonArray? UndoCommands { get; init; }
+
+    /// <summary>Monitör kullanımı için gereken izinler ve her bağlantıda sanal ekran açık mı.</summary>
+    public bool IsMonitorConfigured => (Perm & EngineApi.MonitorPerm) == EngineApi.MonitorPerm && AlwaysVirtualDisplay;
+}
 
 /// <summary>Motorun yerel (sadece bu PC) HTTPS API'si.</summary>
-public sealed class EngineApi : IDisposable
+public sealed class EngineApi : IEngineClient, IDisposable
 {
     /// <summary>Monitör kullanımı için cihaz izinleri: dokunma, kalem, fare, klavye, pano, listeleme/görüntüleme/başlatma.</summary>
     public const uint MonitorPerm =
@@ -78,7 +91,15 @@ public sealed class EngineApi : IDisposable
                     c["uuid"]?.GetValue<string>() ?? "",
                     c["name"]?.GetValue<string>() ?? "Cihaz",
                     c["perm"]?.GetValue<uint>() ?? 0,
-                    c["always_use_virtual_display"]?.GetValue<bool>() ?? false));
+                    c["always_use_virtual_display"]?.GetValue<bool>() ?? false)
+                {
+                    DisplayMode = c["display_mode"]?.GetValue<string>() ?? "",
+                    EnableLegacyOrdering = c["enable_legacy_ordering"]?.GetValue<bool>() ?? true,
+                    AllowClientCommands = c["allow_client_commands"]?.GetValue<bool>() ?? true,
+                    Connected = c["connected"]?.GetValue<bool>() ?? false,
+                    DoCommands = c["do"]?.DeepClone() as JsonArray,
+                    UndoCommands = c["undo"]?.DeepClone() as JsonArray,
+                });
             }
         }
         return list;
@@ -102,9 +123,26 @@ public sealed class EngineApi : IDisposable
             enable_legacy_ordering = true,
             allow_client_commands = false,
             always_use_virtual_display = true,
-            @do = Array.Empty<object>(),
-            undo = Array.Empty<object>(),
+            @do = Commands(d.DoCommands),      // kullanıcının do/undo komutları korunur
+            undo = Commands(d.UndoCommands),
         }, ct);
+
+    /// <summary>Yalnızca adı değiştirir; izin, sanal ekran, görüntü modu ve komutlar olduğu gibi gönderilir.</summary>
+    public Task RenameAsync(PairedDevice d, string newName, CancellationToken ct = default) =>
+        CallAsync(HttpMethod.Post, "api/clients/update", new
+        {
+            uuid = d.Uuid,
+            name = newName.Trim(),
+            display_mode = d.DisplayMode,
+            perm = d.Perm,
+            enable_legacy_ordering = d.EnableLegacyOrdering,
+            allow_client_commands = d.AllowClientCommands,
+            always_use_virtual_display = d.AlwaysVirtualDisplay,
+            @do = Commands(d.DoCommands),
+            undo = Commands(d.UndoCommands),
+        }, ct);
+
+    static JsonNode Commands(JsonArray? source) => source?.DeepClone() ?? new JsonArray();
 
     /// <summary>
     /// QR ile PIN'siz eşleştirme: motordan 3 dakika geçerli tek kullanımlık OTP ister.
