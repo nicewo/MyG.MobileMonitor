@@ -1,0 +1,235 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using MyG.MobileMonitor.Deck.Protocol;
+
+namespace MyG.MobileMonitor.Deck.Host;
+
+public sealed record DeckHostOptions
+{
+    /// <summary>Motor portlarıyla (47984-48010) çakışmaz.</summary>
+    public const int DefaultPort = 48020;
+    public const string Path = "/deck/v1";
+
+    public IPAddress BindAddress { get; init; } = IPAddress.IPv6Any;
+    public int Port { get; init; } = DefaultPort;
+    public int MaxConnections { get; init; } = 16;
+    public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
+    /// <summary>Bu süre içinde hiç mesaj (ping dahil) gelmezse bağlantı kapatılır. İstemci 30 sn'de bir ping gönderir.</summary>
+    public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(90);
+    /// <summary>Yalnız yerel ağ adresleri (loopback, özel IPv4, link-local, IPv6 ULA). Kapatılamaz; testler loopback kullanır.</summary>
+    public bool LanOnly => true;
+}
+
+/// <summary>
+/// Yayın motorundan bağımsız Deck API sunucusu: TLS (karşılıklı sertifika) üzerinde WebSocket. Ek bağımlılık yoktur.
+/// Sıra: LAN adresi → bağlantı sınırı → TLS el sıkışması (istemci sertifikası zorunlu) → kimlik/yetki (sertifika parmak izi +
+/// Deck modu) → HTTP upgrade → <see cref="DeckConnection"/>. Yetkisiz bağlantı WebSocket'e yükseltilmeden 403 ile kapanır.
+/// </summary>
+public sealed class DeckApiHost : IAsyncDisposable
+{
+    readonly DeckHostOptions _opt;
+    readonly X509Certificate2 _serverCert;
+    readonly DeckDeviceAuthorizer _auth;
+    readonly DeckProfileStore _profiles;
+    readonly TimeProvider _time;
+    readonly Action<string> _log;
+    readonly ConcurrentDictionary<DeckConnection, byte> _connections = new();
+    readonly CancellationTokenSource _stop = new();
+    TcpListener? _listener;
+    Task? _acceptLoop;
+
+    public DeckApiHost(DeckHostOptions options, X509Certificate2 serverCert, DeckDeviceAuthorizer auth, DeckProfileStore profiles,
+        TimeProvider? time = null, Action<string>? log = null)
+    {
+        _opt = options;
+        _serverCert = serverCert;
+        _auth = auth;
+        _profiles = profiles;
+        _time = time ?? TimeProvider.System;
+        _log = log ?? (_ => { });
+        _profiles.Changed += OnProfileChanged;
+        _profiles.Deleted += OnProfileDeleted;
+    }
+
+    public int Port => (_listener?.LocalEndpoint as IPEndPoint)?.Port ?? 0;
+    public int ConnectionCount => _connections.Count;
+    public IReadOnlyCollection<string> ConnectedDevices => _connections.Keys.Select(c => c.Principal.DeviceId).Distinct().ToList();
+
+    public void Start()
+    {
+        if (_listener is not null) return;
+        var l = new TcpListener(_opt.BindAddress, _opt.Port);
+        if (_opt.BindAddress.AddressFamily == AddressFamily.InterNetworkV6) l.Server.DualMode = true;
+        l.Start();
+        _listener = l;
+        _acceptLoop = Task.Run(AcceptLoopAsync);
+        _log($"Deck sunucusu dinliyor: {_opt.BindAddress}:{Port}");
+    }
+
+    /// <summary>Cihazın tüm Deck bağlantılarını kapatır (mod değişti, eşleşme kaldırıldı, profil yetkisi değişti).</summary>
+    public Task CloseDeviceAsync(string deviceId, string reason) =>
+        Task.WhenAll(_connections.Keys.Where(c => c.Principal.DeviceId == deviceId).Select(c => c.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason)));
+
+    async Task AcceptLoopAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            TcpClient tcp;
+            try { tcp = await _listener!.AcceptTcpClientAsync(_stop.Token); }
+            catch (OperationCanceledException) { break; }
+            catch (ObjectDisposedException) { break; }
+            catch (SocketException) { continue; }
+            _ = Task.Run(() => HandleAsync(tcp));
+        }
+    }
+
+    async Task HandleAsync(TcpClient tcp)
+    {
+        var remote = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address;
+        SslStream? ssl = null;
+        bool handedOver = false;
+        try
+        {
+            if (remote is null || !IsLanAddress(remote)) { _log($"Deck: yerel ağ dışı bağlantı reddedildi ({remote})."); return; }
+            if (_connections.Count >= _opt.MaxConnections) { _log("Deck: bağlantı sınırı dolu."); return; }
+            tcp.NoDelay = true;
+
+            using var hs = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+            hs.CancelAfter(_opt.HandshakeTimeout);
+            ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false);
+            await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+            {
+                ServerCertificate = _serverCert,
+                ClientCertificateRequired = true,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
+                // Kendinden imzalı istemci sertifikası beklenir; güven kararı aşağıda motorun eşleşme kaydıyla verilir
+                RemoteCertificateValidationCallback = (_, cert, _, _) => cert is not null,
+            }, hs.Token);
+
+            var principal = _auth.Authorize(ssl.RemoteCertificate, out var reason);
+            var request = await ReadRequestHeadAsync(ssl, hs.Token);
+            if (principal is null)
+            {
+                _log($"Deck: bağlantı reddedildi ({remote}): {reason}");
+                await WriteAsync(ssl, "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", hs.Token);
+                return;
+            }
+            if (request is null || !TryGetUpgradeKey(request, out var key))
+            {
+                await WriteAsync(ssl, "HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", hs.Token);
+                return;
+            }
+            await WriteAsync(ssl, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                                  $"Sec-WebSocket-Accept: {AcceptKey(key)}\r\n\r\n", hs.Token);
+
+            var ws = WebSocket.CreateFromStream(ssl, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) });
+            var conn = new DeckConnection(ws, principal, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log);
+            _connections[conn] = 0;
+            handedOver = true;
+            _log($"Deck: '{principal.DeviceName}' bağlandı ({remote}).");
+            try { await conn.RunAsync(_stop.Token); }
+            finally
+            {
+                _connections.TryRemove(conn, out _);
+                conn.Dispose();
+                _log($"Deck: '{principal.DeviceName}' ayrıldı.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or AuthenticationException or OperationCanceledException or SocketException or WebSocketException)
+        {
+            _log($"Deck: bağlantı kurulamadı ({remote}): {ex.GetType().Name}");
+        }
+        finally
+        {
+            if (!handedOver) ssl?.Dispose();
+            tcp.Dispose();
+        }
+    }
+
+    /// <summary>İstek başı en çok 8 KB; başlıktan sonra fazladan bayt (erken WebSocket çerçevesi) kabul edilmez.</summary>
+    static async Task<string?> ReadRequestHeadAsync(Stream s, CancellationToken ct)
+    {
+        var buf = new byte[8192];
+        int n = 0;
+        while (n < buf.Length)
+        {
+            int r = await s.ReadAsync(buf.AsMemory(n), ct);
+            if (r == 0) return null;
+            n += r;
+            int end = buf.AsSpan(0, n).IndexOf("\r\n\r\n"u8);
+            if (end >= 0) return end + 4 == n ? Encoding.ASCII.GetString(buf, 0, end) : null;
+        }
+        return null;
+    }
+
+    public static bool TryGetUpgradeKey(string head, out string key)
+    {
+        key = "";
+        var lines = head.Split("\r\n");
+        var first = lines[0].Split(' ');
+        if (first.Length != 3 || first[0] != "GET" || first[1] != DeckHostOptions.Path || first[2] != "HTTP/1.1") return false;
+        var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in lines.Skip(1))
+        {
+            int i = line.IndexOf(':');
+            if (i > 0) h[line[..i].Trim()] = line[(i + 1)..].Trim();
+        }
+        if (!h.TryGetValue("Upgrade", out var up) || !up.Equals("websocket", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!h.TryGetValue("Connection", out var c) || !c.Contains("upgrade", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!h.TryGetValue("Sec-WebSocket-Version", out var v) || v != "13") return false;
+        if (!h.TryGetValue("Sec-WebSocket-Key", out var k)) return false;
+        try { if (Convert.FromBase64String(k).Length != 16) return false; } catch (FormatException) { return false; }
+        key = k;
+        return true;
+    }
+
+    public static string AcceptKey(string key) =>
+        Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+
+    static Task WriteAsync(Stream s, string text, CancellationToken ct) => s.WriteAsync(Encoding.ASCII.GetBytes(text), ct).AsTask();
+
+    /// <summary>Loopback, özel IPv4 (10/8, 172.16/12, 192.168/16), link-local (169.254/16, fe80::/10), IPv6 ULA (fc00::/7).</summary>
+    public static bool IsLanAddress(IPAddress a)
+    {
+        if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
+        if (IPAddress.IsLoopback(a)) return true;
+        if (a.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var b = a.GetAddressBytes();
+            return b[0] == 10 || (b[0] == 172 && (b[1] & 0xF0) == 16) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
+        }
+        if (a.AddressFamily == AddressFamily.InterNetworkV6)
+            return a.IsIPv6LinkLocal || a.IsIPv6UniqueLocal;
+        return false;
+    }
+
+    void OnProfileChanged(DeckProfile p)
+    {
+        foreach (var c in _connections.Keys) _ = c.NotifyProfileChangedAsync(p);
+    }
+
+    void OnProfileDeleted(string id)
+    {
+        var fallback = _profiles.Resolve(null);
+        foreach (var c in _connections.Keys) _ = c.NotifyProfileDeletedAsync(id, fallback);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _profiles.Changed -= OnProfileChanged;
+        _profiles.Deleted -= OnProfileDeleted;
+        _stop.Cancel();
+        _listener?.Stop();
+        await Task.WhenAll(_connections.Keys.Select(c => c.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, "Sunucu kapanıyor")));
+        if (_acceptLoop is not null) await _acceptLoop;
+        _stop.Dispose();
+    }
+}

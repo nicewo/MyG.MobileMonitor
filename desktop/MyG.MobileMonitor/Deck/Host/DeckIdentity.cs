@@ -72,7 +72,8 @@ public static class DeckServerCertificate
     public static X509Certificate2 Load(string certPemFile, string keyPemFile)
     {
         using var ephemeral = X509Certificate2.CreateFromPemFile(certPemFile, keyPemFile);
-        // SChannel geçici (ephemeral) anahtarla sunucu kimliği kuramaz; PKCS#12 üzerinden yeniden yükle
-        return X509CertificateLoader.LoadPkcs12(ephemeral.Export(X509ContentType.Pkcs12), null, X509KeyStorageFlags.EphemeralKeySet);
+        // SChannel geçici (ephemeral) anahtarla TLS sunucusu olamaz; PKCS#12 üzerinden anahtar kabına yükle.
+        // Kalıcı değildir: sertifika Dispose edilince anahtar kabı silinir.
+        return X509CertificateLoader.LoadPkcs12(ephemeral.Export(X509ContentType.Pkcs12), null);
     }
 }

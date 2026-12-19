@@ -1,0 +1,216 @@
+using System.Net.WebSockets;
+using System.Security.Cryptography.X509Certificates;
+using MyG.MobileMonitor.Deck.Protocol;
+
+namespace MyG.MobileMonitor.Deck.Host;
+
+/// <summary>
+/// Doğrulanmış tek Deck oturumu. Mesajlar sırayla işlenir; gönderimler (yanıt + itme) tek kilitle sıralanır.
+/// İlk mesaj <c>session.hello</c> olmalıdır. Her mesaj: kod çözme → tekrar koruması → hız sınırı → işleme.
+/// Düzenleme izni ve mod her <c>profile.update</c>'te PC kaydından yeniden okunur.
+/// </summary>
+public sealed class DeckConnection : IDisposable
+{
+    const int MaxConsecutiveErrors = 10;
+
+    readonly WebSocket _ws;
+    readonly X509Certificate _cert;
+    readonly DeckDeviceAuthorizer _auth;
+    readonly DeckProfileStore _profiles;
+    readonly TimeProvider _time;
+    readonly TimeSpan _idle;
+    readonly Action<string> _log;
+    readonly ReplayGuard _replay;
+    readonly DeckRateLimiter _rate;
+    readonly SemaphoreSlim _send = new(1, 1);
+    bool _ready;
+    int _errors;
+
+    public DeckPrincipal Principal { get; private set; }
+    public DeckScreenClass ScreenClass { get; private set; }
+
+    public DeckConnection(WebSocket ws, DeckPrincipal principal, X509Certificate cert, DeckDeviceAuthorizer auth, DeckProfileStore profiles,
+        TimeProvider time, TimeSpan idleTimeout, Action<string> log)
+    {
+        _ws = ws; Principal = principal; _cert = cert; _auth = auth; _profiles = profiles; _time = time; _idle = idleTimeout; _log = log;
+        _replay = new ReplayGuard(time);
+        _rate = new DeckRateLimiter(time);
+    }
+
+    string AssignedProfileId => _profiles.Resolve(Principal.DeckProfileId).Id;
+
+    public async Task RunAsync(CancellationToken stop)
+    {
+        try
+        {
+            while (_ws.State == WebSocketState.Open)
+            {
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                idle.CancelAfter(_idle);
+                byte[]? msg;
+                try { msg = await ReceiveAsync(idle.Token); }
+                catch (OperationCanceledException) when (!stop.IsCancellationRequested) { await CloseAsync(WebSocketCloseStatus.PolicyViolation, "Zaman aşımı"); return; }
+                if (msg is null) { await CloseAsync(WebSocketCloseStatus.NormalClosure, "Kapatıldı"); return; }
+
+                try
+                {
+                    await HandleAsync(msg);
+                    _errors = 0;
+                }
+                catch (DeckProtocolException ex)
+                {
+                    await SendRawAsync(DeckCodec.EncodeError(ex, _time));
+                    if (!_ready && ex.Code != DeckErrorCodes.RateLimited) { await CloseAsync(WebSocketCloseStatus.PolicyViolation, "Oturum açılamadı"); return; }
+                    if (_rate.ShouldDisconnect || ++_errors >= MaxConsecutiveErrors) { await CloseAsync(WebSocketCloseStatus.PolicyViolation, "Çok fazla hatalı istek"); return; }
+                }
+            }
+        }
+        catch (DeckCloseException ex) { await CloseAsync(ex.Status, ex.Message); }
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    sealed class DeckCloseException(WebSocketCloseStatus status, string message) : Exception(message)
+    {
+        public WebSocketCloseStatus Status { get; } = status;
+    }
+
+    async Task<byte[]?> ReceiveAsync(CancellationToken ct)
+    {
+        var chunk = new byte[16 * 1024];
+        using var ms = new MemoryStream();
+        while (true)
+        {
+            var r = await _ws.ReceiveAsync(chunk, ct);
+            if (r.MessageType == WebSocketMessageType.Close) return null;
+            if (r.MessageType != WebSocketMessageType.Text) throw new DeckCloseException(WebSocketCloseStatus.InvalidMessageType, "Yalnız metin mesajı");
+            if (ms.Length + r.Count > DeckCodec.MaxMessageBytes) throw new DeckCloseException(WebSocketCloseStatus.MessageTooBig, "Mesaj çok büyük");
+            ms.Write(chunk, 0, r.Count);
+            if (r.EndOfMessage) return ms.ToArray();
+        }
+    }
+
+    async Task HandleAsync(byte[] raw)
+    {
+        var e = DeckCodec.Decode(raw);
+        if (!_ready)
+        {
+            if (e.Type != DeckMessageTypes.SessionHello)
+                throw new DeckProtocolException(DeckErrorCodes.Forbidden, "Önce session.hello gönderilmeli.", e.MessageId);
+            _replay.Anchor(e.TimestampUtc);
+        }
+        _replay.Check(e);
+        _rate.Take(e);
+
+        switch (e.Type)
+        {
+            case DeckMessageTypes.SessionHello:
+            {
+                if (_ready) throw new DeckProtocolException(DeckErrorCodes.BadRequest, "Oturum zaten açık.", e.MessageId);
+                var h = DeckCodec.ReadPayload<SessionHello>(e);
+                if (h.ProtocolVersion < DeckCodec.CurrentVersion)
+                    throw new DeckProtocolException(DeckErrorCodes.UnsupportedVersion, $"Desteklenen protokol sürümü: {DeckCodec.CurrentVersion}.", e.MessageId);
+                ScreenClass = h.ScreenClass;
+                _ready = true;
+                var p = _profiles.Resolve(Principal.DeckProfileId);
+                await SendAsync(DeckMessageTypes.SessionReady,
+                    new SessionReady(DeckCodec.CurrentVersion, Principal.DeviceId, Principal.DeviceName, Principal.CanEditDeck, p.Id, p.Revision), e.MessageId);
+                break;
+            }
+            case DeckMessageTypes.SessionClose:
+                throw new DeckCloseException(WebSocketCloseStatus.NormalClosure, "İstemci kapattı");
+            case DeckMessageTypes.Ping:
+                await SendAsync(DeckMessageTypes.Pong, new Empty(), e.MessageId);
+                break;
+            case DeckMessageTypes.Pong:
+                break;
+            case DeckMessageTypes.ProfileList:
+                await SendAsync(DeckMessageTypes.ProfileListResult,
+                    new ProfileListResult(_profiles.GetAll().Select(p => new ProfileSummary(p.Id, p.Content.Name, p.Revision)).ToList()), e.MessageId);
+                break;
+            case DeckMessageTypes.ProfileGet:
+            {
+                var id = DeckCodec.ReadPayload<ProfileGet>(e).ProfileId ?? AssignedProfileId;
+                var p = _profiles.Get(id) ?? throw new DeckProtocolException(DeckErrorCodes.NotFound, "Profil bulunamadı.", e.MessageId);
+                await SendAsync(DeckMessageTypes.ProfileSnapshot, new ProfileSnapshot(p), e.MessageId);
+                break;
+            }
+            case DeckMessageTypes.ProfileUpdate:
+                await UpdateAsync(e);
+                break;
+            default:
+                throw new DeckProtocolException(DeckErrorCodes.UnknownType, $"Desteklenmeyen tip: '{e.Type}'.", e.MessageId);
+        }
+    }
+
+    async Task UpdateAsync(DeckEnvelope e)
+    {
+        var u = DeckCodec.ReadPayload<ProfileUpdate>(e);
+        // Yetki oturum açılışındaki kopyadan değil, güncel kayıttan
+        var fresh = _auth.Authorize(_cert, out var reason);
+        if (fresh is null) throw new DeckCloseException(WebSocketCloseStatus.PolicyViolation, reason);
+        Principal = fresh;
+        if (!fresh.CanEditDeck) throw new DeckProtocolException(DeckErrorCodes.Forbidden, "Bu cihazın Deck düzenleme izni yok. İzin PC'den verilir.", e.MessageId);
+        if (u.ProfileId != AssignedProfileId) throw new DeckProtocolException(DeckErrorCodes.Forbidden, "Yalnız cihaza atanmış profil düzenlenebilir.", e.MessageId);
+
+        var r = _profiles.Update(u.ProfileId, u.BaseRevision, u.Content);
+        switch (r.Status)
+        {
+            case DeckUpdateStatus.Ok:
+                _log($"Deck: '{fresh.DeviceName}' profili güncelledi ({r.Profile!.Id} r{r.Profile.Revision}).");
+                await SendAsync(DeckMessageTypes.ProfileSnapshot, new ProfileSnapshot(r.Profile), e.MessageId);
+                break;
+            case DeckUpdateStatus.Conflict:
+                await SendAsync(DeckMessageTypes.Error, new DeckError(DeckErrorCodes.Conflict, "Profil başka bir yerden değişti; güncel profili alıp yeniden uygulayın.", Current: r.Profile), e.MessageId);
+                break;
+            case DeckUpdateStatus.Invalid:
+                await SendAsync(DeckMessageTypes.Error, new DeckError(DeckErrorCodes.Invalid, "Profil geçersiz.", r.Errors.ToList()), e.MessageId);
+                break;
+            default:
+                throw new DeckProtocolException(DeckErrorCodes.NotFound, "Profil bulunamadı.", e.MessageId);
+        }
+    }
+
+    /// <summary>Kaydedilen değişiklik; yalnız bu cihazın profiliyse ve oturum açıksa itilir.</summary>
+    public Task NotifyProfileChangedAsync(DeckProfile p) =>
+        _ready && p.Id == AssignedProfileId ? SafeSendAsync(DeckMessageTypes.ProfileChanged, new ProfileChanged(p)) : Task.CompletedTask;
+
+    /// <summary>Atanmış profil silindiyse cihaz varsayılana düşer ve bunu öğrenir.</summary>
+    public Task NotifyProfileDeletedAsync(string deletedId, DeckProfile fallback) =>
+        _ready && Principal.DeckProfileId == deletedId ? SafeSendAsync(DeckMessageTypes.ProfileChanged, new ProfileChanged(fallback)) : Task.CompletedTask;
+
+    async Task SafeSendAsync<T>(string type, T payload)
+    {
+        try { await SendAsync(type, payload, null); }
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    Task SendAsync<T>(string type, T payload, string? replyTo) => SendRawAsync(DeckCodec.Encode(type, payload, _time, replyTo));
+
+    async Task SendRawAsync(byte[] bytes)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await _send.WaitAsync(cts.Token);
+        try { await _ws.SendAsync(bytes, WebSocketMessageType.Text, true, cts.Token); }
+        finally { _send.Release(); }
+    }
+
+    public async Task CloseAsync(WebSocketCloseStatus status, string reason)
+    {
+        try
+        {
+            if (_ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await _ws.CloseOutputAsync(status, reason.Length > 100 ? reason[..100] : reason, cts.Token);
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException) { }
+        finally { if (_ws.State != WebSocketState.Closed) _ws.Abort(); }
+    }
+
+    public void Dispose()
+    {
+        _ws.Dispose();
+        _send.Dispose();
+    }
+}

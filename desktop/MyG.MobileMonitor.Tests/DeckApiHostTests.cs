@@ -1,0 +1,185 @@
+using System.Net;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using MyG.MobileMonitor.Deck;
+using MyG.MobileMonitor.Deck.Host;
+using MyG.MobileMonitor.Deck.Protocol;
+using MyG.MobileMonitor.Devices;
+using Xunit;
+
+namespace MyG.MobileMonitor.Tests;
+
+/// <summary>Gerçek TLS + WebSocket üzerinden loopback entegrasyon testi (sahte sertifikalar, gerçek protokol).</summary>
+public sealed class DeckApiHostTests : IAsyncLifetime
+{
+    readonly TempDir _dir = new();
+    readonly X509Certificate2 _server = NewCert("pc");
+    readonly X509Certificate2 _deck = NewCert("deck"), _viewer = NewCert("viewer"), _monitor = NewCert("monitor"), _stranger = NewCert("x");
+    DeviceProfileStore _devices = null!;
+    DeckProfileStore _profiles = null!;
+    DeckApiHost _host = null!;
+    static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    static X509Certificate2 NewCert(string cn)
+    {
+        using var key = RSA.Create(2048);
+        using var c = new CertificateRequest($"CN={cn}", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+        return X509CertificateLoader.LoadPkcs12(c.Export(X509ContentType.Pkcs12), null);
+    }
+
+    public ValueTask InitializeAsync()
+    {
+        var state = _dir.File("sunshine_state.json");
+        File.WriteAllText(state, JsonSerializer.Serialize(new { root = new { named_devices = new[] {
+            new { uuid = "D", cert = _deck.ExportCertificatePem() },
+            new { uuid = "V", cert = _viewer.ExportCertificatePem() },
+            new { uuid = "M", cert = _monitor.ExportCertificatePem() } } } }));
+        _devices = new DeviceProfileStore(_dir.File("devices.json"));
+        _devices.Upsert(new DeviceProfile { DeviceId = "D", DisplayName = "Telefon", PreferredMode = DeviceMode.Deck, CanEditDeck = true });
+        _devices.Upsert(new DeviceProfile { DeviceId = "V", DisplayName = "İzleyici", PreferredMode = DeviceMode.Deck });
+        _devices.Upsert(new DeviceProfile { DeviceId = "M", DisplayName = "Tablet", PreferredMode = DeviceMode.Monitor });
+        _profiles = new DeckProfileStore(_dir.File("deck-profiles.json"));
+        _host = new DeckApiHost(new DeckHostOptions { BindAddress = IPAddress.Loopback, Port = 0 }, _server, new DeckDeviceAuthorizer(state, _devices), _profiles);
+        _host.Start();
+        return ValueTask.CompletedTask;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _host.DisposeAsync();
+        foreach (var c in new[] { _server, _deck, _viewer, _monitor, _stranger }) c.Dispose();
+        _dir.Dispose();
+    }
+
+    async Task<ClientWebSocket> Connect(X509Certificate2 clientCert)
+    {
+        var ws = new ClientWebSocket();
+        ws.Options.ClientCertificates = new X509CertificateCollection { clientCert };
+        // Android'deki gibi: PC sertifikası parmak iziyle pinlenir
+        ws.Options.RemoteCertificateValidationCallback = (_, cert, _, _) => cert is not null && cert.GetCertHashString() == _server.GetCertHashString();
+        await ws.ConnectAsync(new Uri($"wss://127.0.0.1:{_host.Port}{DeckHostOptions.Path}"), Ct);
+        return ws;
+    }
+
+    static async Task<string> Send(ClientWebSocket ws, string type, object payload)
+    {
+        var id = Guid.NewGuid().ToString();
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new { version = 1, messageId = id, type, timestampUtc = DateTimeOffset.UtcNow, payload }, DeckCodec.Json);
+        await ws.SendAsync(bytes, WebSocketMessageType.Text, true, Ct);
+        return id;
+    }
+
+    static async Task<JsonElement> Recv(ClientWebSocket ws)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        cts.CancelAfter(TimeSpan.FromSeconds(10));
+        var buf = new byte[1 << 20];
+        int n = 0;
+        while (true)
+        {
+            var r = await ws.ReceiveAsync(buf.AsMemory(n), cts.Token);
+            if (r.MessageType == WebSocketMessageType.Close) throw new WebSocketException("kapandı: " + ws.CloseStatusDescription);
+            n += r.Count;
+            if (r.EndOfMessage) return JsonDocument.Parse(buf.AsMemory(0, n)).RootElement.Clone();
+        }
+    }
+
+    static Task<string> Hello(ClientWebSocket ws) => Send(ws, "session.hello", new { protocolVersion = 1, appVersion = "test", screenClass = "phonePortrait" });
+
+    static object Content(string name) => new DeckProfileContent { Name = name, Pages = [new DeckPage { Id = "main", Title = "Ana", Widgets = [new DeckWidget { Id = "c", Type = "cpu" }] }] };
+
+    [Fact]
+    public async Task Deck_device_opens_session_reads_and_updates_profile()
+    {
+        using var ws = await Connect(_deck);
+        var helloId = await Hello(ws);
+        var ready = await Recv(ws);
+        Assert.Equal("session.ready", ready.GetProperty("type").GetString());
+        Assert.Equal(helloId, ready.GetProperty("replyTo").GetString());
+        Assert.Equal("D", ready.GetProperty("payload").GetProperty("deviceId").GetString());
+        Assert.True(ready.GetProperty("payload").GetProperty("canEditDeck").GetBoolean());
+
+        var pingId = await Send(ws, "ping", new { });
+        var pong = await Recv(ws);
+        Assert.Equal(("pong", pingId), (pong.GetProperty("type").GetString(), pong.GetProperty("replyTo").GetString()));
+
+        await Send(ws, "profile.get", new { profileId = (string?)null });
+        Assert.Equal(1, (await Recv(ws)).GetProperty("payload").GetProperty("profile").GetProperty("revision").GetInt64());
+
+        var updId = await Send(ws, "profile.update", new { profileId = "default", baseRevision = 1, content = Content("Masaüstü") });
+        var msgs = new[] { await Recv(ws), await Recv(ws) };   // yanıt + profile.changed (sıra garantisi yok)
+        var snap = msgs.Single(m => m.GetProperty("type").GetString() == "profile.snapshot");
+        Assert.Equal(updId, snap.GetProperty("replyTo").GetString());
+        Assert.Equal(2, snap.GetProperty("payload").GetProperty("profile").GetProperty("revision").GetInt64());
+        Assert.Contains(msgs, m => m.GetProperty("type").GetString() == "profile.changed");
+        Assert.Equal("Masaüstü", _profiles.Get("default")!.Content.Name);
+
+        await Send(ws, "profile.update", new { profileId = "default", baseRevision = 1, content = Content("Eski") });
+        var conflict = await Recv(ws);
+        Assert.Equal("conflict", conflict.GetProperty("payload").GetProperty("code").GetString());
+        Assert.Equal(2, conflict.GetProperty("payload").GetProperty("current").GetProperty("revision").GetInt64());
+    }
+
+    [Fact]
+    public async Task Viewer_without_edit_permission_is_forbidden_and_receives_pushes()
+    {
+        using var viewer = await Connect(_viewer);
+        await Hello(viewer);
+        await Recv(viewer);
+        await Send(viewer, "profile.update", new { profileId = "default", baseRevision = 1, content = Content("X") });
+        Assert.Equal("forbidden", (await Recv(viewer)).GetProperty("payload").GetProperty("code").GetString());
+
+        _profiles.Update("default", 1, (DeckProfileContent)Content("PC'den"));       // PC'de düzenlendi
+        var push = await Recv(viewer);
+        Assert.Equal("profile.changed", push.GetProperty("type").GetString());
+        Assert.Equal("PC'den", push.GetProperty("payload").GetProperty("profile").GetProperty("content").GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Monitor_mode_and_unpaired_certificates_are_rejected_before_websocket()
+    {
+        await Assert.ThrowsAsync<WebSocketException>(() => Connect(_monitor));
+        await Assert.ThrowsAnyAsync<Exception>(() => Connect(_stranger));
+        Assert.Equal(0, _host.ConnectionCount);
+    }
+
+    [Fact]
+    public async Task Messages_before_hello_close_the_session()
+    {
+        using var ws = await Connect(_deck);
+        await Send(ws, "ping", new { });
+        Assert.Equal("forbidden", (await Recv(ws)).GetProperty("payload").GetProperty("code").GetString());
+        await Assert.ThrowsAsync<WebSocketException>(() => Recv(ws));
+    }
+
+    [Fact]
+    public async Task Closing_a_device_ends_its_session()
+    {
+        using var ws = await Connect(_deck);
+        await Hello(ws);
+        await Recv(ws);
+        Assert.Equal(["D"], _host.ConnectedDevices);
+        await _host.CloseDeviceAsync("D", "Mod değişti");
+        await Assert.ThrowsAnyAsync<Exception>(() => Recv(ws));
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", true)] [InlineData("192.168.1.20", true)] [InlineData("10.0.0.5", true)] [InlineData("172.20.1.1", true)]
+    [InlineData("169.254.3.3", true)] [InlineData("fe80::1", true)] [InlineData("fd12::1", true)] [InlineData("::ffff:192.168.1.2", true)]
+    [InlineData("8.8.8.8", false)] [InlineData("100.64.1.1", false)] [InlineData("172.32.0.1", false)] [InlineData("2001:db8::1", false)]
+    public void Only_local_network_addresses_are_accepted(string ip, bool lan) => Assert.Equal(lan, DeckApiHost.IsLanAddress(IPAddress.Parse(ip)));
+
+    [Fact]
+    public void Upgrade_request_is_validated()
+    {
+        const string ok = "GET /deck/v1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==";
+        Assert.True(DeckApiHost.TryGetUpgradeKey(ok, out var key));
+        Assert.Equal("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", DeckApiHost.AcceptKey(key));   // RFC 6455 örneği
+        Assert.False(DeckApiHost.TryGetUpgradeKey(ok.Replace("/deck/v1", "/admin"), out _));
+        Assert.False(DeckApiHost.TryGetUpgradeKey(ok.Replace("Version: 13", "Version: 8"), out _));
+    }
+}
