@@ -5,11 +5,11 @@
     <Application.Resources>
         <!-- MYG paleti: antrasit + elektrik mavisi + şimşek turuncusu -->
         <SolidColorBrush x:Key="Bg" Color="#15181C"/>
-        <SolidColorBrush x:Key="Card" Color="#1F242B"/>
+        <SolidColorBrush x:Key="Card" Color="#1F242B"/>\n        <SolidColorBrush x:Key="SurfaceElevated" Color="#252C35"/>
         <SolidColorBrush x:Key="CardBorder" Color="#2C333C"/>
         <SolidColorBrush x:Key="Text" Color="#E8ECF1"/>
         <SolidColorBrush x:Key="SubText" Color="#8B96A3"/>
-        <SolidColorBrush x:Key="Blue" Color="#2E9BFF"/>
+        <SolidColorBrush x:Key="Blue" Color="#2E9BFF"/>\n        <SolidColorBrush x:Key="BluePressed" Color="#1F7FDB"/>\n        <SolidColorBrush x:Key="Burgundy" Color="#7D2942"/>
         <SolidColorBrush x:Key="Orange" Color="#FF8A1F"/>
         <SolidColorBrush x:Key="Green" Color="#22C55E"/>
         <SolidColorBrush x:Key="Red" Color="#E5484D"/>
