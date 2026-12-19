@@ -40,6 +40,7 @@ public partial class MainWindow : Window
         ChargeOverlayBox.IsChecked = _c.Settings.ShowChargeOverlay;
         ModeUsb.IsChecked = _c.Settings.IsUsbMode;
         ModeWifi.IsChecked = !_c.Settings.IsUsbMode;
+        UsbDebugBox.IsChecked = _c.Settings.UsbDebugSetup;
 
         SourceInitialized += (_, _) => ApplyDwmStyle();
         StateChanged += (_, _) =>
@@ -93,6 +94,7 @@ public partial class MainWindow : Window
         UsbStatusText.Text = usbText;
         UsbStatusText.Visibility = string.IsNullOrEmpty(usbText) ? Visibility.Collapsed : Visibility.Visible;
         RefreshButton.IsEnabled = s == EngineState.Running;
+        UsbDebugBox.Visibility = _c.Settings.IsUsbMode ? Visibility.Visible : Visibility.Collapsed;
         UpdateDiscoveredHint();
 
         if (_c.Warning is null)
@@ -119,6 +121,7 @@ public partial class MainWindow : Window
     {
         DiscoveredHint.Text = _c.Discovered.Count > 0 ? ""
             : _c.State != EngineState.Running ? "Paylaşım kapalı."
+            : _c.Settings.IsUsbMode && !_c.Settings.UsbDebugSetup ? "USB hata ayıklama ile kurulum kapalı; USB cihazları listelenmez."
             : _c.Settings.IsUsbMode ? "USB'de yeni cihaz yok."
             : "Wi-Fi modu: yeni cihazları QR veya PIN ile ekle. USB keşfi için bağlantı türünü USB kablo yap.";
     }
@@ -284,6 +287,23 @@ public partial class MainWindow : Window
         }
         try { await _c.ApplyDeviceSettingsAsync(d, s, dlg.UnlinkUsb); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Ayarlar kaydedilemedi", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    void UsbDebugBox_Click(object sender, RoutedEventArgs e)
+    {
+        bool on = UsbDebugBox.IsChecked == true;
+        if (on)
+        {
+            var r = MessageBox.Show(this,
+                "USB hata ayıklama ile otomatik kurulum açılsın mı?\n\n" +
+                "Telefonda Geliştirici seçenekleri → USB hata ayıklama açık olmalı ve bu PC'ye izin verilmeli. " +
+                "Bu izin bilgisayara telefonda geniş yetki verir (uygulama kurma, ayarları açma, ekrana dokunma). " +
+                "Yalnızca güvendiğiniz bilgisayarda açın; kurulumdan sonra telefonda kapatabilirsiniz.\n\n" +
+                "Kapalıyken telefonda USB tethering'i kendiniz açıp uygulamadan bu PC'yi seçersiniz.",
+                "USB hata ayıklama", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (r != MessageBoxResult.Yes) { UsbDebugBox.IsChecked = false; return; }
+        }
+        _c.SetUsbDebugSetup(on);
     }
 
     void AutoStartBox_Click(object sender, RoutedEventArgs e)

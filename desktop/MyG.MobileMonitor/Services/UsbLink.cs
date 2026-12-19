@@ -80,18 +80,23 @@ public sealed class UsbLink
     public static bool HasAdb => File.Exists(AdbExe);
     public bool IsRunning => _cts is { IsCancellationRequested: false };
 
+    /// <summary>Bu çalıştırmada adb ile otomatik kurulum mu (true), yoksa kullanıcının açtığı USB tethering'i izleme mi (false).</summary>
+    public bool AdbMode { get; private set; }
+
     public void Start()
     {
         if (IsRunning) return;
-        if (!HasAdb) { SetStatus("USB modu için adb bulunamadı (geliştirme derlemesi)."); return; }
+        AdbMode = _settings.UsbDebugSetup;
+        if (AdbMode && !HasAdb) { SetStatus("USB modu için adb bulunamadı (geliştirme derlemesi)."); return; }
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
+        bool adb = AdbMode;
         _ = Task.Run(async () =>
         {
-            await Adb(ct, "start-server");
+            if (adb) await Adb(ct, "start-server");
             while (!ct.IsCancellationRequested)
             {
-                try { await TickAsync(ct); }
+                try { if (adb) await TickAsync(ct); else ManualTick(); }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex)
                 {
@@ -114,8 +119,32 @@ public sealed class UsbLink
         lock (_hold) _hold.Clear();
         _backoff.Clear();
         PublishScan([]);
-        if (HasAdb) _ = Adb(CancellationToken.None, "kill-server");
+        if (AdbMode && HasAdb) _ = Adb(CancellationToken.None, "kill-server");
+        _metricSetFor = null;
         SetStatus("");
+    }
+
+    string? _metricSetFor;
+
+    /// <summary>
+    /// adb kapalı mod: telefona hiçbir komut gönderilmez. Kullanıcı telefonda USB tethering'i açınca PC'de beliren
+    /// ağ bağdaştırıcısının önceliği düşürülür (PC'nin interneti telefona kaçmasın); bağlantıyı telefondaki uygulama başlatır.
+    /// </summary>
+    void ManualTick()
+    {
+        if (FindRndis() is not { } r)
+        {
+            _metricSetFor = null;
+            SetStatus("Telefonda USB tethering'i açın (Ayarlar → Ağ/Bağlantı paylaşımı → USB tethering), sonra MyG uygulamasından bu PC'yi seçin.");
+            return;
+        }
+        if (_metricSetFor != r.name)
+        {
+            Run("netsh.exe", $"interface ipv4 set interface interface=\"{r.name}\" metric=9999");
+            Run("netsh.exe", $"interface ipv6 set interface interface=\"{r.name}\" metric=9999");
+            _metricSetFor = r.name;
+        }
+        SetStatus($"USB ağı hazır ({r.ip}). Telefonda MyG uygulamasını açıp '{Environment.MachineName}' seçin; ilk seferde PIN ile eşleştirin.");
     }
 
     async Task TickAsync(CancellationToken ct)

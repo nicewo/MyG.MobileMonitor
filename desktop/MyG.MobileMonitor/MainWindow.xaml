@@ -110,6 +110,8 @@
                                         <RadioButton x:Name="ModeWifi" GroupName="Mode" Content="Wi-Fi" Foreground="{StaticResource Text}" VerticalContentAlignment="Center" Margin="0,0,20,0" Click="Mode_Click"/>
                                         <RadioButton x:Name="ModeUsb" GroupName="Mode" Content="USB kablo" Foreground="{StaticResource Text}" VerticalContentAlignment="Center" Click="Mode_Click" ToolTip="Tablet USB ile takılınca USB ağı açılır ve bağlanır"/>
                                     </StackPanel>
+                                    <CheckBox x:Name="UsbDebugBox" Content="USB hata ayıklama ile otomatik kur" Foreground="{StaticResource Text}" Margin="0,11,0,0" Click="UsbDebugBox_Click"
+                                              ToolTip="Açıkken telefona adb ile uygulama kurulur, USB ağı açılır ve eşleştirilir. Telefonda USB hata ayıklama açık olmalı. Kapalıyken telefonu kullanıcı kendisi ayarlar."/>
                                     <TextBlock x:Name="UsbStatusText" Foreground="{StaticResource Orange}" TextWrapping="Wrap" Margin="0,9,0,0" Visibility="Collapsed"/>
                                 </StackPanel>
                             </Border>

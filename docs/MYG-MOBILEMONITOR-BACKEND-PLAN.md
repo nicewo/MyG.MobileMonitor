@@ -47,6 +47,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - Bağlantı koparsa yeniden kurulum yalnız "yeniden bağlan" açıksa; kapalıysa cihaz keşif listesine "bağlantı koptu · Bağlan" olarak döner.
 - `ReconnectBackoff`: USB kurulum başarısızlığında 5 sn → 15 sn → 30 sn → 1 dk → 2 dk, 6 başarısızlıktan sonra kablo yeniden takılana ya da "Yenile"ye kadar durur.
 - Profil şeması v2: v1 Monitör profillerine otomatik başlat + yeniden bağlan verilir (Faz 1 USB davranışı korunur). Açık "Monitör olarak kur" / eşleştirme de bunları açar.
+- USB hata ayıklama ile otomatik kurulum ayrı bir seçenek (`AppSettings.UsbDebugSetup`), **varsayılan kapalı**. Açmak uyarı onayı ister. Kapalıyken adb hiç çalışmaz: PC yalnızca kullanıcının telefonda açtığı USB tethering ağını bulur ve önceliğini düşürür; bağlantıyı ve ilk eşleştirmeyi (PIN/QR) telefondaki uygulama başlatır. Keşif listesi bu modda USB cihazı göstermez.
 - Sınır: Wi-Fi bağlantısını tablet başlatır; "Kullanılmıyor" modu motordaki izinleri geri almaz (Faz 4 oturum yöneticisinde ele alınacak).
 
 ## Test

@@ -343,6 +343,22 @@ public sealed class Controller
         _usb?.Poke();
     }
 
+    /// <summary>
+    /// USB hata ayıklama ile otomatik kurulumu açar/kapatır. Açıkken adb ile uygulama kurulur ve USB ağı açılır;
+    /// kapalıyken adb hiç çalıştırılmaz ve keşif listesi USB cihazı göstermez.
+    /// </summary>
+    public void SetUsbDebugSetup(bool on)
+    {
+        if (Settings.UsbDebugSetup == on) return;
+        Settings.UsbDebugSetup = on;
+        Settings.Save();
+        if (_usb is { IsRunning: true } u) { u.Stop(); u.Start(); }
+        UpdateDiscovered();
+        StateChanged?.Invoke();
+    }
+
+    public bool UsbAdbActive => _usb is { IsRunning: true, AdbMode: true };
+
     /// <summary>Modu değiştirir; motor ayarları moda göre değiştiği için paylaşım açıksa yeniden başlatılır.</summary>
     public async Task SetConnectionModeAsync(bool usb)
     {

@@ -220,3 +220,9 @@ public sealed class DeviceSettingsTests : IDisposable
         Assert.Contains("\"SchemaVersion\": 2", File.ReadAllText(path));   // yükseltme kalıcı
     }
 }
+
+public sealed class UsbDebugSettingTests
+{
+    [Fact]
+    public void Usb_debug_setup_is_off_by_default() => Assert.False(new MyG.MobileMonitor.Services.AppSettings().UsbDebugSetup);
+}

@@ -22,6 +22,13 @@ public sealed class AppSettings
     public string ConnectionMode { get; set; } = "wifi";
     public bool IsUsbMode => ConnectionMode == "usb";
 
+    /// <summary>
+    /// USB modunda telefonu USB hata ayıklama (adb) ile otomatik kur: uygulama kurulumu/güncelleme, USB tethering'i açma,
+    /// eşleştirme. adb telefonda geniş yetki verir; bu yüzden varsayılan KAPALI. Kapalıyken PC adb'ye hiç dokunmaz,
+    /// kullanıcı telefonda USB tethering'i kendisi açar ve uygulamadan bu PC'yi seçer.
+    /// </summary>
+    public bool UsbDebugSetup { get; set; }
+
     /// <summary>Eski sürüm kaydı; artık güven kaynağı değil (bkz. DeviceProfile.UsbSerial). Dosya uyumluluğu için duruyor.</summary>
     public List<string> UsbPairedSerials { get; set; } = new();
 
