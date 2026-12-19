@@ -1,0 +1,156 @@
+# MYG MobileMonitor — UI/UX Tasarım Rehberi
+
+Bu belge Windows WPF ve Android uygulamalarında ortak görsel dili tanımlar. Hedef, mevcut uygulamanın teknik/streaming altyapısını değiştirmeden ürün deneyimini tek bir MYG MobileMonitor kontrol merkezine dönüştürmektir.
+
+## Marka ve görsel yön
+
+- Ana zemin: koyu antrasit.
+- Ana vurgu: elektrik mavisi.
+- İkincil vurgu: bordo; küçük alanlarda, seçili olmayan ikincil aksiyonlarda veya dekoratif çizgide.
+- Metin: açık gümüş/beyaz.
+- Başarı: yeşil; uyarı: turuncu; hata: kırmızı.
+- Genel his: endüstriyel, teknik, modern, profesyonel; oyun arayüzü gibi neon ve yoğun efektli değil.
+
+## Tasarım token'ları
+
+| Token | Değer |
+|---|---|
+| `myg_bg` | `#15181C` |
+| `myg_surface` | `#1F242B` |
+| `myg_surface_elevated` | `#252C35` |
+| `myg_border` | `#2C333C` |
+| `myg_text` | `#E8ECF1` |
+| `myg_subtext` | `#8B96A3` |
+| `myg_blue` | `#2E9BFF` |
+| `myg_blue_pressed` | `#1F7FDB` |
+| `myg_burgundy` | `#7D2942` |
+| `myg_green` | `#22C55E` |
+| `myg_red` | `#E5484D` |
+| `myg_orange` | `#FF8A1F` |
+
+Windows `App.xaml` ve Android `res/values/colors.xml` aynı token değerlerini korumalıdır. Token isimleri platforma göre uygun casing ile yazılabilir.
+
+## Tipografi ve boşluk
+
+- Windows: Segoe UI Variable / Segoe UI.
+- Android: platformun okunaklı sans-serif ailesi; ağırlık ve ölçüler tutarlı.
+- Ana ekran başlığı: 22–26sp/dip.
+- Bölüm başlığı: 16–18.
+- Kart başlığı: 14–16, semibold.
+- İkincil metin: 12–14.
+- Ana aksiyon butonu en az 44dp/dip yüksekliğinde.
+- Android dokunma hedefi en az 48dp.
+- Kart köşeleri 10–14dp/dip; kart içi boşluk 14–18.
+- Kenarlık ince ve düşük kontrastlı; her kartı kalın çizgiyle çerçevelemeyin.
+
+## Bileşen dili
+
+### Kart
+Düz yüzey, ince border, sınırlı radius. Gereksiz gradient/blur kullanmayın. Hover/pressed durumları kısa ve hafif olmalı.
+
+### Birincil buton
+Elektrik mavisi dolgu, beyaz metin, semibold. Tek ekranda birincil aksiyon hiyerarşisi net olmalı.
+
+### İkincil buton
+Yükseltilmiş yüzey, ince border, açık metin. Destructive aksiyonlar kırmızı metin/ikonla gösterilmeli.
+
+### Durum rozeti
+Metin ve ikonla birlikte renk:
+- Keşfedildi: nötr/gri.
+- Eşleşti: mavi.
+- Bağlanıyor: turuncu.
+- Monitor aktif: yeşil.
+- Deck aktif: elektrik mavisi.
+- Çevrimdışı: gri.
+- Dikkat gerekli: kırmızı/turuncu.
+
+Renk tek başına anlam taşımamalı.
+
+## Windows ana pencere
+
+Önerilen ana navigasyon: Genel Bakış, Cihazlar, Deck, Ayarlar. Mevcut sürümde tek pencere/tek sayfa bulunuyorsa navigation aşamalı eklenmeli; var olan event handler'lar ve isimli kontroller korunmalı.
+
+### Genel Bakış
+- Üstte MYG MobileMonitor başlığı, sürüm ve genel uygulama durumu.
+- Özet kartları: eşleşmiş cihazlar, aktif Monitor oturumları, aktif Deck oturumları.
+- Ana aksiyon: paylaşımı başlat/durdur (mevcut Monitor host işlemi).
+- Son cihazlar ve uyarılar.
+
+### Cihazlar
+Cihaz kartı:
+- Sol: cihaz tipi ikonu, cihaz adı, alt satırda bağlantı ve son görülme.
+- Sağ: durum rozeti ve taşma menüsü.
+- Alt aksiyonlar: Monitor ve Deck mod seçimi.
+- Profil ayarları: “Bu cihaz bulunduğunda otomatik başlat”, “Bağlantı kesilirse yeniden dene”, bağlantı türü.
+- Eşleşmemiş cihazda yalnızca keşif bilgisi ve “Eşleştir”; otomatik başlatma kapalı/erişilemez.
+- Eşleşmiş fakat aktif olmayan cihaz ile aktif oturum görsel olarak ayırt edilmeli.
+
+### Deck
+- Üstte seçili PC/cihaz ve bağlantı durumu.
+- Widget alanı grid tabanlı.
+- İlk etapta statik grid ve canlı telemetri kartları; editör/drag-drop sonraki faz.
+- Widget'lar boş veri, veri yok, bağlantı koptu ve normal durumlarını ayırt etmeli.
+
+### Ayarlar
+- Genel, bağlantı, güvenlik, Deck, görünüm ve hakkında bölümleri.
+- Tehlikeli işlemler (eşleşmeyi kaldır, tüm cihaz izinlerini iptal et) ayrı ve açıklamalı onay ister.
+
+## Android ana uygulama
+
+Android ana ekranı mevcut streaming ekranından ayrılmalıdır. `PcView` ve stream activity görevleri birbirine karıştırılmamalı; stream başlatma/renderer/input akışı korunmalıdır.
+
+### Navigation
+- Telefon: alt gezinme (Genel Bakış, Cihazlar, Deck, Ayarlar).
+- Tablet: sol navigation rail + geniş içerik.
+- Landscape: iki kolonlu cihaz/özet görünümü.
+- Ekran yoğunluğu pencere boyutuna göre responsive olmalı.
+
+### Genel Bakış
+- PC bağlantı durumu.
+- Aktif cihazlar ve modları.
+- Hızlı Monitor/Deck erişimi.
+- Bağlantı yoksa boş durum, yönlendirici açıklama ve PC ekleme.
+
+### Cihaz kartları
+- Cihaz adı, türü ve durum rozeti.
+- Wi-Fi/USB simgesi.
+- Monitor/Deck seçim kontrolü.
+- Profil ayarlarına giden detay sayfası.
+- Otomatik başlatma anahtarı yalnızca paired ve doğrulanmış cihazda.
+
+### Deck
+- Üst bar: bilgisayar, bağlantı, profil.
+- Sayfa sekmeleri: Sistem, Performans, Kısayollar, Medya, Özel.
+- Widget kartları responsive grid.
+- Sayısal metrikler büyük ve okunaklı; birimler küçük.
+- Grafikler sade, grid çizgileri düşük kontrastlı ve legend açık.
+
+### Ayarlar
+- Bağlantı, güvenlik, görünüm, telemetri ve uygulama bilgisi.
+- Cihaz kaldırma/sertifika iptali net onay diyaloğu ile yapılmalı.
+
+## Etkileşim ve hareket
+
+- Geçişler 120–180ms aralığında ve yalnızca yönlendirme/expanded state için.
+- Sürekli pulse/glow/animasyon yok.
+- Bağlanıyor durumu küçük progress göstergesiyle anlatılır.
+- Başarılı bağlantı, yalnızca backend onayından sonra gösterilir.
+- Toggle kontrolleri kaydedilen gerçek profil state'ini göstermeli; sahte UI state kullanılmamalı.
+- Ağ/USB keşfi sırasında ekranı bloklayan ana thread işlemi yapılmamalı.
+
+## Tasarım uygulama sırası
+
+1. Ortak renk token'larını tamamla.
+2. WPF ana pencere ve cihaz kartı hiyerarşisini düzenle.
+3. Android ana Activity için MobileMonitor ana ekranını oluştur; mevcut stream Activity'yi koru.
+4. Cihaz listesi ve profil detayını ekle.
+5. Deck ana sayfa ve widget kartlarını ekle.
+6. Telefon/tablet responsive davranışlarını ve erişilebilirliği doğrula.
+
+## Tasarımın kapsam dışı bıraktıkları
+
+- Backend davranışını UI event handler içine gömmek.
+- Monitor streaming pipeline'ını yeniden yazmak.
+- Artemis/Moonlight düşük seviye stream/input kodunu değiştirmek.
+- Kullanıcı onayı olmadan pairing, izin veya oturum başlatmak.
+- Tasarım demosunda gerçek olmayan telemetriyi gerçek sistem verisi gibi göstermek.
