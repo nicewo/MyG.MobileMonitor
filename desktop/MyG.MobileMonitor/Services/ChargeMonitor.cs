@@ -5,7 +5,11 @@ using System.Globalization;
 namespace MyG.MobileMonitor.Services;
 
 /// <summary>Bir cihazdan okunan anlık pil/şarj bilgisi.</summary>
-public sealed record ChargeReading(string Serial, string Model, double Watts, int Percent, string Status)
+/// <param name="Port">Tabletin portu nasıl tanıdığı: SDP (normal USB, ~0,5 A), CDP (veri+şarj portu, ~1,5 A),
+/// DCP (adaptör, veri yok), "-" (cihaz söylemiyor).</param>
+/// <param name="InputmA">Cihazın kendine koyduğu giriş akımı sınırı (mA), 0 = okunamadı.</param>
+public sealed record ChargeReading(string Serial, string Model, double Watts, int Percent, string Status,
+    string Port = "-", int InputmA = 0)
 {
     public bool IsCharging => Status == "Charging";
     public bool IsFull => Status == "Full";
@@ -32,7 +36,13 @@ public sealed class ChargeMonitor
         "d=/sys/class/power_supply/battery; " +
         "su -c 'f=/sys/class/power_supply/battery/batt_high_current_usb; [ -f $f ] && echo 1 > $f' >/dev/null 2>&1; " +
         "m=$(getprop ro.product.model | tr ' ' '_'); " +
-        "while true; do echo \"MYG $m $(cat $d/current_now) $(cat $d/voltage_now) $(cat $d/capacity) $(cat $d/status)\"; sleep 1; done";
+        // Port tipi: önce standart usb_type ("[SDP] DCP CDP"), sonra Samsung kablo kodu (battery/online), sonra usb/type
+        """pt() { u=$(cat /sys/class/power_supply/*/usb_type 2>/dev/null | sed -n 's/.*\[\([A-Z_]*\)\].*/\1/p' | grep -vi unknown | head -1); [ -n "$u" ] && { echo $u; return; }; """ +
+        """case $(cat $d/online 2>/dev/null) in 3|5) echo DCP; return;; 4) echo SDP; return;; 6) echo CDP; return;; esac; """ +
+        """case $(cat /sys/class/power_supply/usb/type 2>/dev/null) in USB) echo SDP;; USB_DCP) echo DCP;; USB_CDP) echo CDP;; *) echo -;; esac; }; """ +
+        // Giriş akımı sınırı (µA ya da mA): MTK/Qualcomm input_current_limit, Samsung sec-charger, genel usb/current_max
+        """il() { for f in /sys/class/power_supply/*/input_current_limit /sys/class/power_supply/sec-charger/current_now /sys/class/power_supply/usb/current_max; do [ -f $f ] || continue; v=$(cat $f 2>/dev/null); case "$v" in ''|0|-*) continue;; esac; echo $v; return; done; echo 0; }; """ +
+        "while true; do echo \"MYG $m $(cat $d/current_now) $(cat $d/voltage_now) $(cat $d/capacity) $(pt) $(il) $(cat $d/status)\"; sleep 1; done";
 
     public void Start()
     {
@@ -131,7 +141,7 @@ public sealed class ChargeMonitor
     static ChargeReading? Parse(string serial, string line)
     {
         var t = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (t.Length < 6 || t[0] != "MYG") return null;
+        if (t.Length < 8 || t[0] != "MYG") return null;
         if (!double.TryParse(t[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var cur)) return null;
         if (!double.TryParse(t[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var volt)) return null;
         int.TryParse(t[4], out var pct);
@@ -141,6 +151,8 @@ public sealed class ChargeMonitor
         var amps = cur < 20_000 ? cur / 1_000.0 : cur / 1_000_000.0;
         var volts = volt < 100_000 ? volt / 1_000.0 : volt / 1_000_000.0;
         var model = t[1].Replace('_', ' ');
-        return new ChargeReading(serial, model, amps * volts, pct, string.Join(' ', t.Skip(5)));
+        long.TryParse(t[6], out var lim);
+        var inputmA = (int)(lim > 20_000 ? lim / 1_000 : lim);
+        return new ChargeReading(serial, model, amps * volts, pct, string.Join(' ', t.Skip(7)), t[5], inputmA);
     }
 }

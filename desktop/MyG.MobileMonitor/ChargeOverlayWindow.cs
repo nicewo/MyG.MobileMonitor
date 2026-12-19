@@ -53,6 +53,14 @@ public sealed class ChargeOverlayWindow : Window
     }
 
     /// <summary>Her cihaz için bir satır: ad, durum, güç, pil yüzdesi.</summary>
+    /// <summary>"  ·  SDP 0,45 A": tabletin portu nasıl tanıdığı ve kendine koyduğu giriş sınırı.</summary>
+    static string PortText(ChargeReading r)
+    {
+        var amp = r.InputmA > 0 ? string.Format(Tr, " {0:0.00} A", r.InputmA / 1000.0) : "";
+        var port = r.Port == "-" ? "" : r.Port;
+        return port.Length + amp.Length == 0 ? "" : "  ·  " + (port + amp).Trim();
+    }
+
     public void SetReadings(IReadOnlyList<ChargeReading> list)
     {
         _lines.Children.Clear();
@@ -67,7 +75,7 @@ public sealed class ChargeOverlayWindow : Window
 
             _lines.Children.Add(new TextBlock
             {
-                Text = $"{r.Model}  {state}  %{r.Percent}",
+                Text = $"{r.Model}  {state}  %{r.Percent}{PortText(r)}",
                 FontFamily = new FontFamily("Segoe UI Semibold"),
                 FontSize = 13,
                 Foreground = color,
