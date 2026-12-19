@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows;
+using MyG.MobileMonitor.Devices;
 using MyG.MobileMonitor.Services;
 
 namespace MyG.MobileMonitor;
@@ -11,7 +12,17 @@ public sealed class Controller
 {
     public EngineHost Engine { get; } = new();
     public AppSettings Settings { get; } = AppSettings.Load();
-    public ObservableCollection<PairedDevice> Devices { get; } = new();
+    public ObservableCollection<DeviceEntry> Devices { get; } = new();
+
+    /// <summary>Eşleşmiş cihaz envanteri + kalıcı cihaz profilleri (devices.json).</summary>
+    public DeviceInventory Inventory { get; } = new(new DeviceProfileStore(DeviceProfileStore.DefaultPath));
+
+    // PC'de kullanıcının başlattığı eşleştirme pencereleri (PIN / QR / USB onayı)
+    readonly PairingConsentTracker _pairingConsent = new();
+    static readonly TimeSpan PinPairingWindow = TimeSpan.FromMinutes(2);
+    static readonly TimeSpan QrPairingWindow = TimeSpan.FromMinutes(10);   // QR oturumu süresiyle aynı
+    static readonly TimeSpan UsbPairingWindow = TimeSpan.FromMinutes(5);
+    volatile IReadOnlyList<string> _lastKnownIds = [];
 
     public EngineState State { get; private set; } = EngineState.Stopped;
     public string StatusText { get; private set; } = "Hazır";
@@ -26,12 +37,14 @@ public sealed class Controller
     UsbLink? _usb;
 
     public string UsbStatus => _usb?.Status ?? "";
+    public (string Serial, string Model)? UsbPendingApproval => _usb?.PendingApproval;
 
     public string MachineName => Environment.MachineName;
     public string? LocalIp => EngineHost.GetLocalIp();
 
     public async Task InitializeAsync()
     {
+        if (Inventory.Store.LoadWarning is { } profileWarning) SetWarning(profileWarning, WarningAction.None);
         if (Engine.EngineExe is null)
         {
             SetWarning("Yayın motoru bulunamadı. Uygulama klasöründe 'engine\\sunshine.exe' olmalı.", WarningAction.None);
@@ -158,38 +171,67 @@ public sealed class Controller
                     Ui(() => Devices.Clear());
                     break;
                 }
+                try { await CompleteUserInitiatedPairingsAsync(); } catch { }
                 try { await RefreshDevicesAsync(); } catch { }
             }
         }, ct);
     }
 
+    /// <summary>
+    /// Salt okunur liste yenileme: motordaki cihaz izinleri, sanal ekran, eşleşme veya oturum durumu
+    /// burada asla değiştirilmez. (Önceki sürüm her yenilemede tüm cihazları monitör yapıyordu.)
+    /// </summary>
     public async Task RefreshDevicesAsync()
     {
-        if (_api is null || State != EngineState.Running) return;
-        var list = await _api.GetDevicesAsync();
-
-        // Eşleşen her cihaz monitör olarak ayarlı olsun (girdi izni + sanal ekran)
-        foreach (var d in list.Where(d => d.Perm != EngineApi.MonitorPerm || !d.AlwaysVirtualDisplay).ToList())
-        {
-            try { await _api.ConfigureAsMonitorAsync(d); } catch { }
-        }
-
+        if (_api is not { } api || State != EngineState.Running) return;
+        var entries = await Inventory.ReadAsync(api);
+        _lastKnownIds = entries.Select(e => e.Uuid).ToList();
         Ui(() =>
         {
             Devices.Clear();
-            foreach (var d in list) Devices.Add(d);
+            foreach (var e in entries) Devices.Add(e);
         });
+    }
+
+    /// <summary>Kullanıcının PC'de başlattığı eşleştirme sonucu yeni beliren cihazları Monitör olarak kurar.</summary>
+    async Task CompleteUserInitiatedPairingsAsync()
+    {
+        if (_api is not { } api || State != EngineState.Running) return;
+        foreach (var r in await Inventory.CompleteUserInitiatedPairingsAsync(api, _pairingConsent))
+            if (r.Error is not null)
+                SetWarning($"'{r.Device.Name}' eşleşti ama monitör olarak ayarlanamadı: {r.Error}", WarningAction.None);
+    }
+
+    /// <summary>Kullanıcının açık isteğiyle eşleşmiş bir cihazı Monitör olarak kurar.</summary>
+    public async Task SetupAsMonitorAsync(PairedDevice d)
+    {
+        if (_api is not { } api || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalıyken cihaz kurulamaz.");
+        await Inventory.SetupAsMonitorAsync(api, d, DeviceProfileOrigin.UserSetup);
+        await RefreshDevicesAsync();
+    }
+
+    async Task BeginPairingWindowAsync(TimeSpan duration)
+    {
+        // Başlangıç listesini motordan taze al: pencere öncesi cihazlar asla "yeni" sayılmaz
+        var ids = _api is { } api ? (await api.GetDevicesAsync()).Select(d => d.Uuid) : _lastKnownIds;
+        _pairingConsent.Begin(ids, duration);
     }
 
     public async Task<bool> PairAsync(string pin, string name)
     {
         if (_api is null || State != EngineState.Running) return false;
         if (string.IsNullOrWhiteSpace(name)) name = "Tablet";
+        await BeginPairingWindowAsync(PinPairingWindow);
         bool ok = await _api.PairAsync(pin.Trim(), name.Trim());
         if (ok)
         {
             // Tablet eşleşmeyi tamamlarken cihaz listeye düşer; birkaç kez yokla
-            for (int i = 0; i < 5; i++) { await Task.Delay(800); await RefreshDevicesAsync(); }
+            for (int i = 0; i < 5; i++)
+            {
+                await Task.Delay(800);
+                await CompleteUserInitiatedPairingsAsync();
+                await RefreshDevicesAsync();
+            }
         }
         return ok;
     }
@@ -207,10 +249,18 @@ public sealed class Controller
         var u = new UsbLink(Settings, async deviceName =>
         {
             if (_api is null || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalı");
+            await BeginPairingWindowAsync(UsbPairingWindow);   // yalnızca kullanıcı USB cihazını onayladıktan sonra çağrılır
             return await _api.RequestOtpAsync(deviceName);   // USB'de cihazın kendi modeliyle eşleşir
         });
         u.StatusChanged += () => StateChanged?.Invoke();
         return u;
+    }
+
+    /// <summary>USB'de bekleyen yeni cihaz için kullanıcı onayı.</summary>
+    public void ApproveUsbDevice()
+    {
+        if (_usb?.PendingApproval is { } p) _usb.Approve(p.Serial);
+        StateChanged?.Invoke();
     }
 
     /// <summary>Modu değiştirir; motor ayarları moda göre değiştiği için paylaşım açıksa yeniden başlatılır.</summary>
@@ -253,25 +303,28 @@ public sealed class Controller
     {
         if (State != EngineState.Running || LocalIp is not { } ip) return null;
         if (_qr is not { IsRunning: true }) StartQrServer();
-        return _qr?.NewSession(ip);
+        var url = _qr?.NewSession(ip);
+        if (url is not null) _pairingConsent.Begin(_lastKnownIds, QrPairingWindow);
+        return url;
     }
 
     public void CloseQrSession() => _qr?.EndSession();
 
     public async Task DisconnectAsync(PairedDevice d) { if (_api is not null) await _api.DisconnectAsync(d.Uuid); }
 
-    /// <summary>Eşleşen cihazın adını değiştirir (monitör ayarları korunur).</summary>
+    /// <summary>Eşleşen cihazın yalnızca adını değiştirir; motordaki izinler ve mod ayarları korunur.</summary>
     public async Task RenameAsync(PairedDevice d, string name)
     {
         if (_api is null || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalıyken ad değiştirilemez.");
-        await _api.ConfigureAsMonitorAsync(d, name);
+        await Inventory.RenameAsync(_api, d, name);
         await RefreshDevicesAsync();
     }
 
+    /// <summary>Eşleşmeyi iptal eder (motordaki sertifika kaydı silinir) ve cihaz profilini kaldırır.</summary>
     public async Task UnpairAsync(PairedDevice d)
     {
         if (_api is null) return;
-        await _api.UnpairAsync(d.Uuid);
+        await Inventory.UnpairAsync(_api, d);
         await RefreshDevicesAsync();
     }
 

@@ -1,0 +1,489 @@
+# MyG MobileMonitor — Hedef Mimari ve Geliştirme Şartnamesi
+
+> Durum: Tasarım/mimari kararı. Bu doküman backend implementasyonu değildir. Claude veya geliştirici, kodlamaya başlamadan önce mevcut davranışları doğrulamalı ve aşamalı ilerlemelidir.
+> Hedef: Tek ürün içinde **Monitor Mode** ve **Deck Mode** sunmak; mevcut ek monitör akışını korurken güvenli, cihaz profilli bir kontrol paneli eklemek.
+
+## 1. Ürün hedefi
+
+MyG MobileMonitor, Android telefon/tabletleri Windows PC için iki farklı amaçla kullanır:
+
+- **Monitor Mode:** Mevcut Apollo tabanlı yayın motoru ve Artemis/Moonlight tabanlı Android istemci ile Android cihazı Windows'a ek ekran olarak bağlar.
+- **Deck Mode:** Android cihazı PC sistem izleme, performans dashboard'u, kısayollar ve kontrollü PC işlemleri için dokunmatik kontrol yüzeyine dönüştürür.
+
+Bunlar iki ayrı uygulama olmayacaktır. Tek uygulama, tek cihaz yönetimi ve ortak tasarım sistemi bulunacaktır. Her eşleşmiş Android cihaz kendi kullanım moduna ve otomasyon profiline sahip olabilir. Aynı anda birden fazla cihazın farklı modlarda çalışması desteklenmelidir.
+
+PhoneBox yalnızca ürün fikri/işlev karşılaştırması için referanstır. Kod, marka, ekran tasarımı veya özgün varlıklar kopyalanmayacaktır.
+
+## 2. Mevcut repository gerçekleri
+
+Aşağıdaki bilgiler mevcut kaynak dosyalarından doğrulanmıştır:
+
+| Alan | Mevcut durum |
+|---|---|
+| Windows uygulaması | `desktop/MyG.MobileMonitor`, C# / WPF, `.NET 10 Windows` |
+| Android uygulaması | `android/`, Java + NDK; Artemis/Moonlight tabanlı |
+| Yayın motoru | `host/`, Apollo/Sunshine tabanlı |
+| Sanal ekran | SudoVDA sürücüsü |
+| Windows ana kontrol sınıfı | `Controller.cs` |
+| Motor HTTP API sarmalayıcısı | `Services/EngineApi.cs` |
+| Kalıcı Windows ayarları | `Services/AppSettings.cs`, `%ProgramData%\\MyGTech\\MobileMonitor\\app.json` |
+| Android ana ekran Activity | `com.limelight.PcView` |
+| Android PC keşfi | Mevcut `ComputerManagerService` / `DiscoveryService` ve mDNS altyapısı |
+| Pairing | Windows tarafında PIN/QR-OTP akışı; Android tarafında mevcut pairing/certificate mekanizması |
+| Android tema | `android/app/src/main/res/values/colors.xml` ve `styles.xml` içinde MYG renk token'ları zaten mevcut |
+| Windows tema | `App.xaml` içinde MYG paleti ve temel kart/buton/input stilleri mevcut |
+
+### 2.1 Kritik mevcut davranış
+
+`Controller.RefreshDevicesAsync()` şu anda `EngineApi.GetDevicesAsync()` ile eşleşmiş cihazları okuduktan sonra, izinleri/virtual-display ayarları farklı olan cihazlar için `ConfigureAsMonitorAsync()` çağırıyor. Bu, salt liste yenileme fonksiyonunun yan etkili olmasına neden oluyor.
+
+**İlk backend işi:** `RefreshDevicesAsync()` salt okunur hale getirilecek. Liste yenileme sırasında cihaz izinleri, ekran modu, pairing, bağlantı veya oturum durumu değiştirilmemeli. `ConfigureAsMonitorAsync()` yalnızca kullanıcı tarafından seçilmiş Monitor kurulum akışında, açık bir profil/izin kontrolünden sonra çağrılmalı.
+
+`EngineApi.GetDevicesAsync()` motorun `api/clients/list` uç noktasındaki `named_certs` verisini okur. Bu, ağdaki tüm cihazların genel keşfi değildir; eşleşmiş cihaz envanteridir. Bu nedenle “keşfedildi” ve “eşleşti” aynı kavram olarak kullanılmamalıdır.
+
+`EngineApi` mevcut motor API'sine `https://localhost:{WebPort}` üzerinden erişir. Sertifika doğrulama istisnası bu yerel motor bağlantısına özgü mevcut davranıştır. Yeni Deck ağ API'sine kopyalanmamalı; uzaktaki Android istemcide sertifika doğrulaması kapatılmamalıdır.
+
+`AppSettings` şu anda makine kapsamlı DPAPI ile API parolasını korur ve uygulama ayarlarını JSON dosyasına yazar. Yeni cihaz profili deposu bu mevcut ayar dosyasını kontrolsüz biçimde büyütmek yerine ayrı bir sürümlenebilir yapı olarak tasarlanmalı; dosya/SQLite kararı uygulama içindeki cihaz sayısı, atomik yazma ve migration ihtiyaçları incelenerek verilmelidir.
+
+## 3. Temel tasarım ilkeleri
+
+1. Keşif, eşleştirme, yapılandırma ve oturum başlatma birbirinden bağımsız aşamalardır.
+2. Keşif salt okunurdur; cihaz bulmak hiçbir zaman otomatik pairing veya izin değişikliği başlatmaz.
+3. Yeni bulunan cihazlarda otomatik başlatma varsayılan olarak kapalıdır.
+4. Otomatik başlatma yalnızca daha önce eşleştirilmiş, kriptografik kimliği doğrulanmış ve kullanıcı tarafından açıkça izin verilmiş cihazlarda çalışır.
+5. IP adresi, hostname veya mDNS servis adı cihaz güven kimliği değildir.
+6. Monitor ve Deck servisleri birbirinden bağımsız çalışır. Deck, sanal monitör sürücüsüne veya yayın motorunun açık olmasına bağlı değildir.
+7. Mevcut Monitor akışı geriye dönük uyumlu kalır; refactor küçük ve test edilebilir adımlarla yapılır.
+8. Kullanıcıya her bağlantı adımında tekrar tekrar onay sorulmaz. Kullanıcının verdiği açık profil izni saklanır; kapsamı dışındaki riskli işlemler için ayrıca onay alınır.
+9. Varsayılan çalışma alanı yerel ağdır. Bulut hesabı, WAN erişimi, port yönlendirme veya uzaktan erişim zorunlu değildir.
+10. Android tarafında mevcut Java/NDK ve streaming altyapısı korunur. Tüm Android uygulaması yeniden yazılmaz.
+
+## 4. Cihaz yaşam döngüsü ve durum modeli
+
+Cihaz yönetimi tek bir “bağlı/bağlı değil” boolean'ına indirgenmemelidir.
+
+Önerilen kavramsal durumlar:
+
+- **Discovered:** mDNS/ADB/USB keşfiyle bulundu; henüz güven ilişkisi yok.
+- **Paired:** Kullanıcı doğrulamasıyla eşleşti; aktif oturum olmayabilir.
+- **Connecting:** Seçili moda ait bağlantı kuruluyor.
+- **ActiveMonitor:** Monitor oturumu aktif.
+- **ActiveDeck:** Deck oturumu aktif.
+- **Offline:** Daha önce bilinen cihaz şu anda erişilemiyor.
+- **NeedsAttention:** Kimlik uyuşmazlığı, izin, sürüm veya bağlantı hatası gibi kullanıcı müdahalesi gereken durum.
+
+Bu durumlar UI'da net rozetlerle ve kısa açıklamalarla gösterilmelidir. “Keşfedildi” cihazı eşleşmiş gibi göstermeyin.
+
+### 4.1 Keşif kaynakları
+
+- **Wi-Fi:** Android NsdManager/mDNS ve Windows tarafında uygun DNS-SD/mDNS keşfi.
+- **USB:** Mevcut ADB/UsbLink altyapısı ve ADB cihaz bağlanma/ayrılma olayları.
+- **Manuel ekleme:** IP/hostname ile ekleme yalnızca bağlantı denemesi/keşif girdisi olabilir; tek başına güven oluşturmaz.
+
+Sürekli geniş port aralığı taraması yapılmamalıdır. Keşif düşük maliyetli, olay odaklı ve iptal edilebilir olmalıdır. UI'da manuel yenileme bulunmalı; arka plan keşfi yalnızca listeyi güncellemeli, hiçbir cihazı otomatik yapılandırmamalıdır.
+
+## 5. Cihaz bazlı profil ve otomatik başlatma
+
+Her eşleşmiş cihaz için bir `DeviceProfile` tutulmalıdır. Önerilen alanlar:
+
+| Alan | Açıklama | Varsayılan |
+|---|---|---|
+| `DeviceId` | Pairing sırasında doğrulanan kalıcı cihaz kimliği | Zorunlu |
+| `DisplayName` | Kullanıcının verdiği cihaz adı | Cihaz adı |
+| `PreferredMode` | `Monitor` veya `Deck` | `None` / kullanıcı seçimi |
+| `AutoStartWhenDiscovered` | Cihaz görünür ve doğrulanmış olduğunda seçili modu otomatik başlat | `false` |
+| `PreferredTransport` | `Auto`, `WiFi`, `USB` | `Auto` |
+| `AutoReconnect` | Beklenmeyen kopmada sınırlı yeniden bağlanma | `false` |
+| `StartWithWindows` | Windows açılışında bu cihaz için oturum dene | `false` |
+| `LastKnownTransport` | Son başarılı bağlantı türü | null |
+| `ProfileVersion` | Şema/migration sürümü | 1 |
+
+Örnek kullanıcı senaryosu:
+
+1. Kullanıcı bir tableti PIN/QR ile eşleştirir.
+2. Cihaz kartında **Monitor** modunu seçer.
+3. “Bu cihaz bulunduğunda otomatik bağlan” seçeneğini açar.
+4. İsteğe bağlı olarak bağlantı türünü USB, Wi-Fi veya Otomatik seçer.
+5. Tablet sonraki sefer USB/Wi-Fi üzerinden göründüğünde kimliği doğrulanır; izinli profil varsa Monitor bağlantısı başlatılır.
+6. Kullanıcı profili kapatırsa cihaz sadece listelenir, otomatik oturum başlamaz.
+
+Otomatik başlatma kararı yalnızca şu koşulların tamamında true olabilir:
+
+- Cihaz önceden eşleştirilmiştir.
+- Pairing'de kaydedilen kriptografik kimlik doğrulanmıştır.
+- `AutoStartWhenDiscovered == true`.
+- `PreferredMode` geçerli ve kullanıcı tarafından seçilmiştir.
+- Seçilen taşıma türü profil politikasıyla uyumludur.
+- Aynı cihaz için devam eden bir bağlantı/başlatma işlemi yoktur.
+- İlgili modun gereksinimleri sağlanmıştır.
+
+Yeni cihaz keşfi hiçbir koşulda otomatik pairing başlatmaz. Otomatik yeniden bağlanma sınırlı exponential backoff ve retry limiti kullanmalıdır; sonsuz/agresif döngü yoktur.
+
+## 6. Modlar ve oturum yöneticisi
+
+Önerilen bileşenler:
+
+- `DeviceDiscoveryService`: Wi-Fi/mDNS ve USB/ADB keşfi; salt okunur cihaz gözlemi.
+- `PairingService`: Kullanıcı onayıyla pairing, kimlik doğrulama ve anahtar/sertifika saklama.
+- `DeviceProfileStore`: Profil okuma/yazma, migration, atomik güncelleme.
+- `DevicePolicyService`: Auto-start ve auto-reconnect kararları.
+- `DeviceSessionManager`: Cihaz başına oturum yaşam döngüsü ve mod geçişi.
+- `IModeSession`: Monitor ve Deck oturumlarının ortak yaşam döngüsü sözleşmesi.
+- `MonitorSession`: Mevcut Apollo/SudoVDA/EngineApi akışına adaptör.
+- `DeckSession`: Deck API bağlantısı ve widget/control oturumu.
+- `DeckApiHost`: Windows uygulaması içinde çalışan bağımsız yerel ağ API sunucusu.
+- `MonitoringService`: PC sensörlerinin tek merkezden toplanması.
+- `WidgetEngine`: Widget tanımı, veri aboneliği ve güncelleme.
+- `CommandService`: Beyaz listeye alınmış, izin kontrollü komutlar.
+
+İlk sürümde ayrı Windows Service kurmak önerilmez. Deck API ve collector, WPF uygulaması içinde bağımsız servis/modül olarak başlatılıp durdurulabilir. İleride kullanıcı ihtiyacı ve yaşam döngüsü gerektirirse Windows Service'e ayrıştırma değerlendirilebilir.
+
+### 6.1 Mod geçişi
+
+Monitor → Deck veya Deck → Monitor geçişi:
+
+1. Kullanıcının hedef modu ve profil izinleri doğrulanır.
+2. Mevcut oturum kontrollü biçimde durdurulur.
+3. Hedef modun önkoşulları kontrol edilir.
+4. Yalnızca hedef moda ait yapılandırma uygulanır.
+5. Hedef oturum başlatılır.
+6. Başarısızlıkta profil tercihi kaybolmaz; mümkünse eski oturuma rollback denenir.
+7. UI hata nedenini ve uygulanabilir aksiyonu gösterir.
+
+Profil seçimi ile oturumun anlık durumu ayrı tutulmalıdır. Oturum başlatılamadı diye kullanıcının tercih ettiği mod otomatik değiştirilmemelidir.
+
+## 7. Monitor Mode
+
+Mevcut Monitor altyapısı korunmalıdır:
+
+- Apollo/Sunshine tabanlı host.
+- SudoVDA sanal ekran sürücüsü.
+- Android Artemis/Moonlight tabanlı stream client.
+- Dokunmatik/fare/klavye geri beslemesi.
+- Mevcut QR/PIN eşleştirme ve USB/Wi-Fi akışı.
+
+Refactor sırasında `Controller.StartAsync()`, `StopAsync()`, `PairAsync()`, `EngineApi` ve USB bağlantı akışı için regresyon testleri yazılmalı veya manuel test senaryoları oluşturulmalıdır.
+
+`ConfigureAsMonitorAsync()` yalnızca Monitor oturumunun açık kurulum aşamasında kullanılmalıdır. Deck moduna alınan cihaza Monitor izinleri veya `always_use_virtual_display` ayarı otomatik uygulanmamalıdır.
+
+## 8. Deck Mode — hedef mimari
+
+Deck, yayın motorundan bağımsız olmalıdır. Sunshine/Apollo kapalıyken de sistem izleme ve kontrol paneli çalışabilmelidir.
+
+### 8.1 Haberleşme
+
+Önerilen ilk yaklaşım:
+
+- Windows üzerinde yerel Deck API host.
+- Android ile çift yönlü **WSS (TLS WebSocket)** veri kanalı.
+- İlk eşleştirme/oturum açma için gerektiğinde HTTPS endpoint'leri.
+- LAN-only varsayılan erişim.
+- Servis keşfi mDNS olabilir; güven kararı yalnızca kriptografik doğrulamadan sonra verilir.
+- Mesajlarda protokol sürümü ve cihaz kimliği bulunur.
+
+WebSocket mesajları versiyonlu bir envelope kullanmalıdır:
+
+```json
+{
+  "version": 1,
+  "messageId": "uuid",
+  "type": "telemetry.snapshot",
+  "timestampUtc": "ISO-8601",
+  "payload": {}
+}
+```
+
+Önerilen mesaj grupları:
+
+- `session.hello`, `session.auth`, `session.ready`, `session.close`
+- `telemetry.subscribe`, `telemetry.snapshot`, `telemetry.delta`
+- `widget.command`, `widget.state`
+- `command.request`, `command.result`
+- `profile.get`, `profile.update`
+- `error`, `ping`, `pong`
+
+Payload'lar tipli DTO/record modelleriyle tanımlanmalı; rastgele JSON alanlarıyla gevşek bir protokol oluşturulmamalıdır.
+
+### 8.2 Sistem izleme
+
+Tek bir collector aynı sensörü bir kez örneklemeli ve birden fazla widget'a dağıtmalıdır. Her widget'ın bağımsız olarak WMI/PDH/GPU sorgusu başlatmasına izin verilmemelidir.
+
+Başlangıç veri seti:
+
+- CPU kullanım yüzdesi ve frekans (uygun API ile).
+- RAM toplam/kullanılan/boş.
+- GPU yükü, bellek ve sıcaklık (donanım/API destekliyorsa).
+- Disk kullanım/aktivite.
+- Ağ upload/download hızı.
+- CPU/GPU sıcaklığı yalnızca sensör erişimi mevcutsa.
+
+Örnekleme önerisi (ölçümle ayarlanmalı):
+
+- CPU/RAM: yaklaşık 1 saniye.
+- GPU/disk/ağ: yaklaşık 1 saniye veya ihtiyaca göre.
+- Sıcaklık: donanım sağlayıcısının güvenilir ve makul aralığında.
+- Yalnızca değişen değerleri delta olarak gönder.
+- Android'e görünür/aktif widget'ların ihtiyaç duyduğu veriyi gönder.
+- Grafik geçmişi sınırlandırılmalı; sınırsız RAM birikimi olmamalı.
+- Veri kaynağı mevcut değilse sahte değer yerine `unavailable` durumu gösterilmeli.
+
+### 8.3 Widget sistemi
+
+İlk widget seti:
+
+1. CPU kullanım kartı
+2. GPU kullanım kartı
+3. RAM kartı
+4. Sıcaklık kartı
+5. Disk kartı
+6. Ağ upload/download kartı
+
+Sonraki aşamalar:
+
+- Canlı çizgi grafikler ve geçmiş aralık seçimi.
+- Uygulama başlatma kısayolları.
+- Ses mikseri / uygulama ses seviyeleri.
+- Medya kontrolü.
+- Kullanıcı tanımlı butonlar.
+- MQTT/Webhook/Home Assistant entegrasyonları.
+
+Widget tanımı; kimlik, tip, başlık, boyut, yerleşim, veri kaynağı, yenileme tercihi ve izin gereksinimlerini tanımlamalıdır. Android renderer bu modeli native Android View/Canvas/RecyclerView gibi mevcut Java teknolojileriyle göstermelidir. İlk sürümde WebView tabanlı tüm ekranı web uygulamasına dönüştürmek önerilmez.
+
+Deck çalışma alanları aynı uygulama içinde hazır sayfa gruplarıdır:
+
+- **Monitoring:** CPU/GPU/RAM/sıcaklık/ağ.
+- **Control:** Kısayollar, uygulama açma, ses/medya.
+- **Custom:** Kullanıcının düzenlediği widget yerleşimi.
+
+Bunlar ayrı uygulama veya ayrı backend değildir.
+
+## 9. Güvenlik modeli
+
+- Her Android cihaz için kalıcı, benzersiz cihaz kimliği.
+- İlk pairing QR/PIN ve mevcut güvenli pairing/certificate akışıyla.
+- Uzak Deck oturumunda TLS sertifika doğrulaması zorunlu; self-signed sertifika kullanılacaksa ilk güvenli eşleştirmede fingerprint pinning/trust kaydı yapılmalı.
+- Windows'ta gizli anahtarlar DPAPI; Android'de Android Keystore.
+- Pairing iptali cihaz anahtarını/sertifikasını revoke etmeli.
+- Cihaz kaldırma sonrası eski kimlikle yeniden bağlanma reddedilmeli.
+- mDNS, IP ve hostname yalnızca adres bulma içindir; kimlik doğrulaması değildir.
+- LAN dışından erişim, port yönlendirme ve bulut relay ilk sürümde kapalıdır.
+- Deck komutları varsayılan kapalı veya en düşük yetkiyle başlamalı.
+- Arbitrary PowerShell/CMD/script çalıştırma özelliği eklenmemeli.
+- Komutlar tanımlı allowlist, parametre doğrulaması ve kullanıcı izinleriyle çalıştırılmalı.
+- Hassas komutlar için kullanıcı onayı; her basit telemetry okuması için onay gerekmemeli.
+- Rate limit, mesaj boyutu sınırı, oturum süresi ve replay koruması değerlendirilmelidir.
+- Hata/log kayıtlarında parola, token, pairing secret veya özel anahtar yazılmamalıdır.
+
+## 10. Android uygulama tasarımı
+
+Mevcut Java/NDK/Artemis yapısı korunacak. Ana launcher deneyimi MobileMonitor ürününe ait bir MYG ana ekranına evrilecek; stream ekranı ve Artemis'in düşük seviye streaming/input kodu ayrı tutulacaktır.
+
+### 10.1 Ana gezinme
+
+Alt gezinme veya uyarlanabilir navigation rail:
+
+- **Genel Bakış**
+- **Cihazlar**
+- **Deck**
+- **Ayarlar**
+
+Tablet yatay kullanımında iki kolonlu/rail düzeni, telefonda alt navigation tercih edilmelidir. Ekranlar farklı yoğunluklarda çalışmalı; sabit piksel boyutlarına bağımlı olmamalıdır.
+
+### 10.2 Genel Bakış
+
+- MYG MobileMonitor marka başlığı.
+- PC bağlantı durumu.
+- Aktif cihaz sayısı.
+- Monitor/Deck oturum kartları.
+- Son bağlantılar ve hızlı eylemler.
+- Bağlantı yoksa anlaşılır boş durum ve “PC ekle” eylemi.
+
+### 10.3 Cihazlar
+
+Her cihaz kartında:
+
+- Cihaz adı ve türü.
+- Keşif/eşleşme/aktif durumu.
+- Wi-Fi veya USB bağlantı türü.
+- Gerekirse IP/son görülme bilgisi.
+- Monitor ve Deck mod seçimleri.
+- Profil/ayar menüsü.
+- Otomatik başlatma anahtarı.
+- Otomatik yeniden bağlanma anahtarı.
+- Tercih edilen bağlantı türü.
+- Cihazı kaldırma/eşleşmeyi iptal etme.
+
+Keşfedilmiş ama eşleşmemiş cihaz kartında **Eşleştir** eylemi görünür. Otomatik başlatma seçeneği gösterilmez veya devre dışı bırakılır. Eşleştirme tamamlanmadan mod oturumu başlamaz.
+
+### 10.4 Deck ekranı
+
+- Üst bölüm: PC adı, bağlantı durumu, aktif profil.
+- Sayfa seçimi: Sistem, Performans, Kısayollar, Medya, Özel Panel.
+- Kart tabanlı widget grid.
+- Widget düzenleme/ekleme ilk sürümden sonraki aşama olabilir.
+- Veri yoksa loading/error/unavailable durumları açıkça ayrılır.
+- Dokunma hedefleri en az 48dp; tablet ve telefon yoğunluğuna göre responsive grid.
+
+### 10.5 Ayarlar
+
+- Görünüm: koyu tema varsayılan, sistem temasına uyum seçeneği.
+- Bağlantı: Wi-Fi/USB, keşif, manuel yenileme.
+- Güvenlik: eşleşmiş cihazlar, cihaz kaldırma, izinler.
+- Deck: telemetri yenileme ve widget tercihleri.
+- Hakkında/sürüm/güncelleme.
+
+## 11. Windows uygulama tasarımı
+
+Mevcut WPF uygulaması tek kontrol merkezi olarak kalır. Tasarım; mevcut `App.xaml` MYG token'larını geliştirerek uygulanmalı, event handler isimleri ve mevcut kontrol referansları korunarak küçük adımlarla ilerlenmelidir.
+
+Ana gezinme önerisi:
+
+- Genel Bakış
+- Cihazlar
+- Deck
+- Ayarlar
+
+Ana pencere dar ekranda mevcut işlevleri kaybetmemeli; geniş ekranda iki kolonlu cihaz/özet alanı kullanabilir. QR/PIN pairing akışı ayrı modal/panel olarak kalabilir.
+
+Cihaz kartı; cihaz adı, durum, son görülme/bağlantı türü, Monitor/Deck seçimleri ve profil ayarlarına erişim sunmalıdır. Mod seçimi tek tıklamayla yapılabilir; ancak ilk defa mod için gerekli izinler kullanıcıya açıkça anlatılmalı ve onay alınmalıdır.
+
+Windows uygulamasında mevcut paylaşımı başlat/durdur, QR, PIN, USB/Wi-Fi, log, güncelleme ve tray davranışları kaybolmamalıdır.
+
+## 12. Görsel tasarım sistemi
+
+Mevcut paletle uyumlu tasarım token'ları:
+
+| Token | Renk | Kullanım |
+|---|---|---|
+| Background | `#15181C` | Ana arka plan |
+| Surface | `#1F242B` | Kart/panel |
+| Surface elevated | `#252C35` | Açılır alan/ikinci seviye kart |
+| Border | `#2C333C` | İnce ayırıcı |
+| Text primary | `#E8ECF1` | Ana metin |
+| Text secondary | `#8B96A3` | Yardımcı metin |
+| Electric blue | `#2E9BFF` | Birincil aksiyon/seçili durum |
+| Blue pressed | `#1F7FDB` | Basılı durum |
+| Burgundy | `#7D2942` | İkincil vurgu, kontrollü kullanım |
+| Green | `#22C55E` | Bağlı/başarılı |
+| Red | `#E5484D` | Hata/kaldırma/durdurma |
+| Orange | `#FF8A1F` | Uyarı/dikkat |
+
+Tasarım kuralları:
+
+- Koyu antrasit temel, elektrik mavisi ana vurgu; bordo yalnızca ikincil vurgu.
+- Her yüzeyi parlak/gradient yapmayın; kartlar düz, ince kenarlıklı ve net hiyerarşili olsun.
+- Büyük başlıklar sınırlı; bilgi yoğunluğu iyi yönetilsin.
+- İkonlar tutarlı outline/duotone ailesinden seçilsin.
+- Durum yalnızca renkle anlatılmasın; metin/ikon da bulunsun.
+- Gereksiz animasyon, sürekli parlayan efekt ve aşırı blur kullanılmasın.
+- Android ve Windows aynı token isimlerini/renk değerlerini kullansın.
+- Erişilebilir kontrast ve dokunma hedefleri korunmalı.
+
+## 13. Veri modeli taslakları
+
+Aşağıdaki modeller kavramsal sözleşmedir; mevcut sınıf isimleriyle çakışma kontrolü yapılarak uygulanmalıdır.
+
+```csharp
+public enum DeviceMode { None, Monitor, Deck }
+public enum DeviceTransport { Auto, Wifi, Usb }
+public enum DeviceLifecycleState
+{
+    Discovered, Paired, Connecting,
+    ActiveMonitor, ActiveDeck, Offline, NeedsAttention
+}
+
+public sealed record DeviceProfile
+{
+    public required string DeviceId { get; init; }
+    public required string DisplayName { get; set; }
+    public DeviceMode PreferredMode { get; set; }
+    public bool AutoStartWhenDiscovered { get; set; }
+    public DeviceTransport PreferredTransport { get; set; } = DeviceTransport.Auto;
+    public bool AutoReconnect { get; set; }
+    public bool StartWithWindows { get; set; }
+    public int ProfileVersion { get; set; } = 1;
+}
+```
+
+Cihazın anlık IP'si veya bağlantı türü kalıcı cihaz kimliği yerine kullanılmamalıdır. Profile key, pairing'den gelen doğrulanmış kimliğe dayanmalıdır.
+
+## 14. Geliştirme fazları
+
+### Faz 0 — Mevcut davranışı sabitle
+- Build/CI durumunu doğrula.
+- Monitor başlat/durdur, QR/PIN, USB/Wi-Fi, disconnect/unpair, tray, update senaryolarını test et.
+- Mevcut sınıfların sorumluluklarını çıkar.
+- `RefreshDevicesAsync()` yan etkisini kaldırmadan önce davranış testi oluştur.
+
+### Faz 1 — Güvenli cihaz envanteri
+- `RefreshDevicesAsync()` salt okunur hale getir.
+- UI'da paired cihaz listesi ile discovered cihaz listesini ayır.
+- mDNS/ADB keşif adaptörlerini yalnızca cihaz listesi üretmek için kullan.
+- Yeni cihazda pairing veya mod başlatma otomatik olmasın.
+
+### Faz 2 — Profil ve politika
+- `DeviceProfile` ve sürümlü profile store.
+- Monitor/Deck seçimi.
+- Auto-start, transport preference, auto-reconnect seçenekleri.
+- Varsayılanlar kapalı.
+- Cihaz kimliği doğrulaması ve profile matching.
+
+### Faz 3 — Session manager ve Monitor adaptörü
+- `IModeSession` sözleşmesi.
+- Mevcut Monitor akışını `MonitorSession` adaptörüne taşı.
+- Profil bazlı başlatma ve mod geçişi.
+- Rollback ve hata durumları.
+
+### Faz 4 — Deck bağlantı temeli
+- Deck API host.
+- Güvenli pairing-derived session authentication.
+- WSS/TLS ve protokol versiyonu.
+- Android'de bağlantı/oturum ekranı.
+
+### Faz 5 — Telemetry ve widget renderer
+- Tek merkezî collector.
+- CPU/RAM/GPU/disk/network metrikleri.
+- Android native widget grid ve temel grafikler.
+- Backpressure, throttling ve sınırlı geçmiş.
+
+### Faz 6 — Kontrol modülleri
+- Allowlist komut servisi.
+- Kısayol/uygulama açma.
+- Ses ve medya kontrolü.
+- Kullanıcı izin ekranları.
+
+### Faz 7 — Widget editörü ve entegrasyonlar
+- Sürükle-bırak yerleşim.
+- Hazır çalışma alanları.
+- MQTT/Webhook/Home Assistant gibi entegrasyonlar.
+
+## 15. Kabul kriterleri
+
+- Cihaz listesini yenilemek cihaz izinlerini veya mod ayarlarını değiştirmez.
+- Yeni keşfedilen cihaz otomatik eşleştirilmez ve oturum başlatmaz.
+- Kullanıcı açıkça seçmeden hiçbir cihaz Monitor/Deck moduna atanmaz.
+- Auto-start yalnızca önceden eşleşmiş, kimliği doğrulanmış ve izinli cihazda çalışır.
+- Kullanıcı profili kapattığında otomatik başlatma durur.
+- Bir cihaz Deck modundayken diğer cihaz Monitor modunda çalışabilir.
+- Deck, yayın motoru kapalıyken de çalışabilir.
+- Deck uzaktan komutları allowlist ve izin kontrolü olmadan çalıştırılmaz.
+- TLS sertifika doğrulaması uzaktaki Deck bağlantısında kapatılmaz.
+- Mevcut Monitor akışı, USB/Wi-Fi pairing ve tray davranışı regresyona uğramaz.
+- Android UI telefon/tablet boyutlarında kullanılabilir ve mevcut stream ekranını bozmaz.
+- Telemetry aynı sensör için widget başına ayrı sorgu üretmez.
+
+## 16. Claude için çalışma talimatı
+
+1. İlk önce repository'nin güncel halini ve bu dokümanda adı geçen dosyaları tekrar oku. Bu dokümanı mevcut kodun yerine geçen gerçekmiş gibi kabul etme; hedef mimari ile mevcut davranışı ayır.
+2. İlk yanıtında dosya bazlı uygulama planı, riskler ve etkilenecek mevcut sınıfları listele.
+3. Kullanıcı onayı olmadan kapsamı büyütme veya büyük yeniden yazım yapma.
+4. Önce Faz 0 ve Faz 1'i uygula. Her küçük adımda build/test sonucu ver.
+5. `RefreshDevicesAsync()` içindeki otomatik `ConfigureAsMonitorAsync()` çağrısını kaldır; ancak Monitor kurulumunu kullanıcı seçimine bağlayacak akış hazır olmadan mevcut kullanıcıların Monitor bağlantısını bozma. Geriye dönük uyumluluk/migration kararını açıkça uygula.
+6. Android tarafında mevcut Artemis/Moonlight stream kodunu değiştirmeden önce yeni ana ekranın hangi Activity/layout/resource dosyalarını etkileyeceğini belirle.
+7. Dosya isimlerini ve namespace'leri gerçek repository yapısına göre doğrula; bu dokümandaki kavramsal isimleri zorunlu dosya yolu kabul etme.
+8. Her faz sonunda değişen dosyaları, davranış farklarını, testleri ve kalan işleri raporla.
+9. Kullanılmayan sahte backend, demo telemetri veya hardcoded cihaz durumu üretme.
+10. Sonuçta README ve ekran görüntülerini yeni gerçek UI ile uyumlu olacak şekilde güncelle.
+
+---
+Bu belge ürün yönü ve hedef mimari için ana referanstır. Güvenlik, mevcut Monitor uyumluluğu ve kullanıcı kontrolü; özellik sayısından önce gelir.

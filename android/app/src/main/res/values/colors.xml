@@ -5,12 +5,14 @@
     <!-- MyG tasarım paleti (PC uygulaması App.xaml ile aynı) -->
     <color name="myg_bg">#15181C</color>
     <color name="myg_card">#1F242B</color>
+    <color name="myg_surface_elevated">#252C35</color>
     <color name="myg_card_border">#2C333C</color>
     <color name="myg_card_pressed">#2A3038</color>
     <color name="myg_text">#E8ECF1</color>
     <color name="myg_subtext">#8B96A3</color>
     <color name="myg_blue">#2E9BFF</color>
     <color name="myg_blue_pressed">#1F7FDB</color>
+    <color name="myg_burgundy">#7D2942</color>
     <color name="myg_orange">#FF8A1F</color>
     <color name="myg_green">#22C55E</color>
     <color name="myg_red">#E5484D</color>

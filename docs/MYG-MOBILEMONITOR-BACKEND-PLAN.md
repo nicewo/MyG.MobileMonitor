@@ -1,0 +1,43 @@
+# MyG MobileMonitor — Backend Uygulama Planı
+
+Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanına göre uyarlanmış faz planı ve ilerleme kaydıdır.
+
+## Mevcut koddan doğrulanan bulgular (Faz 0)
+
+| Konu | Bulgu | Risk |
+|---|---|---|
+| `Controller.RefreshDevicesAsync()` | Her 3 sn'lik yoklamada izin/sanal ekranı farklı tüm cihazlara `ConfigureAsMonitorAsync` uyguluyordu | Liste yenileme yan etkili; kullanıcı izni olmadan yapılandırma |
+| `UsbLink.TickAsync()` | USB'de ADB yetkili **her** cihaza sormadan APK kurulumu, tethering ve OTP eşleştirme | Keşif = otomatik eşleştirme |
+| `Controller.RenameAsync()` | Ad değişikliği `ConfigureAsMonitorAsync` ile yapılıyordu | Ad değiştirmek izinleri ve do/undo komutlarını sıfırlıyordu |
+| `api/clients/list` | `named_certs`: uuid, perm, always_use_virtual_display, display_mode, do/undo ve gerçek `connected` (RTSP oturumu) | — (durum gösterimi için gerçek kaynak) |
+| Cihaz kimliği | Motor eşleştirmede `uuid` atar; her bağlantıda istemci sertifikasıyla eşlenir | IP/ad kimlik değildir |
+| Test | Test projesi yoktu | — |
+
+## Fazlar
+
+| Faz | Kapsam | Durum |
+|---|---|---|
+| 1 | Güvenli cihaz envanteri: salt okunur yenileme, `DeviceProfile` + sürümlü `devices.json`, geriye uyumlu migration, kullanıcı başlatmalı eşleştirme penceresi, USB onayı, açık "Monitör olarak kur", izin koruyan ad değiştirme, eşleşme iptalinde profil silme, test projesi + CI | **Tamamlandı** |
+| 2 | Keşif: Windows tarafında USB/ADB olaylarından `Discovered` listesi (eşleşmemiş), Android'de mevcut mDNS ile; manuel yenileme; keşif listesi ile eşleşmiş liste ayrımı (UI) | Bekliyor |
+| 3 | Profil ve politika: cihaz detay paneli (mod, otomatik başlat, yeniden bağlan, transport); `DevicePolicyService` (tüm koşullar sağlanmadan auto-start yok); USB bilinen cihaz otomatik bağlantısının profile bağlanması; sınırlı backoff | Bekliyor |
+| 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | Bekliyor |
+| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması | Bekliyor |
+| 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | Bekliyor |
+| 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları | Bekliyor |
+
+## Faz 1 davranış değişiklikleri
+
+- Liste yenileme motorda hiçbir şey değiştirmez (`DeviceInventory.ReadAsync`).
+- İlk açılışta, motorda zaten monitör ayarlı cihazlara tek seferlik `Monitor` profili verilir (`Origin = LegacyMigration`); mevcut tabletler çalışmaya devam eder.
+- Yeni cihaz yalnızca PC'de kullanıcının başlattığı eşleştirme penceresinde (PIN gir: 2 dk, QR göster: 10 dk, USB onayı: 5 dk) belirirse Monitör olarak kurulur.
+- Pencere dışında beliren cihaz "Kullanım modu seçilmedi" durumunda listelenir; "Monitör olarak kur" düğmesi onay diyaloğuyla kurar.
+- USB'de daha önce eşleşmemiş cihaz için "USB cihazını eşleştir" onayı olmadan APK kurulumu, tethering veya eşleştirme yapılmaz. Daha önce eşleşmiş seri numaralı cihazlar eski davranışla otomatik bağlanır (Faz 3'te profile bağlanacak).
+- Ad değiştirme yalnızca adı değiştirir; izin, sanal ekran, görüntü modu ve do/undo korunur. `ConfigureAsMonitorAsync` artık kullanıcının do/undo komutlarını silmez.
+- Eşleşmeyi kaldırmak motordaki sertifika kaydını ve cihaz profilini siler.
+- Profil dosyası okunamazsa ezilmez; `devices.json.bad-<zaman>` olarak yedeklenir ve uyarı gösterilir.
+
+## Test
+
+`desktop/MyG.MobileMonitor.Tests` (xUnit v3, Microsoft.Testing.Platform). Yerelde: derle, sonra `desktop\MyG.MobileMonitor.Tests\bin\Debug\net10.0-windows\MyG.MobileMonitor.Tests.exe`. CI'da Build adımından sonra çalışır.
+
+Manuel regresyon (cihazla): paylaşım başlat/durdur, PIN ile eşleştir → otomatik monitör, QR ile ekle → otomatik monitör, USB'de yeni cihaz → onay düğmesi, eski tablet → bağlanmaya devam, ad değiştir → bağlantı ve dokunma çalışıyor, kaldır → profil siliniyor, tepsi/güncelleme.

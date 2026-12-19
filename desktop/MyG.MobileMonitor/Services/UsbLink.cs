@@ -21,6 +21,19 @@ public sealed class UsbLink
     readonly Func<string, Task<(string otp, string passphrase)>> _requestOtp;
     readonly AppSettings _settings;
     readonly HashSet<string> _ready = new();      // bu oturumda kurulumu tamamlanan cihazlar
+    // Kullanıcının bu takılışta eşleştirmesine izin verdiği yeni cihazlar (seri no). UI iş parçacığından yazılır.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _approved = new();
+
+    /// <summary>USB'de bulunan, henüz eşleşmemiş ve kullanıcı onayı bekleyen cihaz. Onaysız hiçbir kurulum yapılmaz.</summary>
+    public (string Serial, string Model)? PendingApproval { get; private set; }
+
+    /// <summary>Kullanıcı onayı: bu cihaz için uygulama kurulumu, USB ağı ve eşleştirme başlatılabilir.</summary>
+    public void Approve(string serial)
+    {
+        _approved[serial] = 0;
+        if (PendingApproval?.Serial == serial) PendingApproval = null;
+        SetStatus("USB cihazı onaylandı, kurulum başlıyor…");
+    }
     CancellationTokenSource? _cts;
 
     public string Status { get; private set; } = "";
@@ -72,6 +85,8 @@ public sealed class UsbLink
 
         var present = lines.Select(p => p[0]).ToHashSet();
         _ready.RemoveWhere(s => !present.Contains(s));   // çıkarılan cihaz: takılınca baştan kurulur
+        foreach (var s in _approved.Keys.Where(s => !present.Contains(s))) _approved.TryRemove(s, out _);   // onay takılış başına
+        if (PendingApproval is { } pending && !present.Contains(pending.Serial)) PendingApproval = null;
 
         if (lines.Count == 0)
         {
@@ -95,6 +110,14 @@ public sealed class UsbLink
 
         var model = (await Shell(ct, serial, "getprop ro.product.model")).Trim();
         if (model.Length == 0) model = serial;
+
+        // 1b) Keşif eşleştirme başlatmaz: daha önce eşleşmemiş cihaz için kullanıcı onayı gerekir
+        if (!_settings.UsbPairedSerials.Contains(serial) && !_approved.ContainsKey(serial))
+        {
+            PendingApproval = (serial, model);
+            SetStatus($"{model} USB ile bulundu. Bu cihazı eşleştirmek için \"USB cihazını eşleştir\" düğmesine basın.");
+            return;
+        }
 
         // 2) Uygulama
         var installed = (await Shell(ct, serial, $"pm list packages {Package}")).Contains($"package:{Package}");

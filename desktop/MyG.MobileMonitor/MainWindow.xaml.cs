@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using MyG.MobileMonitor.Devices;
 using MyG.MobileMonitor.Services;
 
 namespace MyG.MobileMonitor;
@@ -89,6 +90,8 @@ public partial class MainWindow : Window
         if (_c.Settings.IsUsbMode && s != EngineState.Running) usbText = "USB modu: paylaşım başlayınca tablet kabloyla takılı olmalı.";
         UsbStatusText.Text = usbText;
         UsbStatusText.Visibility = string.IsNullOrEmpty(usbText) ? Visibility.Collapsed : Visibility.Visible;
+        UsbApproveButton.Visibility = _c.Settings.IsUsbMode && s == EngineState.Running && _c.UsbPendingApproval is not null
+            ? Visibility.Visible : Visibility.Collapsed;
 
         if (_c.Warning is null)
         {
@@ -202,26 +205,46 @@ public partial class MainWindow : Window
 
     async void Disconnect_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as Button)?.Tag is PairedDevice d)
-            try { await _c.DisconnectAsync(d); } catch { }
+        if ((sender as Button)?.Tag is DeviceEntry d)
+            try { await _c.DisconnectAsync(d.Device); } catch { }
     }
 
     async void Rename_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as Button)?.Tag is not PairedDevice d) return;
+        if ((sender as Button)?.Tag is not DeviceEntry d) return;
         var dlg = new RenameDialog(this, d.Name);
         if (dlg.ShowDialog() != true || dlg.Value == d.Name) return;
-        try { await _c.RenameAsync(d, dlg.Value); }
+        try { await _c.RenameAsync(d.Device, dlg.Value); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Ad değiştirilemedi", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     async void Unpair_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as Button)?.Tag is not PairedDevice d) return;
-        var r = MessageBox.Show(this, $"'{d.Name}' kaldırılsın mı? Tekrar bağlanmak için yeniden eşleştirmek gerekir.",
+        if ((sender as Button)?.Tag is not DeviceEntry d) return;
+        var r = MessageBox.Show(this, $"'{d.Name}' kaldırılsın mı? Eşleşme ve cihaz profili silinir; tekrar bağlanmak için yeniden eşleştirmek gerekir.",
             "Cihazı kaldır", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (r == MessageBoxResult.Yes)
-            try { await _c.UnpairAsync(d); } catch { }
+            try { await _c.UnpairAsync(d.Device); } catch { }
+    }
+
+    async void SetupMonitor_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.Tag is not DeviceEntry d) return;
+        var r = MessageBox.Show(this,
+            $"'{d.Name}' ek monitör olarak kurulsun mu?\n\nBu cihaza dokunma, kalem, fare, klavye ve pano izni verilir; her bağlantıda sanal ekran açılır.",
+            "Monitör olarak kur", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (r != MessageBoxResult.Yes) return;
+        try { await _c.SetupAsMonitorAsync(d.Device); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Kurulamadı", MessageBoxButton.OK, MessageBoxImage.Warning); }
+    }
+
+    void UsbApprove_Click(object sender, RoutedEventArgs e)
+    {
+        if (_c.UsbPendingApproval is not { } p) return;
+        var r = MessageBox.Show(this,
+            $"USB ile bağlanan '{p.Model}' eşleştirilsin mi?\n\nGerekirse uygulama kurulur/güncellenir, USB ağı açılır ve cihaz bu PC ile eşleştirilir.",
+            "USB cihazını eşleştir", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (r == MessageBoxResult.Yes) _c.ApproveUsbDevice();
     }
 
     void AutoStartBox_Click(object sender, RoutedEventArgs e)
