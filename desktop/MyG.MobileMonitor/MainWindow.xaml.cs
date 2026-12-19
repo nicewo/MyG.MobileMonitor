@@ -291,7 +291,7 @@ public partial class MainWindow : Window
     async void Settings_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as Button)?.Tag is not DeviceEntry d) return;
-        var dlg = new DeviceDetailWindow(this, d);
+        var dlg = new DeviceDetailWindow(this, d, _c.Deck.Profiles.GetAll());
         if (dlg.ShowDialog() != true) return;
         var s = dlg.Result;
         if (s.Mode == DeviceMode.Monitor && !d.Device.IsMonitorConfigured)

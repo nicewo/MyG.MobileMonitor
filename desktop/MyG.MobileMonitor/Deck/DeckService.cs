@@ -1,0 +1,145 @@
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using MyG.MobileMonitor.Deck.Host;
+using MyG.MobileMonitor.Devices;
+using MyG.MobileMonitor.Services;
+
+namespace MyG.MobileMonitor.Deck;
+
+/// <summary>
+/// Uygulama içindeki Deck yaşam döngüsü. Sunucu yalnız Deck modunda en az bir cihaz varken açıktır (gereksiz açık port yok)
+/// ve yayın motorundan bağımsızdır: motorun sertifika ve eşleşme dosyalarını okur, motorun çalışmasını gerektirmez.
+/// </summary>
+public sealed class DeckService : IAsyncDisposable
+{
+    public const string FirewallRuleName = "MyG MobileMonitor Deck";
+
+    static string StateFile => Path.Combine(AppSettings.DataDir, "sunshine_state.json");
+    static string CertFile => Path.Combine(AppSettings.DataDir, "credentials", "cacert.pem");
+    static string KeyFile => Path.Combine(AppSettings.DataDir, "credentials", "cakey.pem");
+    public static string LogFile => Path.Combine(AppSettings.DataDir, "deck.log");
+
+    readonly DeviceProfileStore _devices;
+    readonly SemaphoreSlim _gate = new(1, 1);
+    readonly object _logGate = new();
+    DeckApiHost? _host;
+    X509Certificate2? _cert;
+
+    public DeckProfileStore Profiles { get; } = new(DeckProfileStore.DefaultPath);
+    public string Status { get; private set; } = "Deck kapalı";
+    public bool IsRunning => _host is not null;
+    public IReadOnlyCollection<string> ConnectedDevices => _host?.ConnectedDevices ?? [];
+
+    /// <summary>Sunucu durumu ya da bağlı cihazlar değişti.</summary>
+    public event Action? Changed;
+
+    public DeckService(DeviceProfileStore devices) => _devices = devices;
+
+    /// <summary>Deck modundaki cihaz sayısına göre sunucuyu açar ya da kapatır. Mod değişikliklerinden sonra çağrılır.</summary>
+    public async Task SyncAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            bool needed = _devices.GetAll().Any(p => p.PreferredMode == DeviceMode.Deck);
+            if (needed && _host is null) TryStart();
+            else if (!needed && _host is not null)
+            {
+                await StopLockedAsync();
+                Status = "Deck kapalı (Deck modunda cihaz yok)";
+            }
+            else if (!needed) Status = "Deck kapalı (Deck modunda cihaz yok)";
+        }
+        finally { _gate.Release(); }
+        Changed?.Invoke();
+    }
+
+    void TryStart()
+    {
+        if (!File.Exists(CertFile) || !File.Exists(KeyFile))
+        {
+            Status = "Deck bekliyor: paylaşımı bir kez başlatın (sertifika ilk açılışta oluşturulur)";
+            return;
+        }
+        try
+        {
+            _cert = DeckServerCertificate.Load(CertFile, KeyFile);
+            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log);
+            host.ConnectionsChanged += () => Changed?.Invoke();
+            host.Start();
+            _host = host;
+            EnsureFirewallRule(host.Port);
+            Status = $"Deck açık · port {host.Port} · yalnız yerel ağ";
+            Log(Status);
+        }
+        catch (Exception ex) when (ex is SocketException or CryptographicException or IOException or UnauthorizedAccessException)
+        {
+            _cert?.Dispose();
+            _cert = null;
+            _host = null;
+            Status = $"Deck başlatılamadı: {ex.Message}";
+            Log(Status);
+        }
+    }
+
+    async Task StopLockedAsync()
+    {
+        if (_host is not null) await _host.DisposeAsync();
+        _host = null;
+        _cert?.Dispose();
+        _cert = null;
+    }
+
+    /// <summary>Cihazın Deck oturumlarını kapatır (mod/izin/profil değişti ya da eşleşme kaldırıldı); istemci güncel yetkiyle yeniden bağlanır.</summary>
+    public Task CloseDeviceAsync(string deviceId, string reason) => _host?.CloseDeviceAsync(deviceId, reason) ?? Task.CompletedTask;
+
+    /// <summary>Yalnız özel ve etki alanı ağ profillerinde, yalnız bu program ve bu port için gelen bağlantı izni.</summary>
+    static void EnsureFirewallRule(int port)
+    {
+        var exe = Environment.ProcessPath;
+        if (exe is null) return;
+        var show = Run($"advfirewall firewall show rule name=\"{FirewallRuleName}\" verbose");
+        if (show.Contains(port.ToString()) && show.Contains(exe, StringComparison.OrdinalIgnoreCase)) return;
+        Run($"advfirewall firewall delete rule name=\"{FirewallRuleName}\"");
+        Run($"advfirewall firewall add rule name=\"{FirewallRuleName}\" dir=in action=allow protocol=TCP localport={port} program=\"{exe}\" profile=private,domain enable=yes");
+    }
+
+    static string Run(string args)
+    {
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("netsh.exe", args)
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            })!;
+            var o = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+            p.WaitForExit(10000);
+            return o;
+        }
+        catch { return ""; }
+    }
+
+    /// <summary>Kısa olay kaydı (1 MB'ta döner). Sertifika, anahtar ya da mesaj içeriği yazılmaz.</summary>
+    void Log(string line)
+    {
+        lock (_logGate)
+        {
+            try
+            {
+                var f = new FileInfo(LogFile);
+                if (f.Exists && f.Length > 1024 * 1024) File.Move(LogFile, LogFile + ".1", overwrite: true);
+                File.AppendAllText(LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {line}{Environment.NewLine}");
+            }
+            catch (IOException) { }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _gate.WaitAsync();
+        try { await StopLockedAsync(); }
+        finally { _gate.Release(); }
+    }
+}

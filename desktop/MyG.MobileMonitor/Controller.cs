@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows;
+using MyG.MobileMonitor.Deck;
 using MyG.MobileMonitor.Devices;
 using MyG.MobileMonitor.Services;
 
@@ -20,6 +21,15 @@ public sealed class Controller
 
     /// <summary>Eşleşmiş cihaz envanteri + kalıcı cihaz profilleri (devices.json).</summary>
     public DeviceInventory Inventory { get; } = new(new DeviceProfileStore(DeviceProfileStore.DefaultPath));
+
+    /// <summary>Motordan bağımsız Deck sunucusu ve Deck profilleri.</summary>
+    public DeckService Deck { get; }
+
+    public Controller()
+    {
+        Deck = new DeckService(Inventory.Store);
+        Deck.Changed += () => { _ = RefreshDevicesAsync(); StateChanged?.Invoke(); };
+    }
 
     // PC'de kullanıcının başlattığı eşleştirme pencereleri (PIN / QR / USB onayı)
     readonly PairingConsentTracker _pairingConsent = new();
@@ -52,6 +62,8 @@ public sealed class Controller
     public async Task InitializeAsync()
     {
         if (Inventory.Store.LoadWarning is { } profileWarning) SetWarning(profileWarning, WarningAction.None);
+        else if (Deck.Profiles.LoadWarning is { } deckWarning) SetWarning(deckWarning, WarningAction.None);
+        await Deck.SyncAsync();   // Deck motor kapalıyken de çalışır
         if (Engine.EngineExe is null)
         {
             SetWarning("Yayın motoru bulunamadı. Uygulama klasöründe 'engine\\sunshine.exe' olmalı.", WarningAction.None);
@@ -133,6 +145,7 @@ public sealed class Controller
                 }
             }
             if (!ok) throw new InvalidOperationException("Motor başlatılamadı. Ayrıntı için kayıt dosyasına bakın.");
+            if (!Deck.IsRunning) _ = Deck.SyncAsync();   // ilk açılışta sertifika motorla oluşur
 
             Set(EngineState.Running, "Paylaşım açık");
             await RefreshDevicesAsync();
@@ -192,7 +205,7 @@ public sealed class Controller
     public async Task RefreshDevicesAsync()
     {
         if (_api is not { } api || State != EngineState.Running) return;
-        var entries = await Inventory.ReadAsync(api);
+        var entries = (await Inventory.ReadAsync(api)).Select(WithDeckState).ToList();
         _lastKnownIds = entries.Select(e => e.Uuid).ToList();
         Ui(() =>
         {
@@ -201,6 +214,21 @@ public sealed class Controller
         });
         _lastEntries = entries;
         UpdateDiscovered();   // profil/eşleşme değiştiyse keşif listesindeki durumlar da değişir
+    }
+
+    /// <summary>Deck cihazının durumu motordan değil Deck sunucusundan gelir.</summary>
+    DeviceEntry WithDeckState(DeviceEntry e)
+    {
+        if (e.Mode != DeviceMode.Deck) return e;
+        if (Deck.ConnectedDevices.Contains(e.Uuid)) return e with { State = DeviceLifecycleState.ActiveDeck, StatusText = "Deck olarak bağlı" };
+        return Deck.IsRunning ? e : e with { StatusText = $"{e.StatusText} · {Deck.Status}" };
+    }
+
+    /// <summary>Ayar/mod değişikliğinden sonra: cihaz Deck'teyse ya da Deck'ten çıktıysa oturumunu kapat, sunucuyu gerekirse aç/kapat.</summary>
+    async Task AfterDeviceChangeAsync(string uuid, DeviceMode before)
+    {
+        if (before == DeviceMode.Deck) await Deck.CloseDeviceAsync(uuid, "Cihaz ayarları değişti");
+        await Deck.SyncAsync();
     }
 
     /// <summary>Politika kararı: USB'de görülen seri numarası hangi profile bağlı, otomatik başlatılabilir mi.</summary>
@@ -338,7 +366,9 @@ public sealed class Controller
     public async Task ApplyDeviceSettingsAsync(DeviceEntry e, DeviceSettings s, bool unlinkUsb)
     {
         if (_api is not { } api || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalıyken cihaz ayarları değiştirilemez.");
+        var before = e.Mode;
         await Inventory.ApplySettingsAsync(api, e.Device, s, unlinkUsb);
+        await AfterDeviceChangeAsync(e.Uuid, before);
         await RefreshDevicesAsync();
         _usb?.Poke();
     }
@@ -347,7 +377,9 @@ public sealed class Controller
     public async Task ChangeDeviceModeAsync(DeviceEntry e, DeviceMode mode)
     {
         if (_api is not { } api || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalıyken kullanım modu değiştirilemez.");
+        var before = e.Mode;
         await Inventory.ChangeModeAsync(api, e.Device, mode);
+        await AfterDeviceChangeAsync(e.Uuid, before);
         await RefreshDevicesAsync();
         _usb?.Poke();
     }
@@ -430,6 +462,7 @@ public sealed class Controller
     {
         if (_api is null) return;
         await Inventory.UnpairAsync(_api, d);
+        await AfterDeviceChangeAsync(d.Uuid, DeviceMode.Deck);   // sertifika silindi; açık Deck oturumu da kapanır
         await RefreshDevicesAsync();
     }
 

@@ -21,7 +21,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 2 | Keşif: Windows tarafında USB/ADB olaylarından `Discovered` listesi (eşleşmemiş), Android'de mevcut mDNS ile; manuel yenileme; keşif listesi ile eşleşmiş liste ayrımı (UI) | **PC tamamlandı** (Android dokunulmadı) |
 | 3 | Profil ve politika: cihaz detay paneli (mod, otomatik başlat, yeniden bağlan, transport); `DevicePolicyService` (tüm koşullar sağlanmadan auto-start yok); USB bilinen cihaz otomatik bağlantısının profile bağlanması; sınırlı backoff | **PC tamamlandı** |
 | 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | **PC tamamlandı** |
-| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Devam ediyor** (5.0–5.5 tamam; kalan 5.6 WPF entegrasyonu, 5.7 Android) |
+| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Devam ediyor** (5.0–5.6 tamam; kalan 5.7 Android istemci) |
 | 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | Bekliyor |
 | 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları | Bekliyor |
 | 8 | USB aksesuar bağlantısı (AOA): hata ayıklama ve tethering olmadan kablo; aşağıdaki tasarım | Bekliyor |
@@ -71,7 +71,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 5.3 | Bağlantı başına token-bucket rate limit (saf sınıf, zaman sağlayıcıyla test) | **Tamamlandı** |
 | 5.4 | `DeckApiHost`: `TcpListener` + `SslStream` + `WebSocket.CreateFromStream` (ek bağımlılık yok, motordan bağımsız, yalnız LAN). Karşılıklı TLS: sunucu sertifikası motorun `credentials/cacert.pem` (Android bunu Moonlight eşleştirmesinde zaten pinledi); istemci sertifikası Android'in eşleştirme sertifikası, `sunshine_state.json` içindeki kayıtla parmak izinden `DeviceId`'ye eşlenir. Bağlantı yalnız profil modu Deck ise kabul edilir; eşleşme iptali sertifikayı sildiği için eski kimlik reddedilir. Cihaz kimliği mesajdan değil sertifikadan alınır | **Tamamlandı** |
 | 5.5 | Oturum: `session.hello`/`session.ready`/`session.close`, `ping`/`pong`, boşta zaman aşımı; `profile.list`/`profile.get`/`profile.update` (`CanEditDeck` zorunlu, çakışmada `error: conflict`), `profile.changed` yayını; mod Deck'ten çıkınca `DeckSession.DeactivateAsync` cihazın Deck bağlantılarını kapatır | **Tamamlandı** (kapatma kancası 5.6'da bağlanacak) |
-| 5.6 | WPF entegrasyonu: host uygulamayla açılır (motor kapalıyken de), port ayarı, durum göstergesi, güvenlik duvarı kuralı (yalnız özel ağ) | Bekliyor |
+| 5.6 | WPF entegrasyonu: host uygulamayla açılır (motor kapalıyken de), port ayarı, durum göstergesi, güvenlik duvarı kuralı (yalnız özel ağ) | **Tamamlandı** |
 | 5.7 | Android istemci: WSS istemcisi (mevcut kimlik + pinli sunucu sertifikası), son profil önbelleği salt okunur; APK CI'da `workflow_dispatch` ile doğrulanır | Bekliyor |
 
 ### 5.0 davranış değişiklikleri (PC)
@@ -112,6 +112,15 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - `Deck/Host/DeckApiHost.cs`: `TcpListener` (varsayılan port 48020, motor portlarıyla çakışmaz; IPv6 dual-mode) → yalnız yerel ağ adresi (loopback, 10/8, 172.16/12, 192.168/16, 169.254/16, fe80::/10, fc00::/7; CGNAT/Tailscale 100.64/10 ve genel adresler reddedilir) → en çok 16 bağlantı → TLS 1.2/1.3, istemci sertifikası zorunlu, 10 sn el sıkışma süresi → `DeckDeviceAuthorizer` (yetkisizse WebSocket'e yükseltmeden `403`) → `GET /deck/v1` upgrade doğrulaması (8 KB başlık sınırı, erken çerçeve reddi) → `101` → `WebSocket.CreateFromStream`. `CloseDeviceAsync(deviceId)` cihazın oturumlarını kapatır. Profil `Changed`/`Deleted` olayları ilgili bağlantılara `profile.changed` olarak itilir.
 - `Deck/Host/DeckConnection.cs`: ilk mesaj `session.hello` olmalı (değilse `forbidden` + kapatma). Her mesaj: kod çözme → replay → hız sınırı → işleme. Yalnız metin çerçeve, birleşik mesaj 1 MiB sınırı, 90 sn mesajsızlıkta kapatma (istemci 30 sn'de bir `ping`), art arda 10 hatada kapatma. `profile.update`'te yetki ve mod PC kaydından yeniden okunur (oturum sırasında izin kaldırılırsa hemen geçerli), yalnız cihaza atanmış profil düzenlenebilir. Gönderimler tek kilitle sıralanır.
 - Entegrasyon testi gerçek TLS + WebSocket ile loopback üzerinde: Deck cihazı oturum açar, ping/pong, `profile.get`, `profile.update` (+ `profile.changed`), eski revizyonla `conflict` + güncel profil; düzenleme izni olmayan cihaza `forbidden` ama PC'deki değişiklik itilir; Monitör modundaki ve eşleşmemiş sertifika WebSocket'e ulaşamaz; hello'dan önce mesaj oturumu kapatır; `CloseDeviceAsync` oturumu bitirir.
+
+### 5.6 WPF entegrasyonu
+
+- `Deck/DeckService.cs`: sunucu yalnız Deck modunda en az bir cihaz varken açılır, son Deck cihazı çıkınca kapanır (gereksiz açık port yok). Uygulama açılışında motordan önce senkronize edilir; motor kapalıyken de çalışır. Motorun sertifikası yoksa (hiç paylaşım başlatılmamış) durum "paylaşımı bir kez başlatın" olur; motor ilk açıldığında yeniden denenir.
+- Güvenlik duvarı: `MyG MobileMonitor Deck` kuralı yalnız bu program + TCP 48020 + **özel/etki alanı** ağ profili. Windows ağı "Ortak" olarak işaretliyse Deck bağlanamaz (bilinçli; ağı Özel yapın). Kaldırmada kural silinir (`Cleanup`).
+- Kayıt: `%ProgramData%\...\deck.log` (1 MB'ta döner); bağlantı/ret nedeni/profil güncellemesi; sertifika, anahtar ve mesaj içeriği yazılmaz.
+- `Controller`: mod/ayar değişikliğinde ve eşleşme kaldırmada cihazın açık Deck oturumu kapatılır (istemci güncel yetkiyle yeniden bağlanır), ardından sunucu senkronize edilir. Deck cihazının durumu sunucudan gelir: bağlıysa "Deck olarak bağlı" (yeşil, `ActiveDeck`), sunucu kapalıysa neden durum satırına eklenir.
+- Ayarlar paneli: Deck profili açılır listesi (gerçek depodan; silinmiş profil varsayılana düşer), yalnız Deck seçiliyken etkin.
+- Sınır: eşleşmiş cihaz listesi hâlâ motor API'sinden gelir; motor kapalıyken Deck sunucusu çalışır ama listede cihaz görünmez. Mod değiştirmek motor açıkken yapılır.
 
 ## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
 

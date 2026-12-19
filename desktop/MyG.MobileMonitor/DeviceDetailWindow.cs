@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using MyG.MobileMonitor.Deck;
 using MyG.MobileMonitor.Devices;
 
 namespace MyG.MobileMonitor;
@@ -10,11 +11,12 @@ public sealed class DeviceDetailWindow : Window
 {
     readonly RadioButton _monitor, _deck, _none, _tAuto, _tUsb, _tWifi;
     readonly CheckBox _autoStart, _autoReconnect, _unlinkUsb, _canEditDeck;
+    readonly ComboBox _deckProfile;
 
     public DeviceSettings Result { get; private set; }
     public bool UnlinkUsb => _unlinkUsb.IsChecked == true;
 
-    public DeviceDetailWindow(Window owner, DeviceEntry e)
+    public DeviceDetailWindow(Window owner, DeviceEntry e, IReadOnlyList<DeckProfile> deckProfiles)
     {
         Owner = owner;
         Title = "Cihaz ayarları";
@@ -49,7 +51,17 @@ public sealed class DeviceDetailWindow : Window
             panel.Children.Add(Hint("Motorda monitör izinleri eksik. Kaydet'e basınca yeniden kurulur.", sub));
 
         panel.Children.Add(Section("DECK", sub));
-        panel.Children.Add(new TextBlock { Text = "Deck profili: Varsayılan (ortak)", Foreground = Foreground });
+        panel.Children.Add(new TextBlock { Text = "Deck profili", Foreground = sub, FontSize = 12, Margin = new Thickness(0, 0, 0, 4) });
+        _deckProfile = new ComboBox { MinWidth = 220, HorizontalAlignment = HorizontalAlignment.Left };
+        var assigned = s.DeckProfileId ?? DeckProfileStore.DefaultProfileId;
+        foreach (var dp in deckProfiles)
+        {
+            var item = new ComboBoxItem { Content = dp.Id == DeckProfileStore.DefaultProfileId ? $"{dp.Content.Name} (ortak)" : dp.Content.Name, Tag = dp.Id };
+            _deckProfile.Items.Add(item);
+            if (dp.Id == assigned) _deckProfile.SelectedItem = item;
+        }
+        if (_deckProfile.SelectedItem is null && _deckProfile.Items.Count > 0) _deckProfile.SelectedIndex = 0;   // silinmiş profil → varsayılan
+        panel.Children.Add(_deckProfile);
         _canEditDeck = Check("Bu cihaz Deck yerleşimini düzenleyebilir", s.CanEditDeck);
         _canEditDeck.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(_canEditDeck);
@@ -84,6 +96,7 @@ public sealed class DeviceDetailWindow : Window
         {
             _autoStart.IsEnabled = _monitor.IsChecked == true;
             _canEditDeck.IsEnabled = _deck.IsChecked == true;
+            _deckProfile.IsEnabled = _deck.IsChecked == true;
         }
         _monitor.Checked += (_, _) => Sync();
         _deck.Checked += (_, _) => Sync();
@@ -99,7 +112,8 @@ public sealed class DeviceDetailWindow : Window
             var mode = _monitor.IsChecked == true ? DeviceMode.Monitor : _deck.IsChecked == true ? DeviceMode.Deck : DeviceMode.None;
             var transport = _tUsb.IsChecked == true ? DeviceTransport.Usb : _tWifi.IsChecked == true ? DeviceTransport.Wifi : DeviceTransport.Auto;
             Result = new DeviceSettings(mode, _autoStart.IsChecked == true, _autoReconnect.IsChecked == true, transport,
-                _canEditDeck.IsChecked == true, s.DeckProfileId);
+                _canEditDeck.IsChecked == true,
+                (_deckProfile.SelectedItem as ComboBoxItem)?.Tag is string id && id != DeckProfileStore.DefaultProfileId ? id : null);
             DialogResult = true;
         };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };

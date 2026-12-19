@@ -160,6 +160,7 @@ public partial class App : System.Windows.Application
         _exiting = true;
         _window?.ShowClosingOverlay();
         await Controller.StopAsync();
+        await Controller.Deck.DisposeAsync();
         _charge.Stop();
         _chargeWindow?.Close();
         Cleanup.StopAdb();

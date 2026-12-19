@@ -40,7 +40,7 @@ public static class Cleanup
         StopEngines();
         StopAdb();
         try { AutoStart.Set(false); } catch { }
-        foreach (var rule in new[] { EngineHost.FirewallRuleName, QrPairingServer.FirewallRuleName })
+        foreach (var rule in new[] { EngineHost.FirewallRuleName, QrPairingServer.FirewallRuleName, Deck.DeckService.FirewallRuleName })
         {
             try
             {

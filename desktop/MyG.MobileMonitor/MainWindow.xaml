@@ -200,6 +200,7 @@
                                                         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource SubText}"/>
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding State}" Value="ActiveMonitor"><Setter Property="Foreground" Value="{StaticResource Green}"/></DataTrigger>
+                                                                <DataTrigger Binding="{Binding State}" Value="ActiveDeck"><Setter Property="Foreground" Value="{StaticResource Green}"/></DataTrigger>
                                                                 <DataTrigger Binding="{Binding State}" Value="NeedsAttention"><Setter Property="Foreground" Value="{StaticResource Orange}"/></DataTrigger>
                                                             </Style.Triggers></Style></TextBlock.Style>
                                                     </TextBlock>

@@ -58,6 +58,9 @@ public sealed class DeckApiHost : IAsyncDisposable
         _profiles.Deleted += OnProfileDeleted;
     }
 
+    /// <summary>Bağlantı açıldı ya da kapandı.</summary>
+    public event Action? ConnectionsChanged;
+
     public int Port => (_listener?.LocalEndpoint as IPEndPoint)?.Port ?? 0;
     public int ConnectionCount => _connections.Count;
     public IReadOnlyCollection<string> ConnectedDevices => _connections.Keys.Select(c => c.Principal.DeviceId).Distinct().ToList();
@@ -134,12 +137,14 @@ public sealed class DeckApiHost : IAsyncDisposable
             var conn = new DeckConnection(ws, principal, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log);
             _connections[conn] = 0;
             handedOver = true;
+            ConnectionsChanged?.Invoke();
             _log($"Deck: '{principal.DeviceName}' bağlandı ({remote}).");
             try { await conn.RunAsync(_stop.Token); }
             finally
             {
                 _connections.TryRemove(conn, out _);
                 conn.Dispose();
+                ConnectionsChanged?.Invoke();
                 _log($"Deck: '{principal.DeviceName}' ayrıldı.");
             }
         }
