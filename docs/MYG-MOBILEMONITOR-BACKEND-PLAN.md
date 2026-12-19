@@ -18,8 +18,8 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | Faz | Kapsam | Durum |
 |---|---|---|
 | 1 | Güvenli cihaz envanteri: salt okunur yenileme, `DeviceProfile` + sürümlü `devices.json`, geriye uyumlu migration, kullanıcı başlatmalı eşleştirme penceresi, USB onayı, açık "Monitör olarak kur", izin koruyan ad değiştirme, eşleşme iptalinde profil silme, test projesi + CI | **Tamamlandı** |
-| 2 | Keşif: Windows tarafında USB/ADB olaylarından `Discovered` listesi (eşleşmemiş), Android'de mevcut mDNS ile; manuel yenileme; keşif listesi ile eşleşmiş liste ayrımı (UI) | Bekliyor |
-| 3 | Profil ve politika: cihaz detay paneli (mod, otomatik başlat, yeniden bağlan, transport); `DevicePolicyService` (tüm koşullar sağlanmadan auto-start yok); USB bilinen cihaz otomatik bağlantısının profile bağlanması; sınırlı backoff | Bekliyor |
+| 2 | Keşif: Windows tarafında USB/ADB olaylarından `Discovered` listesi (eşleşmemiş), Android'de mevcut mDNS ile; manuel yenileme; keşif listesi ile eşleşmiş liste ayrımı (UI) | **PC tamamlandı** (Android dokunulmadı) |
+| 3 | Profil ve politika: cihaz detay paneli (mod, otomatik başlat, yeniden bağlan, transport); `DevicePolicyService` (tüm koşullar sağlanmadan auto-start yok); USB bilinen cihaz otomatik bağlantısının profile bağlanması; sınırlı backoff | **PC tamamlandı** |
 | 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | Bekliyor |
 | 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması | Bekliyor |
 | 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | Bekliyor |
@@ -37,6 +37,17 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - Ad değiştirme yalnızca adı değiştirir; izin, sanal ekran, görüntü modu ve do/undo korunur. `ConfigureAsMonitorAsync` artık kullanıcının do/undo komutlarını silmez.
 - Eşleşmeyi kaldırmak motordaki sertifika kaydını ve cihaz profilini siler.
 - Profil dosyası okunamazsa ezilmez; `devices.json.bad-<zaman>` olarak yedeklenir ve uyarı gösterilir.
+
+## Faz 2-3 davranış değişiklikleri (PC)
+
+- Sağ panel iki liste: **Keşfedilen cihazlar** (USB/adb'de görülen; eşleşmemiş, yetki bekleyen, eşleşmiş ama otomatik başlamayan) ve **Eşleşmiş cihazlar**. Keşif hiçbir kurulum/eşleştirme başlatmaz (`DiscoveryRegistry`). Eski tek "USB cihazını eşleştir" düğmesi kaldırıldı; her keşif satırında "Eşleştir" / "Bağlan" var.
+- "Yenile" düğmesi: motor listesini ve USB taramasını hemen yapar, başarısızlık sayaçlarını sıfırlar.
+- Cihaz "Ayarlar" paneli (`DeviceDetailWindow`): kullanım modu (Monitör / Deck yakında / Kullanılmıyor), USB'de takılınca otomatik başlat, koparsa yeniden bağlan, tercih edilen bağlantı (Otomatik/USB/Wi-Fi), USB bağını kaldır. Monitör seçimi izinler eksikse onayla motoru yapılandırır; başarısızsa profil değişmez.
+- `DevicePolicyService.EvaluateUsb`: USB'de onaysız otomatik başlatma yalnız şu koşulların hepsiyle: seri profile bağlı + cihaz motorda eşleşmiş + mod Monitör + izinler tam + otomatik başlat açık + tercih Wi-Fi değil. Eksikse `KnownManual` (keşif listesinde "Bağlan") ya da bağlanamaz (mod seçilmemiş/izin eksik).
+- Bağlantı koparsa yeniden kurulum yalnız "yeniden bağlan" açıksa; kapalıysa cihaz keşif listesine "bağlantı koptu · Bağlan" olarak döner.
+- `ReconnectBackoff`: USB kurulum başarısızlığında 5 sn → 15 sn → 30 sn → 1 dk → 2 dk, 6 başarısızlıktan sonra kablo yeniden takılana ya da "Yenile"ye kadar durur.
+- Profil şeması v2: v1 Monitör profillerine otomatik başlat + yeniden bağlan verilir (Faz 1 USB davranışı korunur). Açık "Monitör olarak kur" / eşleştirme de bunları açar.
+- Sınır: Wi-Fi bağlantısını tablet başlatır; "Kullanılmıyor" modu motordaki izinleri geri almaz (Faz 4 oturum yöneticisinde ele alınacak).
 
 ## Test
 

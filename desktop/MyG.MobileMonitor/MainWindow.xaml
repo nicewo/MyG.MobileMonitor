@@ -111,7 +111,6 @@
                                         <RadioButton x:Name="ModeUsb" GroupName="Mode" Content="USB kablo" Foreground="{StaticResource Text}" VerticalContentAlignment="Center" Click="Mode_Click" ToolTip="Tablet USB ile takılınca USB ağı açılır ve bağlanır"/>
                                     </StackPanel>
                                     <TextBlock x:Name="UsbStatusText" Foreground="{StaticResource Orange}" TextWrapping="Wrap" Margin="0,9,0,0" Visibility="Collapsed"/>
-                                    <Button x:Name="UsbApproveButton" Style="{StaticResource SoftButton}" Content="USB cihazını eşleştir" HorizontalAlignment="Left" Margin="0,9,0,0" Visibility="Collapsed" Click="UsbApprove_Click"/>
                                 </StackPanel>
                             </Border>
 
@@ -148,16 +147,38 @@
                         <Grid>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <Grid>
-                                <StackPanel><TextBlock Text="Cihazların" FontSize="19" FontWeight="SemiBold"/><TextBlock Text="Eşleştirilmiş mobil cihazların ve bağlantı durumları" Style="{StaticResource Hint}" Margin="0,4,0,0"/></StackPanel>
-                                <Border HorizontalAlignment="Right" VerticalAlignment="Center" Background="#202B36" CornerRadius="7" Padding="10,6"><TextBlock Text="PAIRED DEVICES" Foreground="#9EB3C8" FontSize="9" FontWeight="Bold"/></Border>
+                                <StackPanel><TextBlock Text="Cihazların" FontSize="19" FontWeight="SemiBold"/><TextBlock Text="Keşfedilen ve eşleştirilmiş cihazların, bağlantı durumları" Style="{StaticResource Hint}" Margin="0,4,0,0"/></StackPanel>
+                                <Button x:Name="RefreshButton" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SoftButton}" Content="Yenile" ToolTip="Eşleşmiş ve USB'de keşfedilen cihazları hemen yeniden oku" Click="Refresh_Click"/>
                             </Grid>
-                            <Border Grid.Row="1" Background="#171D24" CornerRadius="8" Padding="11" Margin="0,15,0,12">
-                                <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <StackPanel><TextBlock Text="Cihaz yönetimi" FontWeight="SemiBold" FontSize="12"/><TextBlock Text="Cihazı bağlayabilir, adını değiştirebilir veya eşleşmeyi kaldırabilirsin." Style="{StaticResource Hint}" Margin="0,3,0,0"/></StackPanel>
-                                    <TextBlock Grid.Column="1" Text="&#xE8D4;" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Blue}" FontSize="19" VerticalAlignment="Center" Margin="12,0,2,0"/>
-                                </Grid>
-                            </Border>
-                            <Grid Grid.Row="2">
+                            <StackPanel Grid.Row="1" Margin="0,15,0,12">
+                                <DockPanel Margin="0,0,0,8">
+                                    <TextBlock Text="KEŞFEDİLEN CİHAZLAR" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource SubText}" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="DiscoveredHint" Style="{StaticResource Hint}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <ItemsControl x:Name="DiscoveredList">
+                                    <ItemsControl.ItemTemplate><DataTemplate>
+                                        <Border Background="#171D24" BorderBrush="#2A3A4C" BorderThickness="1" CornerRadius="10" Padding="11" Margin="0,0,0,7">
+                                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <Border Width="32" Height="32" CornerRadius="8" Background="#2A2330"><TextBlock Text="&#xE88E;" FontFamily="Segoe MDL2 Assets" Foreground="#D98BA4" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,8,0">
+                                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13"/>
+                                                    <TextBlock Text="{Binding StatusText}" FontSize="11" Margin="0,3,0,0" TextWrapping="Wrap">
+                                                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource SubText}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding State}" Value="Unauthorized"><Setter Property="Foreground" Value="{StaticResource Orange}"/></DataTrigger>
+                                                                <DataTrigger Binding="{Binding State}" Value="KnownBlocked"><Setter Property="Foreground" Value="{StaticResource Orange}"/></DataTrigger>
+                                                            </Style.Triggers></Style></TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <Button Grid.Column="2" Style="{StaticResource SoftButton}" Content="{Binding ActionText}" Foreground="{StaticResource Blue}" Tag="{Binding}" VerticalAlignment="Center" Click="Discovered_Click" Visibility="{Binding HasAction, Converter={StaticResource BoolVis}}"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                            <DockPanel Grid.Row="2">
+                            <TextBlock DockPanel.Dock="Top" Text="EŞLEŞMİŞ CİHAZLAR" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource SubText}" Margin="0,0,0,8"/>
+                            <Grid>
                                 <TextBlock x:Name="EmptyText" Text="Henüz eşleşmiş cihaz yok.&#10;&#10;İlk cihazını QR kod veya PIN ile eşleştir." Foreground="{StaticResource SubText}" TextAlignment="Center" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="13"/>
                                 <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsControl x:Name="DeviceList">
                                     <ItemsControl.ItemTemplate><DataTemplate>
@@ -176,6 +197,7 @@
                                                 </StackPanel>
                                                 <WrapPanel Grid.Column="2" VerticalAlignment="Center">
                                                     <Button Style="{StaticResource SoftButton}" Content="Monitör olarak kur" Foreground="{StaticResource Blue}" Tag="{Binding}" Margin="0,0,6,0" Click="SetupMonitor_Click" Visibility="{Binding CanSetupMonitor, Converter={StaticResource BoolVis}}"/>
+                                                    <Button Style="{StaticResource SoftButton}" Content="Ayarlar" Tag="{Binding}" Margin="0,0,6,0" Click="Settings_Click"/>
                                                     <Button Style="{StaticResource SoftButton}" Content="Adlandır" Tag="{Binding}" Margin="0,0,6,0" Click="Rename_Click"/>
                                                     <Button Style="{StaticResource SoftButton}" Content="Bağlantıyı kes" Tag="{Binding}" Margin="0,0,6,0" Click="Disconnect_Click"/>
                                                     <Button Style="{StaticResource SoftButton}" Content="Kaldır" Foreground="#FF9A9E" Tag="{Binding}" Click="Unpair_Click"/>
@@ -185,6 +207,7 @@
                                     </DataTemplate></ItemsControl.ItemTemplate>
                                 </ItemsControl></ScrollViewer>
                             </Grid>
+                            </DockPanel>
                         </Grid>
                     </Border>
                 </Grid>

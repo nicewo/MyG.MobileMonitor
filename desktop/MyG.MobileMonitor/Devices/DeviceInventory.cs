@@ -14,6 +14,9 @@ public sealed record DeviceEntry(PairedDevice Device, DeviceProfile? Profile, De
 
 public sealed record PairingSetupResult(PairedDevice Device, string? Error);
 
+/// <summary>Cihaz detay panelinde kullanıcının seçtiği tercihler.</summary>
+public sealed record DeviceSettings(DeviceMode Mode, bool AutoStartWhenDiscovered, bool AutoReconnect, DeviceTransport PreferredTransport);
+
 /// <summary>
 /// Eşleşmiş cihaz envanteri. Okuma yolu motorda hiçbir ayarı değiştirmez; yapılandırma yalnızca
 /// açık kullanıcı eylemleriyle (<see cref="SetupAsMonitorAsync"/>, eşleştirme penceresi) yapılır.
@@ -45,6 +48,8 @@ public sealed class DeviceInventory(DeviceProfileStore store)
                 DeviceId = d.Uuid,
                 DisplayName = d.Name,
                 PreferredMode = DeviceMode.Monitor,
+                AutoStartWhenDiscovered = true,
+                AutoReconnect = true,
                 Origin = DeviceProfileOrigin.LegacyMigration,
             }));
         return true;
@@ -67,6 +72,12 @@ public sealed class DeviceInventory(DeviceProfileStore store)
     {
         await engine.ConfigureAsMonitorAsync(d, null, ct);
         var p = Store.Get(d.Uuid) ?? new DeviceProfile { DeviceId = d.Uuid, DisplayName = d.Name, Origin = origin };
+        if (p.PreferredMode != DeviceMode.Monitor)
+        {
+            // Kullanıcı monitör kurulumunu açıkça istedi: bilinen USB bağlantısında otomatik başlasın
+            p.AutoStartWhenDiscovered = true;
+            p.AutoReconnect = true;
+        }
         p.PreferredMode = DeviceMode.Monitor;
         p.DisplayName = d.Name;
         Store.Upsert(p);
@@ -124,6 +135,28 @@ public sealed class DeviceInventory(DeviceProfileStore store)
     {
         var c = entries.Where(e => e.Device.Connected && e.Profile is { UsbSerial: null } && !connectedBefore.Contains(e.Uuid)).ToList();
         return c.Count == 1 ? c[0].Uuid : null;
+    }
+
+    public static DeviceSettings SettingsOf(DeviceEntry e) => e.Profile is { } p
+        ? new(p.PreferredMode, p.AutoStartWhenDiscovered, p.AutoReconnect, p.PreferredTransport)
+        : new(DeviceMode.None, false, false, DeviceTransport.Auto);
+
+    /// <summary>
+    /// Detay panelindeki tercihleri uygular. Monitör seçildiyse ve motorda izinler eksikse önce motor yapılandırılır
+    /// (başarısızsa profil değişmez). Diğer modlar yalnızca profili değiştirir. Deck henüz desteklenmez.
+    /// </summary>
+    public async Task<DeviceProfile> ApplySettingsAsync(IEngineClient engine, PairedDevice d, DeviceSettings s, bool unlinkUsb = false, CancellationToken ct = default)
+    {
+        if (s.Mode == DeviceMode.Deck) throw new NotSupportedException("Deck modu henüz hazır değil.");
+        if (s.Mode == DeviceMode.Monitor && !d.IsMonitorConfigured) await engine.ConfigureAsMonitorAsync(d, null, ct);
+        var p = Store.Get(d.Uuid) ?? new DeviceProfile { DeviceId = d.Uuid, DisplayName = d.Name, Origin = DeviceProfileOrigin.UserSetup };
+        p.PreferredMode = s.Mode;
+        p.AutoStartWhenDiscovered = s.Mode == DeviceMode.Monitor && s.AutoStartWhenDiscovered;
+        p.AutoReconnect = s.AutoReconnect;
+        p.PreferredTransport = s.PreferredTransport;
+        if (unlinkUsb) p.UsbSerial = null;
+        Store.Upsert(p);
+        return p;
     }
 
     /// <summary>Yalnızca adı değiştirir; motordaki izin ve sanal ekran ayarları olduğu gibi korunur.</summary>

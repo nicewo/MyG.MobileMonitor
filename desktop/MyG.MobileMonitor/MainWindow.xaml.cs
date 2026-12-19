@@ -29,6 +29,8 @@ public partial class MainWindow : Window
 
         DeviceList.ItemsSource = _c.Devices;
         _c.Devices.CollectionChanged += (_, _) => EmptyText.Visibility = _c.Devices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        DiscoveredList.ItemsSource = _c.Discovered;
+        _c.Discovered.CollectionChanged += (_, _) => UpdateDiscoveredHint();
         _c.StateChanged += () => Dispatcher.Invoke(Render);
 
         VersionRun.Text = $"v{_updates.CurrentVersion}";
@@ -90,8 +92,8 @@ public partial class MainWindow : Window
         if (_c.Settings.IsUsbMode && s != EngineState.Running) usbText = "USB modu: paylaşım başlayınca tablet kabloyla takılı olmalı.";
         UsbStatusText.Text = usbText;
         UsbStatusText.Visibility = string.IsNullOrEmpty(usbText) ? Visibility.Collapsed : Visibility.Visible;
-        UsbApproveButton.Visibility = _c.Settings.IsUsbMode && s == EngineState.Running && _c.UsbPendingApproval is not null
-            ? Visibility.Visible : Visibility.Collapsed;
+        RefreshButton.IsEnabled = s == EngineState.Running;
+        UpdateDiscoveredHint();
 
         if (_c.Warning is null)
         {
@@ -111,6 +113,14 @@ public partial class MainWindow : Window
                 _ => "",
             };
         }
+    }
+
+    void UpdateDiscoveredHint()
+    {
+        DiscoveredHint.Text = _c.Discovered.Count > 0 ? ""
+            : _c.State != EngineState.Running ? "Paylaşım kapalı."
+            : _c.Settings.IsUsbMode ? "USB'de yeni cihaz yok."
+            : "Wi-Fi modu: yeni cihazları QR veya PIN ile ekle. USB keşfi için bağlantı türünü USB kablo yap.";
     }
 
     // ---- Güncelleme ----
@@ -238,13 +248,42 @@ public partial class MainWindow : Window
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Kurulamadı", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
-    void UsbApprove_Click(object sender, RoutedEventArgs e)
+    void Discovered_Click(object sender, RoutedEventArgs e)
     {
-        if (_c.UsbPendingApproval is not { } p) return;
-        var r = MessageBox.Show(this,
-            $"USB ile bağlanan '{p.Model}' eşleştirilsin mi?\n\nGerekirse uygulama kurulur/güncellenir, USB ağı açılır ve cihaz bu PC ile eşleştirilir.",
-            "USB cihazını eşleştir", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (r == MessageBoxResult.Yes) _c.ApproveUsbDevice();
+        if ((sender as Button)?.Tag is not DiscoveredDevice d) return;
+        if (d.CanPair)
+        {
+            var r = MessageBox.Show(this,
+                $"USB ile bağlanan '{d.Model}' eşleştirilsin mi?\n\nGerekirse uygulama kurulur/güncellenir, USB ağı açılır, cihaz bu PC ile eşleştirilir ve ek monitör olarak kurulur.",
+                "USB cihazını eşleştir", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (r != MessageBoxResult.Yes) return;
+        }
+        _c.ConnectDiscovered(d);
+    }
+
+    async void Refresh_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshButton.IsEnabled = false;
+        try { await _c.RefreshNowAsync(); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Yenilenemedi", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        finally { RefreshButton.IsEnabled = _c.State == EngineState.Running; }
+    }
+
+    async void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.Tag is not DeviceEntry d) return;
+        var dlg = new DeviceDetailWindow(this, d);
+        if (dlg.ShowDialog() != true) return;
+        var s = dlg.Result;
+        if (s.Mode == DeviceMode.Monitor && !d.Device.IsMonitorConfigured)
+        {
+            var r = MessageBox.Show(this,
+                $"'{d.Name}' ek monitör olarak kurulsun mu?\n\nBu cihaza dokunma, kalem, fare, klavye ve pano izni verilir; her bağlantıda sanal ekran açılır.",
+                "Monitör olarak kur", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (r != MessageBoxResult.Yes) return;
+        }
+        try { await _c.ApplyDeviceSettingsAsync(d, s, dlg.UnlinkUsb); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Ayarlar kaydedilemedi", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
     void AutoStartBox_Click(object sender, RoutedEventArgs e)

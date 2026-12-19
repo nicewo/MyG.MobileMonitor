@@ -17,7 +17,7 @@ public enum DeviceProfileOrigin { UserPairing, UserSetup, LegacyMigration }
 /// </summary>
 public sealed class DeviceProfile
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;   // v2: otomatik başlatma/yeniden bağlanma politikası
 
     public required string DeviceId { get; init; }
     public required string DisplayName { get; set; }

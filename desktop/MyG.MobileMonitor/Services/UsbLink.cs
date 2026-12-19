@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using MyG.MobileMonitor.Devices;
 
 namespace MyG.MobileMonitor.Services;
 
@@ -19,11 +20,20 @@ public sealed class UsbLink
     const string Package = QrPairingServer.AndroidPackage;
 
     readonly Func<string, string, Task<(string otp, string passphrase)>> _requestOtp;   // (seri, model)
-    readonly Func<string, bool> _isTrustedSerial;
+    readonly Func<string, UsbDecision> _decide;     // DevicePolicyService kararı (seri → güven)
     readonly AppSettings _settings;
     readonly HashSet<string> _ready = new();      // bu oturumda kurulumu tamamlanan cihazlar
     // Kullanıcının bu takılışta eşleştirmesine izin verdiği yeni cihazlar (seri no). UI iş parçacığından yazılır.
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _approved = new();
+    readonly HashSet<string> _hold = new();        // bağlantısı koptu, yeniden bağlanma kapalı: kullanıcı "Bağlan" diyene kadar bekler
+    readonly Dictionary<string, string> _models = new();
+    readonly ReconnectBackoff _backoff = new();
+    readonly SemaphoreSlim _wake = new(0, 1);
+    string? _attempting;                            // kurulumu sürmekte olan seri (başarısızlık sayacı için)
+
+    /// <summary>Son adb taraması (keşif listesi için). Keşif hiçbir kurulum başlatmaz.</summary>
+    public IReadOnlyList<AdbScanEntry> Scan { get; private set; } = [];
+    public event Action? ScanChanged;
 
     /// <summary>USB'de bulunan, henüz eşleşmemiş ve kullanıcı onayı bekleyen cihaz. Onaysız hiçbir kurulum yapılmaz.</summary>
     public (string Serial, string Model)? PendingApproval { get; private set; }
@@ -32,6 +42,9 @@ public sealed class UsbLink
     public void Approve(string serial)
     {
         _approved[serial] = 0;
+        _backoff.Reset(serial);
+        lock (_hold) _hold.Remove(serial);
+        Poke();
         if (PendingApproval?.Serial == serial) PendingApproval = null;
         SetStatus("USB cihazı onaylandı, kurulum başlıyor…");
     }
@@ -40,11 +53,27 @@ public sealed class UsbLink
     public string Status { get; private set; } = "";
     public event Action? StatusChanged;
 
-    public UsbLink(AppSettings settings, Func<string, bool> isTrustedSerial, Func<string, string, Task<(string otp, string passphrase)>> requestOtp)
+    public UsbLink(AppSettings settings, Func<string, UsbDecision> decide, Func<string, string, Task<(string otp, string passphrase)>> requestOtp)
     {
         _settings = settings;
         _requestOtp = requestOtp;
-        _isTrustedSerial = isTrustedSerial;
+        _decide = decide;
+    }
+
+    /// <summary>Bağlantısı koptu ve yeniden bağlanma kapalı: kullanıcı "Bağlan" diyene kadar otomatik kurulmaz.</summary>
+    public bool IsHeld(string serial) { lock (_hold) return _hold.Contains(serial); }
+
+    /// <summary>Bekleme süresini beklemeden hemen bir tarama yapar.</summary>
+    public void Poke()
+    {
+        try { if (_wake.CurrentCount == 0) _wake.Release(); } catch (SemaphoreFullException) { }
+    }
+
+    /// <summary>Manuel yenileme: başarısızlık sayaçlarını sıfırlar ve hemen tarar.</summary>
+    public void Refresh()
+    {
+        _backoff.Clear();
+        Poke();
     }
 
     public static string AdbExe => Path.Combine(AppContext.BaseDirectory, "adb", "adb.exe");
@@ -64,8 +93,13 @@ public sealed class UsbLink
             {
                 try { await TickAsync(ct); }
                 catch (OperationCanceledException) { break; }
-                catch (Exception ex) { SetStatus("USB: " + ex.Message); }
-                try { await Task.Delay(3000, ct); } catch { break; }
+                catch (Exception ex)
+                {
+                    if (_attempting is { } a) _backoff.Failure(a);
+                    SetStatus("USB: " + ex.Message);
+                }
+                _attempting = null;
+                try { await _wake.WaitAsync(3000, ct); } catch { break; }
             }
         }, ct);
     }
@@ -76,6 +110,10 @@ public sealed class UsbLink
         _cts?.Cancel();
         _cts = null;
         _ready.Clear();
+        _models.Clear();
+        lock (_hold) _hold.Clear();
+        _backoff.Clear();
+        PublishScan([]);
         if (HasAdb) _ = Adb(CancellationToken.None, "kill-server");
         SetStatus("");
     }
@@ -89,6 +127,17 @@ public sealed class UsbLink
         _ready.RemoveWhere(s => !present.Contains(s));   // çıkarılan cihaz: takılınca baştan kurulur
         foreach (var s in _approved.Keys.Where(s => !present.Contains(s))) _approved.TryRemove(s, out _);   // onay takılış başına
         if (PendingApproval is { } pending && !present.Contains(pending.Serial)) PendingApproval = null;
+        lock (_hold) _hold.RemoveWhere(s => !present.Contains(s));
+        foreach (var s in _models.Keys.Where(s => !present.Contains(s)).ToList()) _models.Remove(s);
+        _backoff.RetainOnly(present);
+
+        // Keşif: yetkili her cihazın modelini bir kez oku, listeyi yayınla (kurulum yok)
+        foreach (var p in lines.Where(p => p[1] == "device" && !_models.ContainsKey(p[0])))
+        {
+            var m = (await Shell(ct, p[0], "getprop ro.product.model")).Trim();
+            _models[p[0]] = m.Length == 0 ? p[0] : m;
+        }
+        PublishScan(lines.Select(p => new AdbScanEntry(p[0], p[1], _models.GetValueOrDefault(p[0]))).ToList());
 
         if (lines.Count == 0)
         {
@@ -103,19 +152,34 @@ public sealed class UsbLink
 
         // Öncelik: kurulumu bitmiş cihaz (oturum korunur) → güvenilen/onaylanan cihaz → ilk cihaz (onay ister)
         var devices = lines.Where(p => p[1] == "device").Select(p => p[0]).ToList();
+        if (devices.Count == 0)
+        {
+            SetStatus("USB cihazı henüz hazır değil (adb: " + string.Join(", ", lines.Select(p => p[1]).Distinct()) + "). Kabloyu çıkarıp takmayı deneyin.");
+            return;
+        }
+        bool IsAuto(string s) { lock (_hold) return !_hold.Contains(s) && _decide(s).Trust == UsbTrust.KnownAuto; }
         var serial = devices.FirstOrDefault(_ready.Contains)
-                     ?? devices.FirstOrDefault(s => _isTrustedSerial(s) || _approved.ContainsKey(s))
+                     ?? devices.FirstOrDefault(s => IsAuto(s) || _approved.ContainsKey(s))
                      ?? devices[0];
         var rndis = FindRndis();
 
+        var model = _models.GetValueOrDefault(serial) ?? serial;
         if (_ready.Contains(serial))
         {
-            if (rndis is null) _ready.Remove(serial);   // tethering kapandıysa tekrar kur
+            if (rndis is null)
+            {
+                // Tethering koptu: profil izin veriyorsa tekrar kurulur, vermiyorsa kullanıcı "Bağlan" der
+                _ready.Remove(serial);
+                if (!_decide(serial).AutoReconnect)
+                {
+                    lock (_hold) _hold.Add(serial);
+                    _approved.TryRemove(serial, out _);
+                    SetStatus($"{model}: USB bağlantısı koptu. Yeniden bağlanmak için Keşfedilen cihazlar'dan \"Bağlan\"a basın.");
+                    PublishScan(Scan.ToList());   // cihaz keşif listesine geri döner
+                }
+            }
             return;
         }
-
-        var model = (await Shell(ct, serial, "getprop ro.product.model")).Trim();
-        if (model.Length == 0) model = serial;
 
         // USB ağı tek bağdaştırıcıyla çalışır: bir cihaz kuruluyken ikincisi için kurulum başlatılmaz
         if (_ready.Count > 0 && !_ready.Contains(serial))
@@ -124,15 +188,28 @@ public sealed class UsbLink
             return;
         }
 
-        // 1b) Keşif eşleştirme başlatmaz: eşleşmesi doğrulanmış (profile bağlı) olmayan cihaz için kullanıcı onayı gerekir.
-        // Seri numarası tek başına güven kaynağı değildir.
-        bool trusted = _isTrustedSerial(serial);
-        if (!trusted && !_approved.ContainsKey(serial))
+        // 1b) Keşif eşleştirme başlatmaz. Otomatik kurulum yalnızca DevicePolicyService izin verirse (KnownAuto);
+        // diğer her durumda kullanıcı keşif listesinden "Eşleştir" / "Bağlan" der. Seri numarası tek başına güven kaynağı değildir.
+        var decision = _decide(serial);
+        bool trusted = decision.Trust != UsbTrust.Unknown;
+        if (!IsAuto(serial) && !_approved.ContainsKey(serial))
         {
             PendingApproval = (serial, model);
-            SetStatus($"{model} USB ile bulundu. Bu cihazı eşleştirmek için \"USB cihazını eşleştir\" düğmesine basın.");
+            SetStatus(trusted
+                ? $"{model} USB ile bulundu ({decision.Reason}). Bağlanmak için Keşfedilen cihazlar'dan \"Bağlan\"a basın."
+                : $"{model} USB ile bulundu. Eşleştirmek için Keşfedilen cihazlar'dan \"Eşleştir\"e basın.");
             return;
         }
+
+        // Sınırlı yeniden deneme: bozuk kurulum tableti her 3 sn'de kurcalamasın
+        if (!_backoff.CanAttempt(serial, out var wait))
+        {
+            SetStatus(_backoff.IsExhausted(serial)
+                ? $"{model}: kurulum {ReconnectBackoff.MaxFailures} kez başarısız oldu. Kabloyu çıkarıp takın ya da \"Yenile\"ye basın."
+                : $"{model}: {Math.Ceiling(wait.TotalSeconds)} sn sonra yeniden denenecek.");
+            return;
+        }
+        _attempting = serial;
 
         // 2) Uygulama
         var installed = (await Shell(ct, serial, $"pm list packages {Package}")).Contains($"package:{Package}");
@@ -141,11 +218,12 @@ public sealed class UsbLink
             if (!QrPairingServer.HasApk)
             {
                 SetStatus($"{model}: uygulama kurulu değil. QR ile ekle'den kurun.");
+                Fail(serial);
                 return;
             }
             SetStatus($"{model}: uygulama kuruluyor…");
             var r = await Adb(ct, "-s", serial, "install", "-r", QrPairingServer.ApkPath);
-            if (!r.Contains("Success")) { SetStatus($"{model}: uygulama kurulamadı. {Last(r)}"); return; }
+            if (!r.Contains("Success")) { SetStatus($"{model}: uygulama kurulamadı. {Last(r)}"); Fail(serial); return; }
         }
         else if (QrPairingServer.HasApk && QrPairingServer.ApkVersion is { } apk &&
                  await InstalledVersionCodeAsync(ct, serial) is { } current && current < apk.code)
@@ -179,6 +257,7 @@ public sealed class UsbLink
             if (rndis is null)
             {
                 SetStatus($"{model}: USB ağı açılamadı. Tablette Ayarlar → Ağ/Bağlantı paylaşımı → \"USB tethering\"i açın.");
+                Fail(serial);
                 return;
             }
         }
@@ -204,7 +283,21 @@ public sealed class UsbLink
         await Shell(ct, serial, $"am start -a android.intent.action.VIEW -d '{url}' {Package}");
 
         _ready.Add(serial);
+        _backoff.Reset(serial);
+        _attempting = null;
         SetStatus($"{model}: USB ile bağlı ({ip}). Tablette bu PC'ye dokun.");
+    }
+
+    void Fail(string serial)
+    {
+        _backoff.Failure(serial);
+        _attempting = null;
+    }
+
+    void PublishScan(IReadOnlyList<AdbScanEntry> scan)
+    {
+        Scan = scan;
+        ScanChanged?.Invoke();
     }
 
     async Task<(string name, string ip)?> WaitRndisAsync(CancellationToken ct, TimeSpan timeout)

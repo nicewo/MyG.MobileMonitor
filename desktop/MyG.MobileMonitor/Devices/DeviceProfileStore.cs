@@ -10,7 +10,7 @@ namespace MyG.MobileMonitor.Devices;
 /// </summary>
 public sealed class DeviceProfileStore
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     public static string DefaultPath => Path.Combine(AppSettings.DataDir, "devices.json");
 
@@ -46,6 +46,7 @@ public sealed class DeviceProfileStore
     void Load()
     {
         if (!File.Exists(_path)) return;
+        bool migrated = false;
         try
         {
             var model = JsonSerializer.Deserialize<FileModel>(File.ReadAllText(_path), JsonOptions)
@@ -55,6 +56,7 @@ public sealed class DeviceProfileStore
             LegacyMigrationDone = model.LegacyMigrationDone;
             foreach (var p in model.Devices)
                 if (!string.IsNullOrWhiteSpace(p.DeviceId)) _profiles[p.DeviceId] = p;
+            migrated = MigrateProfiles(_profiles.Values);
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or IOException or NotSupportedException)
         {
@@ -64,6 +66,28 @@ public sealed class DeviceProfileStore
             LegacyMigrationDone = false;
             LoadWarning = $"Cihaz profilleri okunamadı ({ex.Message}). Eski dosya yedeklendi: {backup}";
         }
+        if (migrated)
+            try { lock (_gate) SaveLocked(); } catch (IOException) { /* bir sonraki yazmada kaydedilir */ }
+    }
+
+    /// <summary>
+    /// v1 → v2: v1'de USB'de profile bağlı Monitör cihazı onaysız bağlanıyordu. Davranış korunur:
+    /// Monitör profillerinde "takılınca otomatik başlat" ve "yeniden bağlan" açılır.
+    /// </summary>
+    internal static bool MigrateProfiles(IEnumerable<DeviceProfile> profiles)
+    {
+        bool changed = false;
+        foreach (var p in profiles.Where(p => p.ProfileVersion < 2))
+        {
+            if (p.PreferredMode == DeviceMode.Monitor)
+            {
+                p.AutoStartWhenDiscovered = true;
+                p.AutoReconnect = true;
+            }
+            p.ProfileVersion = DeviceProfile.CurrentVersion;
+            changed = true;
+        }
+        return changed;
     }
 
     public IReadOnlyList<DeviceProfile> GetAll()

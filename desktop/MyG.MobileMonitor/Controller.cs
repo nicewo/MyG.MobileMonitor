@@ -14,6 +14,10 @@ public sealed class Controller
     public AppSettings Settings { get; } = AppSettings.Load();
     public ObservableCollection<DeviceEntry> Devices { get; } = new();
 
+    /// <summary>Keşfedilen (USB'de görülen, eşleşmemiş ya da otomatik bağlanmayan) cihazlar. Eşleşmiş listeden ayrıdır.</summary>
+    public ObservableCollection<DiscoveredDevice> Discovered { get; } = new();
+    readonly DiscoveryRegistry _discovery = new();
+
     /// <summary>Eşleşmiş cihaz envanteri + kalıcı cihaz profilleri (devices.json).</summary>
     public DeviceInventory Inventory { get; } = new(new DeviceProfileStore(DeviceProfileStore.DefaultPath));
 
@@ -41,7 +45,6 @@ public sealed class Controller
     UsbLink? _usb;
 
     public string UsbStatus => _usb?.Status ?? "";
-    public (string Serial, string Model)? UsbPendingApproval => _usb?.PendingApproval;
 
     public string MachineName => Environment.MachineName;
     public string? LocalIp => EngineHost.GetLocalIp();
@@ -153,7 +156,7 @@ public sealed class Controller
         _qr?.Stop();
         _usb?.Stop();
         await Engine.StopAsync(_api);
-        Ui(() => Devices.Clear());
+        Ui(() => { Devices.Clear(); Discovered.Clear(); });
         Set(EngineState.Stopped, "Paylaşım kapalı");
     }
 
@@ -197,6 +200,36 @@ public sealed class Controller
             foreach (var e in entries) Devices.Add(e);
         });
         _lastEntries = entries;
+        UpdateDiscovered();   // profil/eşleşme değiştiyse keşif listesindeki durumlar da değişir
+    }
+
+    /// <summary>Politika kararı: USB'de görülen seri numarası hangi profile bağlı, otomatik başlatılabilir mi.</summary>
+    UsbDecision DecideUsb(string serial) => DevicePolicyService.EvaluateUsb(serial, _lastEntries);
+
+    UsbDecision DecideForDiscovery(string serial)
+    {
+        var d = DecideUsb(serial);
+        return d.Trust == UsbTrust.KnownAuto && _usb?.IsHeld(serial) == true
+            ? d with { Trust = UsbTrust.KnownManual, CanConnect = true, Reason = "bağlantı koptu" }
+            : d;
+    }
+
+    void UpdateDiscovered()
+    {
+        var list = _discovery.Update(_usb is { IsRunning: true } u ? u.Scan : [], DecideForDiscovery);
+        Ui(() =>
+        {
+            if (Discovered.SequenceEqual(list)) return;   // her taramada butonlar yeniden oluşmasın
+            Discovered.Clear();
+            foreach (var d in list) Discovered.Add(d);
+        });
+    }
+
+    /// <summary>Manuel yenileme: eşleşmiş liste motordan, keşif listesi USB'den hemen yeniden okunur.</summary>
+    public async Task RefreshNowAsync()
+    {
+        _usb?.Refresh();
+        await RefreshDevicesAsync();
     }
 
     IReadOnlyList<DeviceEntry> _lastEntries = [];
@@ -276,7 +309,7 @@ public sealed class Controller
 
     UsbLink CreateUsb()
     {
-        var u = new UsbLink(Settings, serial => Inventory.IsTrustedUsbSerial(serial, _lastKnownIds), async (serial, deviceName) =>
+        var u = new UsbLink(Settings, DecideUsb, async (serial, deviceName) =>
         {
             if (_api is null || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalı");
             await BeginPairingWindowAsync(UsbPairingWindow);   // yalnızca kullanıcı USB cihazını onayladıktan sonra çağrılır
@@ -286,14 +319,28 @@ public sealed class Controller
             return await _api.RequestOtpAsync(deviceName);   // USB'de cihazın kendi modeliyle eşleşir
         });
         u.StatusChanged += () => StateChanged?.Invoke();
+        u.ScanChanged += UpdateDiscovered;
         return u;
     }
 
-    /// <summary>USB'de bekleyen yeni cihaz için kullanıcı onayı.</summary>
-    public void ApproveUsbDevice()
+    /// <summary>
+    /// Keşif listesindeki cihaz için kullanıcı onayı: eşleşmemişse uygulama kurulumu + USB ağı + eşleştirme,
+    /// eşleşmiş ama otomatik başlamayan cihazsa yalnızca bağlantı başlatılır.
+    /// </summary>
+    public void ConnectDiscovered(DiscoveredDevice d)
     {
-        if (_usb?.PendingApproval is { } p) _usb.Approve(p.Serial);
+        if (!d.HasAction || _usb is null) return;
+        _usb.Approve(d.Serial);
         StateChanged?.Invoke();
+    }
+
+    /// <summary>Cihaz detay panelindeki tercihleri kaydeder (gerekirse motorda monitör izinlerini kurar).</summary>
+    public async Task ApplyDeviceSettingsAsync(DeviceEntry e, DeviceSettings s, bool unlinkUsb)
+    {
+        if (_api is not { } api || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalıyken cihaz ayarları değiştirilemez.");
+        await Inventory.ApplySettingsAsync(api, e.Device, s, unlinkUsb);
+        await RefreshDevicesAsync();
+        _usb?.Poke();
     }
 
     /// <summary>Modu değiştirir; motor ayarları moda göre değiştiği için paylaşım açıksa yeniden başlatılır.</summary>
@@ -303,7 +350,7 @@ public sealed class Controller
         if (Settings.ConnectionMode == mode) return;
         Settings.ConnectionMode = mode;
         Settings.Save();
-        if (!usb) _usb?.Stop();
+        if (!usb) { _usb?.Stop(); UpdateDiscovered(); }
         if (State == EngineState.Running)
         {
             await StopAsync();
