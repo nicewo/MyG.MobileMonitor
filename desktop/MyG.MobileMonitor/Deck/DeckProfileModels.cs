@@ -1,0 +1,141 @@
+using System.Text.RegularExpressions;
+
+namespace MyG.MobileMonitor.Deck;
+
+/// <summary>Yerleşimin ayrı tutulduğu ekran sınıfları. Widget ve sayfa tanımları ortaktır.</summary>
+public enum DeckScreenClass { PhonePortrait, PhoneLandscape, Tablet }
+
+/// <summary>
+/// Kabul edilen widget tipleri. Listede olmayan tip profilde saklanamaz. Komut widget'ları PC'deki
+/// allowlist komut servisiyle (Faz 7) eklenecek; istemci komut metni veya betik tanımlayamaz.
+/// </summary>
+public static class DeckWidgetTypes
+{
+    public const string Cpu = "cpu", Gpu = "gpu", Ram = "ram", Temperature = "temperature", Disk = "disk", Network = "network";
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Cpu, Gpu, Ram, Temperature, Disk, Network };
+}
+
+public sealed record DeckWidget
+{
+    public required string Id { get; init; }
+    public required string Type { get; init; }
+    public string? Title { get; init; }
+}
+
+/// <summary>Widget'ın ızgaradaki yeri. Sütun/satır 0'dan başlar.</summary>
+public sealed record DeckPlacement(string WidgetId, int Column, int Row, int ColumnSpan = 1, int RowSpan = 1);
+
+/// <summary>Ekran sınıfına göre yerleşim. Bir sınıf boşsa istemci widget sırasına göre otomatik dizer.</summary>
+public sealed record DeckLayouts
+{
+    public List<DeckPlacement>? PhonePortrait { get; init; }
+    public List<DeckPlacement>? PhoneLandscape { get; init; }
+    public List<DeckPlacement>? Tablet { get; init; }
+
+    public List<DeckPlacement>? For(DeckScreenClass c) => c switch
+    {
+        DeckScreenClass.PhonePortrait => PhonePortrait,
+        DeckScreenClass.PhoneLandscape => PhoneLandscape,
+        _ => Tablet,
+    };
+
+    /// <summary>Izgara sütun sayısı (ekran sınıfına göre sabit).</summary>
+    public static int Columns(DeckScreenClass c) => c == DeckScreenClass.PhonePortrait ? 4 : 8;
+    public const int MaxRows = 32;
+}
+
+public sealed record DeckPage
+{
+    public required string Id { get; init; }
+    public required string Title { get; init; }
+    public List<DeckWidget> Widgets { get; init; } = new();
+    public DeckLayouts Layouts { get; init; } = new();
+}
+
+/// <summary>Kullanıcının düzenlediği kısım; <c>profile.update</c> bunu taşır. Revizyon ve kimlik depoya aittir.</summary>
+public sealed record DeckProfileContent
+{
+    public required string Name { get; init; }
+    public List<DeckPage> Pages { get; init; } = new();
+}
+
+/// <summary>PC'de saklanan Deck profili (tek doğru kaynak). <see cref="Revision"/> her kayıtta bir artar.</summary>
+public sealed record DeckProfile
+{
+    public required string Id { get; init; }
+    public long Revision { get; init; }
+    public DateTimeOffset UpdatedUtc { get; init; }
+    public required DeckProfileContent Content { get; init; }
+}
+
+/// <summary>Profil içeriği kuralları: sınırlar, tekil kimlikler, tip allowlist'i, ızgara sınırları ve çakışmasız yerleşim.</summary>
+public static partial class DeckProfileValidator
+{
+    public const int MaxPages = 16, MaxWidgetsPerPage = 48, MaxTitle = 64, MaxErrors = 20;
+
+    [GeneratedRegex("^[A-Za-z0-9_-]{1,40}$")]
+    private static partial Regex IdPattern();
+
+    public static bool IsValidId(string? id) => id is not null && IdPattern().IsMatch(id);
+
+    public static IReadOnlyList<string> Validate(DeckProfileContent? c)
+    {
+        var e = new List<string>();
+        void Err(string m) { if (e.Count < MaxErrors) e.Add(m); }
+        if (c is null) { Err("Profil içeriği boş."); return e; }
+        if (string.IsNullOrWhiteSpace(c.Name) || c.Name.Length > MaxTitle) Err($"Profil adı 1-{MaxTitle} karakter olmalı.");
+        if (c.Pages is null || c.Pages.Count is 0 or > MaxPages) { Err($"Sayfa sayısı 1-{MaxPages} olmalı."); return e; }
+
+        var pageIds = new HashSet<string>(StringComparer.Ordinal);
+        var widgetIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var p in c.Pages)
+        {
+            if (p is null) { Err("Boş sayfa."); continue; }
+            if (!IsValidId(p.Id)) Err($"Geçersiz sayfa kimliği: '{p.Id}'.");
+            else if (!pageIds.Add(p.Id)) Err($"Sayfa kimliği tekrarlanıyor: '{p.Id}'.");
+            if (string.IsNullOrWhiteSpace(p.Title) || p.Title.Length > MaxTitle) Err($"'{p.Id}' sayfa başlığı 1-{MaxTitle} karakter olmalı.");
+            var widgets = p.Widgets ?? new();
+            if (widgets.Count > MaxWidgetsPerPage) Err($"'{p.Id}' sayfasında en çok {MaxWidgetsPerPage} widget olabilir.");
+
+            var onPage = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var w in widgets)
+            {
+                if (w is null) { Err($"'{p.Id}' sayfasında boş widget."); continue; }
+                if (!IsValidId(w.Id)) Err($"Geçersiz widget kimliği: '{w.Id}'.");
+                else if (!widgetIds.Add(w.Id)) Err($"Widget kimliği tekrarlanıyor: '{w.Id}'.");
+                else onPage.Add(w.Id);
+                if (w.Type is null || !DeckWidgetTypes.All.Contains(w.Type)) Err($"Desteklenmeyen widget tipi: '{w.Type}'.");
+                if (w.Title is { Length: > MaxTitle }) Err($"'{w.Id}' başlığı en çok {MaxTitle} karakter olabilir.");
+            }
+            foreach (var sc in Enum.GetValues<DeckScreenClass>())
+                ValidateLayout(p.Id, sc, p.Layouts?.For(sc), onPage, Err);
+        }
+        return e;
+    }
+
+    static void ValidateLayout(string pageId, DeckScreenClass sc, List<DeckPlacement>? layout, HashSet<string> onPage, Action<string> err)
+    {
+        if (layout is null) return;
+        int cols = DeckLayouts.Columns(sc);
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        var occupied = new bool[cols, DeckLayouts.MaxRows];
+        foreach (var pl in layout)
+        {
+            var where = $"'{pageId}' / {sc}";
+            if (pl is null) { err($"{where}: boş yerleşim."); continue; }
+            if (pl.WidgetId is null || !onPage.Contains(pl.WidgetId)) { err($"{where}: sayfada olmayan widget '{pl.WidgetId}'."); continue; }
+            if (!used.Add(pl.WidgetId)) { err($"{where}: '{pl.WidgetId}' birden çok kez yerleştirilmiş."); continue; }
+            if (pl.Column < 0 || pl.Row < 0 || pl.ColumnSpan < 1 || pl.RowSpan < 1
+                || pl.Column + pl.ColumnSpan > cols || pl.Row + pl.RowSpan > DeckLayouts.MaxRows)
+            { err($"{where}: '{pl.WidgetId}' ızgara dışında ({cols} sütun, {DeckLayouts.MaxRows} satır)."); continue; }
+            bool overlap = false;
+            for (int x = pl.Column; x < pl.Column + pl.ColumnSpan; x++)
+                for (int y = pl.Row; y < pl.Row + pl.RowSpan; y++)
+                {
+                    if (occupied[x, y]) overlap = true;
+                    occupied[x, y] = true;
+                }
+            if (overlap) err($"{where}: '{pl.WidgetId}' başka bir widget ile çakışıyor.");
+        }
+    }
+}

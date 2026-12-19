@@ -21,7 +21,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 2 | Keşif: Windows tarafında USB/ADB olaylarından `Discovered` listesi (eşleşmemiş), Android'de mevcut mDNS ile; manuel yenileme; keşif listesi ile eşleşmiş liste ayrımı (UI) | **PC tamamlandı** (Android dokunulmadı) |
 | 3 | Profil ve politika: cihaz detay paneli (mod, otomatik başlat, yeniden bağlan, transport); `DevicePolicyService` (tüm koşullar sağlanmadan auto-start yok); USB bilinen cihaz otomatik bağlantısının profile bağlanması; sınırlı backoff | **PC tamamlandı** |
 | 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | **PC tamamlandı** |
-| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Devam ediyor** (5.0 tamam) |
+| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Devam ediyor** (5.0–5.1 tamam) |
 | 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | Bekliyor |
 | 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları | Bekliyor |
 | 8 | USB aksesuar bağlantısı (AOA): hata ayıklama ve tethering olmadan kablo; aşağıdaki tasarım | Bekliyor |
@@ -66,7 +66,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | Adım | Kapsam | Durum |
 |---|---|---|
 | 5.0 | Deck için asgari Faz 2-3: kartta Monitör/Deck seçimi, `DeckSession`, `DeviceProfile.DeckProfileId` + `CanEditDeck` (şema v3) | **Tamamlandı** |
-| 5.1 | `DeckProfile` modeli (sayfa, widget, ekran sınıfına göre `layout`) + `DeckProfileStore` (`deck-profiles.json`, varsayılan ortak profil, artan `revision`, atomik yazma, `baseRevision` çakışma kontrolü, doğrulama: widget tipi allowlist, sayı/boyut sınırları) | Bekliyor |
+| 5.1 | `DeckProfile` modeli (sayfa, widget, ekran sınıfına göre `layout`) + `DeckProfileStore` (`deck-profiles.json`, varsayılan ortak profil, artan `revision`, atomik yazma, `baseRevision` çakışma kontrolü, doğrulama: widget tipi allowlist, sayı/boyut sınırları) | **Tamamlandı** |
 | 5.2 | Protokol: sürümlü zarf (`version`, `messageId`, `type`, `timestampUtc`, `payload`), tipli payload DTO'ları, kodlayıcı (mesaj boyutu sınırı, bilinmeyen sürüm/tip → `error`), replay koruması (messageId penceresi + saat sapması sınırı) | Bekliyor |
 | 5.3 | Bağlantı başına token-bucket rate limit (saf sınıf, zaman sağlayıcıyla test) | Bekliyor |
 | 5.4 | `DeckApiHost`: `TcpListener` + `SslStream` + `WebSocket.CreateFromStream` (ek bağımlılık yok, motordan bağımsız, yalnız LAN). Karşılıklı TLS: sunucu sertifikası motorun `credentials/cacert.pem` (Android bunu Moonlight eşleştirmesinde zaten pinledi); istemci sertifikası Android'in eşleştirme sertifikası, `sunshine_state.json` içindeki kayıtla parmak izinden `DeviceId`'ye eşlenir. Bağlantı yalnız profil modu Deck ise kabul edilir; eşleşme iptali sertifikayı sildiği için eski kimlik reddedilir. Cihaz kimliği mesajdan değil sertifikadan alınır | Bekliyor |
@@ -82,6 +82,13 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - Ayarlar panelinde DECK bölümü: profil (şimdilik "Varsayılan (ortak)"; profil deposu 5.1'de) ve "Bu cihaz Deck yerleşimini düzenleyebilir" (`CanEditDeck`, varsayılan kapalı, yalnız Deck seçiliyken).
 - Profil şeması v3: `DeckProfileId` (null = varsayılan ortak profil), `CanEditDeck` (false). v2 dosyalar davranış değişmeden yükseltilir.
 - Sınır: mod değiştirmek motor açıkken yapılır (izinleri geri almak motoru gerektirir). Motor kapalıyken Deck'e geçiş 5.6'da ele alınacak.
+
+### 5.1 Deck profil deposu
+
+- `Deck/DeckProfileModels.cs`: `DeckProfile` (`Id`, `Revision`, `UpdatedUtc`, `Content`), `DeckProfileContent` (ad + sayfalar; `profile.update` bunu taşır), `DeckPage` (widget'lar + `DeckLayouts`), `DeckLayouts` (`phonePortrait` 4 sütun, `phoneLandscape`/`tablet` 8 sütun, en çok 32 satır), `DeckPlacement`, `DeckWidgetTypes` (cpu, gpu, ram, temperature, disk, network; komut widget'ı Faz 7'de allowlist servisiyle).
+- `DeckProfileValidator`: en çok 16 sayfa, sayfa başına 48 widget, 64 karakter başlık, kimlik `[A-Za-z0-9_-]{1,40}` ve profil içinde tekil, tip allowlist'i, yerleşimde ızgara dışı/tekrar/çakışma/sayfada olmayan widget reddi.
+- `Deck/DeckProfileStore.cs`: varsayılan ortak profil (`default`, silinemez), `Update(id, baseRevision, content)` → `Ok` / `Conflict` (güncel profil döner) / `Invalid` / `NotFound`; `Create`, `Delete`, `Resolve` (atanmış profil yoksa varsayılan), `Changed`/`Deleted` olayları (5.5'te `profile.changed`), en çok 32 profil. Disk yazılamazsa bellek geri alınır. Geçersiz kayıtlar yüklenmez, bozuk dosya yedeklenir.
+- Henüz uygulamaya bağlı değil (5.6); Ayarlar panelindeki profil adı 5.6'da bu depodan gelecek.
 
 ## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
 
