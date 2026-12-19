@@ -175,12 +175,12 @@ public sealed class DeviceSettingsTests : IDisposable
     }
 
     [Fact]
-    public async Task Mode_none_only_changes_profile_and_disables_auto_start()
+    public async Task Mode_none_revokes_engine_access_and_disables_auto_start()
     {
         _engine.Devices.Add(Monitor("A"));
         _inv.Store.Upsert(new DeviceProfile { DeviceId = "A", DisplayName = "T", PreferredMode = DeviceMode.Monitor, AutoStartWhenDiscovered = true, UsbSerial = "S" });
         var p = await _inv.ApplySettingsAsync(_engine, _engine.Devices[0], new(DeviceMode.None, true, false, DeviceTransport.Auto), unlinkUsb: true);
-        Assert.Empty(_engine.Calls);
+        Assert.Equal(new[] { "revoke:A" }, _engine.Calls);
         Assert.False(p.AutoStartWhenDiscovered);
         Assert.Null(_inv.Store.Get("A")!.UsbSerial);
     }

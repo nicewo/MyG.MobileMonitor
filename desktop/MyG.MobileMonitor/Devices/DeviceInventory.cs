@@ -1,3 +1,4 @@
+using MyG.MobileMonitor.Devices.Sessions;
 using MyG.MobileMonitor.Services;
 using static MyG.MobileMonitor.Devices.DeviceLifecycleState;
 
@@ -24,6 +25,7 @@ public sealed record DeviceSettings(DeviceMode Mode, bool AutoStartWhenDiscovere
 public sealed class DeviceInventory(DeviceProfileStore store)
 {
     public DeviceProfileStore Store { get; } = store;
+    public DeviceSessionManager Sessions { get; } = new();
 
     /// <summary>Salt okunur: motordan listeyi alır ve profillerle eşler.</summary>
     public async Task<IReadOnlyList<DeviceEntry>> ReadAsync(IEngineClient engine, CancellationToken ct = default)
@@ -143,12 +145,13 @@ public sealed class DeviceInventory(DeviceProfileStore store)
 
     /// <summary>
     /// Detay panelindeki tercihleri uygular. Monitör seçildiyse ve motorda izinler eksikse önce motor yapılandırılır
-    /// (başarısızsa profil değişmez). Diğer modlar yalnızca profili değiştirir. Deck henüz desteklenmez.
+    /// (başarısızsa profil değişmez). Mod geçişi <see cref="DeviceSessionManager"/> üzerinden yapılır: "Kullanılmıyor"
+    /// açık oturumu kapatır ve motordaki izinleri geri alır; başarısız geçiş geri alınır. Deck henüz desteklenmez.
     /// </summary>
     public async Task<DeviceProfile> ApplySettingsAsync(IEngineClient engine, PairedDevice d, DeviceSettings s, bool unlinkUsb = false, CancellationToken ct = default)
     {
-        if (s.Mode == DeviceMode.Deck) throw new NotSupportedException("Deck modu henüz hazır değil.");
-        if (s.Mode == DeviceMode.Monitor && !d.IsMonitorConfigured) await engine.ConfigureAsMonitorAsync(d, null, ct);
+        var current = Store.Get(d.Uuid)?.PreferredMode ?? DeviceMode.None;
+        await Sessions.SwitchAsync(engine, d, current, s.Mode, ct);
         var p = Store.Get(d.Uuid) ?? new DeviceProfile { DeviceId = d.Uuid, DisplayName = d.Name, Origin = DeviceProfileOrigin.UserSetup };
         p.PreferredMode = s.Mode;
         p.AutoStartWhenDiscovered = s.Mode == DeviceMode.Monitor && s.AutoStartWhenDiscovered;
@@ -177,5 +180,6 @@ public sealed class DeviceInventory(DeviceProfileStore store)
     {
         await engine.UnpairAsync(d.Uuid, ct);
         Store.Remove(d.Uuid);
+        Sessions.Forget(d.Uuid);
     }
 }

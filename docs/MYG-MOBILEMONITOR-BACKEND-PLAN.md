@@ -20,7 +20,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 1 | Güvenli cihaz envanteri: salt okunur yenileme, `DeviceProfile` + sürümlü `devices.json`, geriye uyumlu migration, kullanıcı başlatmalı eşleştirme penceresi, USB onayı, açık "Monitör olarak kur", izin koruyan ad değiştirme, eşleşme iptalinde profil silme, test projesi + CI | **Tamamlandı** |
 | 2 | Keşif: Windows tarafında USB/ADB olaylarından `Discovered` listesi (eşleşmemiş), Android'de mevcut mDNS ile; manuel yenileme; keşif listesi ile eşleşmiş liste ayrımı (UI) | **PC tamamlandı** (Android dokunulmadı) |
 | 3 | Profil ve politika: cihaz detay paneli (mod, otomatik başlat, yeniden bağlan, transport); `DevicePolicyService` (tüm koşullar sağlanmadan auto-start yok); USB bilinen cihaz otomatik bağlantısının profile bağlanması; sınırlı backoff | **PC tamamlandı** |
-| 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | Bekliyor |
+| 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | **PC tamamlandı** |
 | 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması | Bekliyor |
 | 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | Bekliyor |
 | 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları | Bekliyor |
@@ -49,7 +49,17 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - `ReconnectBackoff`: USB kurulum başarısızlığında 5 sn → 15 sn → 30 sn → 1 dk → 2 dk, 6 başarısızlıktan sonra kablo yeniden takılana ya da "Yenile"ye kadar durur.
 - Profil şeması v2: v1 Monitör profillerine otomatik başlat + yeniden bağlan verilir (Faz 1 USB davranışı korunur). Açık "Monitör olarak kur" / eşleştirme de bunları açar.
 - USB hata ayıklama ile otomatik kurulum ayrı bir seçenek (`AppSettings.UsbDebugSetup`), **varsayılan kapalı**. Açmak uyarı onayı ister. Kapalıyken adb hiç çalışmaz: PC yalnızca kullanıcının telefonda açtığı USB tethering ağını bulur ve önceliğini düşürür; bağlantıyı ve ilk eşleştirmeyi (PIN/QR) telefondaki uygulama başlatır. Keşif listesi bu modda USB cihazı göstermez. Eski sürümden gelen ve USB modunu kullanan kurulumlarda açık kalır (`AppSettings.FromJson`). Şarj göstergesi de varsayılan kapalı; telefona root ile yazan komut kaldırıldı, gösterge yalnız okur.
-- Sınır: Wi-Fi bağlantısını tablet başlatır; "Kullanılmıyor" modu motordaki izinleri geri almaz (Faz 4 oturum yöneticisinde ele alınacak).
+- Sınır: Wi-Fi bağlantısını tablet başlatır.
+
+## Faz 4 davranış değişiklikleri (PC)
+
+- `Devices/Sessions`: `IModeSession` (`ActivateAsync`/`DeactivateAsync`, idempotent), `MonitorSession` (izin eksikse yapılandır; bırakırken açık oturumu kes), `IdleSession` (eşleşme kalır, `perm = 0`, sanal ekran kapalı; ad/görüntü modu/do-undo korunur — `IEngineClient.RevokeAccessAsync`).
+- `DeviceSessionManager.SwitchAsync(from, to)`: cihaz başına kilit (aynı cihaza eşzamanlı geçişler sıralanır, farklı cihazlar paralel). Sıra: eski modu bırak → yeni modu etkinleştir; hata olursa eski mod yeniden etkinleştirilir ve hata iletilir, profil değişmez. Kaynak "Kullanılmıyor" ise geri alma izinlere dokunmaz.
+- Monitör → Kullanılmıyor: bağlıysa oturum kesilir, sonra izinler kapatılır; tablet artık akış alamaz ama yeniden eşleştirme gerekmez. Kullanılmıyor → Monitör: izinler yeniden kurulur.
+- Kullanılmıyor → Kullanılmıyor (ör. hiç kurulmamış cihazın ayarlarını kaydetmek) motora hiç dokunmaz. Monitör → Monitör yalnız izin eksikse onarır.
+- Deck hedefi motora hiç çağrı yapmadan reddedilir (Faz 5'te `DeckSession` eklenecek).
+- Akışı tablet başlattığı için PC tarafı "oturum başlat" yapmaz; "etkin mod" = cihazın bağlanabileceği yapılandırma.
+- Yerel derleme: PC'de yalnız .NET SDK 11 olduğu için `global.json` `rollForward: latestMajor` (hedef hâlâ net10.0, CI 10 SDK'sıyla derler).
 
 ## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
 

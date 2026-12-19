@@ -142,6 +142,21 @@ public sealed class EngineApi : IEngineClient, IDisposable
             undo = Commands(d.UndoCommands),
         }, ct);
 
+    /// <summary>"Kullanılmıyor": eşleşme kalır, izin 0 ve sanal ekran kapalı; ad, görüntü modu ve komutlar korunur.</summary>
+    public Task RevokeAccessAsync(PairedDevice d, CancellationToken ct = default) =>
+        CallAsync(HttpMethod.Post, "api/clients/update", new
+        {
+            uuid = d.Uuid,
+            name = d.Name,
+            display_mode = d.DisplayMode,
+            perm = 0u,
+            enable_legacy_ordering = d.EnableLegacyOrdering,
+            allow_client_commands = false,
+            always_use_virtual_display = false,
+            @do = Commands(d.DoCommands),
+            undo = Commands(d.UndoCommands),
+        }, ct);
+
     static JsonNode Commands(JsonArray? source) => source?.DeepClone() ?? new JsonArray();
 
     /// <summary>

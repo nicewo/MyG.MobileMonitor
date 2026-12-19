@@ -42,7 +42,7 @@ public sealed class DeviceDetailWindow : Window
         _monitor = Radio("Monitör — ek ekran, dokunma ve kalem", "mode", s.Mode == DeviceMode.Monitor);
         _deck = Radio("Deck — kontrol paneli (yakında)", "mode", s.Mode == DeviceMode.Deck);
         _deck.IsEnabled = false;
-        _none = Radio("Kullanılmıyor — eşleşme kalır, otomatik başlatılmaz", "mode", s.Mode == DeviceMode.None);
+        _none = Radio("Kullanılmıyor — eşleşme kalır, bağlantı kesilir ve izinler kapatılır", "mode", s.Mode == DeviceMode.None);
         panel.Children.Add(_monitor);
         panel.Children.Add(_deck);
         panel.Children.Add(_none);

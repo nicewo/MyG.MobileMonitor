@@ -30,6 +30,17 @@ sealed class RecordingEngine : IEngineClient
         return Task.CompletedTask;
     }
 
+    public Exception? RevokeError { get; set; }
+
+    public Task RevokeAccessAsync(PairedDevice d, CancellationToken ct = default)
+    {
+        Calls.Add($"revoke:{d.Uuid}");
+        if (RevokeError is not null) throw RevokeError;
+        var i = Devices.FindIndex(x => x.Uuid == d.Uuid);
+        if (i >= 0) Devices[i] = Devices[i] with { Perm = 0, AlwaysVirtualDisplay = false, Connected = false };
+        return Task.CompletedTask;
+    }
+
     public Task DisconnectAsync(string uuid, CancellationToken ct = default) { Calls.Add($"disconnect:{uuid}"); return Task.CompletedTask; }
 
     public Task UnpairAsync(string uuid, CancellationToken ct = default)
