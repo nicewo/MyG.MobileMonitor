@@ -17,7 +17,7 @@ public enum DeviceProfileOrigin { UserPairing, UserSetup, LegacyMigration }
 /// </summary>
 public sealed class DeviceProfile
 {
-    public const int CurrentVersion = 2;   // v2: otomatik başlatma/yeniden bağlanma politikası
+    public const int CurrentVersion = 3;   // v2: otomatik başlatma/yeniden bağlanma politikası; v3: Deck profili ve düzenleme izni
 
     public required string DeviceId { get; init; }
     public required string DisplayName { get; set; }
@@ -33,6 +33,12 @@ public sealed class DeviceProfile
     /// varsa ve cihaz motorda hâlâ (sertifikayla) eşleşmişse yapılır. Bağ, kullanıcı onayından sonra kurulur.
     /// </summary>
     public string? UsbSerial { get; set; }
+    /// <summary>Deck modunda kullanılan Deck profili (PC'deki Deck profil deposu). null = varsayılan ortak profil.</summary>
+    public string? DeckProfileId { get; set; }
+
+    /// <summary>Bu cihaz Deck profilini telefondan düzenleyebilir mi. Varsayılan kapalı; yalnız PC'den açılır.</summary>
+    public bool CanEditDeck { get; set; }
+
     public DeviceProfileOrigin Origin { get; init; }
     public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
     public int ProfileVersion { get; set; } = CurrentVersion;

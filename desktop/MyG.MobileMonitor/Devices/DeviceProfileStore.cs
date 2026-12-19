@@ -10,7 +10,7 @@ namespace MyG.MobileMonitor.Devices;
 /// </summary>
 public sealed class DeviceProfileStore
 {
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     public static string DefaultPath => Path.Combine(AppSettings.DataDir, "devices.json");
 
@@ -73,13 +73,14 @@ public sealed class DeviceProfileStore
     /// <summary>
     /// v1 → v2: v1'de USB'de profile bağlı Monitör cihazı onaysız bağlanıyordu. Davranış korunur:
     /// Monitör profillerinde "takılınca otomatik başlat" ve "yeniden bağlan" açılır.
+    /// v2 → v3: Deck alanları güvenli varsayılanlarla gelir (varsayılan profil, düzenleme kapalı); davranış değişmez.
     /// </summary>
     internal static bool MigrateProfiles(IEnumerable<DeviceProfile> profiles)
     {
         bool changed = false;
-        foreach (var p in profiles.Where(p => p.ProfileVersion < 2))
+        foreach (var p in profiles.Where(p => p.ProfileVersion < DeviceProfile.CurrentVersion))
         {
-            if (p.PreferredMode == DeviceMode.Monitor)
+            if (p.ProfileVersion < 2 && p.PreferredMode == DeviceMode.Monitor)
             {
                 p.AutoStartWhenDiscovered = true;
                 p.AutoReconnect = true;

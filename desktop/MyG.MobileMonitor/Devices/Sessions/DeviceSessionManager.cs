@@ -16,14 +16,15 @@ public sealed class DeviceSessionManager
     {
         DeviceMode.Monitor => MonitorSession.Instance,
         DeviceMode.None => IdleSession.Instance,
-        _ => throw new NotSupportedException("Deck modu henüz hazır değil."),
+        DeviceMode.Deck => DeckSession.Instance,
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Bilinmeyen kullanım modu."),
     };
 
     public async Task SwitchAsync(IEngineClient engine, PairedDevice d, DeviceMode from, DeviceMode to, CancellationToken ct = default)
     {
         var target = For(to);                                        // desteklenmeyen hedef: hiçbir şeye dokunmadan reddet
         if (from == to && to == DeviceMode.None) return;             // seçilmemiş/kullanılmayan cihaza sürpriz izin değişikliği yok
-        var source = from == DeviceMode.Deck ? IdleSession.Instance : For(from);
+        var source = For(from);
 
         var gate = _gates.GetOrAdd(d.Uuid, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);

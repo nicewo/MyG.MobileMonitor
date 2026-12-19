@@ -21,7 +21,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 2 | Keşif: Windows tarafında USB/ADB olaylarından `Discovered` listesi (eşleşmemiş), Android'de mevcut mDNS ile; manuel yenileme; keşif listesi ile eşleşmiş liste ayrımı (UI) | **PC tamamlandı** (Android dokunulmadı) |
 | 3 | Profil ve politika: cihaz detay paneli (mod, otomatik başlat, yeniden bağlan, transport); `DevicePolicyService` (tüm koşullar sağlanmadan auto-start yok); USB bilinen cihaz otomatik bağlantısının profile bağlanması; sınırlı backoff | **PC tamamlandı** |
 | 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | **PC tamamlandı** |
-| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması | Bekliyor |
+| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Devam ediyor** (5.0 tamam) |
 | 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | Bekliyor |
 | 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları | Bekliyor |
 | 8 | USB aksesuar bağlantısı (AOA): hata ayıklama ve tethering olmadan kablo; aşağıdaki tasarım | Bekliyor |
@@ -60,6 +60,28 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - Deck hedefi motora hiç çağrı yapmadan reddedilir (Faz 5'te `DeckSession` eklenecek).
 - Akışı tablet başlattığı için PC tarafı "oturum başlat" yapmaz; "etkin mod" = cihazın bağlanabileceği yapılandırma.
 - Yerel derleme: PC'de yalnız .NET SDK 11 olduğu için `global.json` `rollForward: latestMajor` (hedef hâlâ net10.0, CI 10 SDK'sıyla derler).
+
+## Faz 5 — Deck bağlantı temeli (adımlar)
+
+| Adım | Kapsam | Durum |
+|---|---|---|
+| 5.0 | Deck için asgari Faz 2-3: kartta Monitör/Deck seçimi, `DeckSession`, `DeviceProfile.DeckProfileId` + `CanEditDeck` (şema v3) | **Tamamlandı** |
+| 5.1 | `DeckProfile` modeli (sayfa, widget, ekran sınıfına göre `layout`) + `DeckProfileStore` (`deck-profiles.json`, varsayılan ortak profil, artan `revision`, atomik yazma, `baseRevision` çakışma kontrolü, doğrulama: widget tipi allowlist, sayı/boyut sınırları) | Bekliyor |
+| 5.2 | Protokol: sürümlü zarf (`version`, `messageId`, `type`, `timestampUtc`, `payload`), tipli payload DTO'ları, kodlayıcı (mesaj boyutu sınırı, bilinmeyen sürüm/tip → `error`), replay koruması (messageId penceresi + saat sapması sınırı) | Bekliyor |
+| 5.3 | Bağlantı başına token-bucket rate limit (saf sınıf, zaman sağlayıcıyla test) | Bekliyor |
+| 5.4 | `DeckApiHost`: `TcpListener` + `SslStream` + `WebSocket.CreateFromStream` (ek bağımlılık yok, motordan bağımsız, yalnız LAN). Karşılıklı TLS: sunucu sertifikası motorun `credentials/cacert.pem` (Android bunu Moonlight eşleştirmesinde zaten pinledi); istemci sertifikası Android'in eşleştirme sertifikası, `sunshine_state.json` içindeki kayıtla parmak izinden `DeviceId`'ye eşlenir. Bağlantı yalnız profil modu Deck ise kabul edilir; eşleşme iptali sertifikayı sildiği için eski kimlik reddedilir. Cihaz kimliği mesajdan değil sertifikadan alınır | Bekliyor |
+| 5.5 | Oturum: `session.hello`/`session.ready`/`session.close`, `ping`/`pong`, boşta zaman aşımı; `profile.list`/`profile.get`/`profile.update` (`CanEditDeck` zorunlu, çakışmada `error: conflict`), `profile.changed` yayını; mod Deck'ten çıkınca `DeckSession.DeactivateAsync` cihazın Deck bağlantılarını kapatır | Bekliyor |
+| 5.6 | WPF entegrasyonu: host uygulamayla açılır (motor kapalıyken de), port ayarı, durum göstergesi, güvenlik duvarı kuralı (yalnız özel ağ) | Bekliyor |
+| 5.7 | Android istemci: WSS istemcisi (mevcut kimlik + pinli sunucu sertifikası), son profil önbelleği salt okunur; APK CI'da `workflow_dispatch` ile doğrulanır | Bekliyor |
+
+### 5.0 davranış değişiklikleri (PC)
+
+- Eşleşmiş cihaz kartında **Monitör / Deck** seçimi; etkin mod vurgulu. Geçiş onay ister, `DeviceInventory.ChangeModeAsync` yalnız modu değiştirir, diğer tercihler korunur. Başka moddan Monitör'e geçiş açık "Monitör olarak kur" ile aynı varsayılanları verir.
+- `DeckSession`: Deck yayın motorunu kullanmaz; motor tarafında en düşük yetki (eşleşme kalır, akış izinleri ve sanal ekran kapatılır; ad, görüntü modu, do/undo korunur). Monitör → Deck: açık oturum kesilir, izinler kaldırılır. Deck → Monitör başarısızsa geri alma motora dokunmaz.
+- Deck'te "USB'de takılınca otomatik başlat" her zaman kapalı (otomatik yayın yalnız Monitör'de).
+- Ayarlar panelinde DECK bölümü: profil (şimdilik "Varsayılan (ortak)"; profil deposu 5.1'de) ve "Bu cihaz Deck yerleşimini düzenleyebilir" (`CanEditDeck`, varsayılan kapalı, yalnız Deck seçiliyken).
+- Profil şeması v3: `DeckProfileId` (null = varsayılan ortak profil), `CanEditDeck` (false). v2 dosyalar davranış değişmeden yükseltilir.
+- Sınır: mod değiştirmek motor açıkken yapılır (izinleri geri almak motoru gerektirir). Motor kapalıyken Deck'e geçiş 5.6'da ele alınacak.
 
 ## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
 

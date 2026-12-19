@@ -343,6 +343,15 @@ public sealed class Controller
         _usb?.Poke();
     }
 
+    /// <summary>Cihaz kartındaki Monitör/Deck seçimini uygular.</summary>
+    public async Task ChangeDeviceModeAsync(DeviceEntry e, DeviceMode mode)
+    {
+        if (_api is not { } api || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalıyken kullanım modu değiştirilemez.");
+        await Inventory.ChangeModeAsync(api, e.Device, mode);
+        await RefreshDevicesAsync();
+        _usb?.Poke();
+    }
+
     /// <summary>
     /// USB hata ayıklama ile otomatik kurulumu açar/kapatır. Açıkken adb ile uygulama kurulur ve USB ağı açılır;
     /// kapalıyken adb hiç çalıştırılmaz ve keşif listesi USB cihazı göstermez.

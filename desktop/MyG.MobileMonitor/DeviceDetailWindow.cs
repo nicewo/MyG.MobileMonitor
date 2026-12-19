@@ -9,7 +9,7 @@ namespace MyG.MobileMonitor;
 public sealed class DeviceDetailWindow : Window
 {
     readonly RadioButton _monitor, _deck, _none, _tAuto, _tUsb, _tWifi;
-    readonly CheckBox _autoStart, _autoReconnect, _unlinkUsb;
+    readonly CheckBox _autoStart, _autoReconnect, _unlinkUsb, _canEditDeck;
 
     public DeviceSettings Result { get; private set; }
     public bool UnlinkUsb => _unlinkUsb.IsChecked == true;
@@ -40,14 +40,20 @@ public sealed class DeviceDetailWindow : Window
 
         panel.Children.Add(Section("KULLANIM MODU", sub));
         _monitor = Radio("Monitör — ek ekran, dokunma ve kalem", "mode", s.Mode == DeviceMode.Monitor);
-        _deck = Radio("Deck — kontrol paneli (yakında)", "mode", s.Mode == DeviceMode.Deck);
-        _deck.IsEnabled = false;
+        _deck = Radio("Deck — kontrol paneli; ekran yayını yok, monitör izinleri kapatılır", "mode", s.Mode == DeviceMode.Deck);
         _none = Radio("Kullanılmıyor — eşleşme kalır, bağlantı kesilir ve izinler kapatılır", "mode", s.Mode == DeviceMode.None);
         panel.Children.Add(_monitor);
         panel.Children.Add(_deck);
         panel.Children.Add(_none);
         if (s.Mode == DeviceMode.Monitor && !e.Device.IsMonitorConfigured)
             panel.Children.Add(Hint("Motorda monitör izinleri eksik. Kaydet'e basınca yeniden kurulur.", sub));
+
+        panel.Children.Add(Section("DECK", sub));
+        panel.Children.Add(new TextBlock { Text = "Deck profili: Varsayılan (ortak)", Foreground = Foreground });
+        _canEditDeck = Check("Bu cihaz Deck yerleşimini düzenleyebilir", s.CanEditDeck);
+        _canEditDeck.Margin = new Thickness(0, 8, 0, 0);
+        panel.Children.Add(_canEditDeck);
+        panel.Children.Add(Hint("Düzenleme izni yalnız buradan verilir. Telefon, widget ve sayfa ekleyebilir; komutlar yalnız PC'deki izinli listeden seçilir.", sub));
 
         panel.Children.Add(Section("BAĞLANTI", sub));
         _autoStart = Check("USB'de takılınca otomatik başlat", s.AutoStartWhenDiscovered);
@@ -74,8 +80,13 @@ public sealed class DeviceDetailWindow : Window
         _unlinkUsb.Visibility = serial is null ? Visibility.Collapsed : Visibility.Visible;
         panel.Children.Add(_unlinkUsb);
 
-        void Sync() => _autoStart.IsEnabled = _monitor.IsChecked == true;
+        void Sync()
+        {
+            _autoStart.IsEnabled = _monitor.IsChecked == true;
+            _canEditDeck.IsEnabled = _deck.IsChecked == true;
+        }
         _monitor.Checked += (_, _) => Sync();
+        _deck.Checked += (_, _) => Sync();
         _none.Checked += (_, _) => Sync();
         Sync();
 
@@ -87,7 +98,8 @@ public sealed class DeviceDetailWindow : Window
         {
             var mode = _monitor.IsChecked == true ? DeviceMode.Monitor : _deck.IsChecked == true ? DeviceMode.Deck : DeviceMode.None;
             var transport = _tUsb.IsChecked == true ? DeviceTransport.Usb : _tWifi.IsChecked == true ? DeviceTransport.Wifi : DeviceTransport.Auto;
-            Result = new DeviceSettings(mode, _autoStart.IsChecked == true, _autoReconnect.IsChecked == true, transport);
+            Result = new DeviceSettings(mode, _autoStart.IsChecked == true, _autoReconnect.IsChecked == true, transport,
+                _canEditDeck.IsChecked == true, s.DeckProfileId);
             DialogResult = true;
         };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };

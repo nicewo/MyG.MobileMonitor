@@ -186,10 +186,36 @@ public sealed class DeviceSettingsTests : IDisposable
     }
 
     [Fact]
-    public async Task Deck_is_not_supported_yet()
+    public async Task Deck_drops_monitor_access_and_stores_deck_settings()
     {
-        _engine.Devices.Add(Monitor("A"));
-        await Assert.ThrowsAsync<NotSupportedException>(() => _inv.ApplySettingsAsync(_engine, _engine.Devices[0], new(DeviceMode.Deck, false, false, DeviceTransport.Auto)));
+        _engine.Devices.Add(Monitor("A", connected: true));
+        _inv.Store.Upsert(new DeviceProfile { DeviceId = "A", DisplayName = "T", PreferredMode = DeviceMode.Monitor, AutoStartWhenDiscovered = true });
+        var p = await _inv.ApplySettingsAsync(_engine, _engine.Devices[0], new(DeviceMode.Deck, true, false, DeviceTransport.Auto, CanEditDeck: true));
+        Assert.Equal(new[] { "disconnect:A", "revoke:A" }, _engine.Calls);
+        Assert.Equal(DeviceMode.Deck, p.PreferredMode);
+        Assert.False(p.AutoStartWhenDiscovered);   // USB'de otomatik yayın yalnız Monitör'de
+        Assert.True(_inv.Store.Get("A")!.CanEditDeck);
+        Assert.Null(p.DeckProfileId);               // varsayılan ortak profil
+    }
+
+    [Fact]
+    public async Task Card_mode_change_keeps_other_preferences()
+    {
+        _engine.Devices.Add(Unconfigured("A"));
+        _inv.Store.Upsert(new DeviceProfile { DeviceId = "A", DisplayName = "T", PreferredMode = DeviceMode.Deck, CanEditDeck = true, PreferredTransport = DeviceTransport.Wifi });
+        var p = await _inv.ChangeModeAsync(_engine, _engine.Devices[0], DeviceMode.Monitor);
+        Assert.Contains("configure:A", _engine.Calls);
+        Assert.Equal(DeviceMode.Monitor, p.PreferredMode);
+        Assert.True(p.AutoStartWhenDiscovered && p.AutoReconnect);   // açık kurulumla aynı varsayılanlar
+        Assert.Equal(DeviceTransport.Wifi, p.PreferredTransport);
+        Assert.True(p.CanEditDeck);                                     // Deck izni korunur, yalnız Deck modunda geçerli
+
+        _engine.Calls.Clear();
+        _engine.ConfigureError = null;
+        p = await _inv.ChangeModeAsync(_engine, _engine.Devices[0], DeviceMode.Deck);
+        Assert.Equal(new[] { "revoke:A" }, _engine.Calls);
+        Assert.Equal(DeviceMode.Deck, p.PreferredMode);
+        Assert.False(p.AutoStartWhenDiscovered);
     }
 
     [Fact]
@@ -217,7 +243,7 @@ public sealed class DeviceSettingsTests : IDisposable
         Assert.True(store.Get("A")!.AutoReconnect);
         Assert.False(store.Get("B")!.AutoStartWhenDiscovered);
         Assert.Equal(DeviceProfile.CurrentVersion, store.Get("B")!.ProfileVersion);
-        Assert.Contains("\"SchemaVersion\": 2", File.ReadAllText(path));   // yükseltme kalıcı
+        Assert.Contains($"\"SchemaVersion\": {DeviceProfileStore.SchemaVersion}", File.ReadAllText(path));   // yükseltme kalıcı
     }
 }
 

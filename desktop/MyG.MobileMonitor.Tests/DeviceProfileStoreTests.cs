@@ -36,6 +36,20 @@ public sealed class DeviceProfileStoreTests
     }
 
     [Fact]
+    public void V2_profiles_migrate_to_v3_with_safe_deck_defaults()
+    {
+        using var dir = new TempDir();
+        var path = dir.File("devices.json");
+        File.WriteAllText(path, """{ "SchemaVersion": 2, "Devices": [ { "DeviceId": "A", "DisplayName": "T", "PreferredMode": "Monitor", "AutoStartWhenDiscovered": false, "ProfileVersion": 2 } ] }""");
+        var p = Assert.Single(new DeviceProfileStore(path).GetAll());
+        Assert.Equal(DeviceProfile.CurrentVersion, p.ProfileVersion);
+        Assert.False(p.AutoStartWhenDiscovered);   // v1→v2 kuralı v2 profillere tekrar uygulanmaz
+        Assert.False(p.CanEditDeck);
+        Assert.Null(p.DeckProfileId);
+        Assert.Contains("\"SchemaVersion\": 3", File.ReadAllText(path));
+    }
+
+    [Fact]
     public void Returned_profiles_are_copies()
     {
         using var dir = new TempDir();

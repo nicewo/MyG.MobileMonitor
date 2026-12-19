@@ -37,6 +37,9 @@
         <Style x:Key="Hint" TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource SubText}"/><Setter Property="FontSize" Value="12"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
         <Style x:Key="Field" TargetType="TextBox" BasedOn="{StaticResource Input}"><Setter Property="Height" Value="38"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
         <Style x:Key="SoftButton" TargetType="Button" BasedOn="{StaticResource GhostBtn}"><Setter Property="MinHeight" Value="34"/><Setter Property="Padding" Value="11,6"/></Style>
+        <Style x:Key="ModeChip" TargetType="Button" BasedOn="{StaticResource GhostBtn}"><Setter Property="MinHeight" Value="26"/><Setter Property="Padding" Value="11,3"/><Setter Property="FontSize" Value="11"/><Setter Property="Margin" Value="0,0,6,0"/><Setter Property="Foreground" Value="{StaticResource SubText}"/></Style>
+        <Style x:Key="ModeChipMonitor" TargetType="Button" BasedOn="{StaticResource ModeChip}"><Style.Triggers><DataTrigger Binding="{Binding IsMonitorMode}" Value="True"><Setter Property="Background" Value="{StaticResource Blue}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger></Style.Triggers></Style>
+        <Style x:Key="ModeChipDeck" TargetType="Button" BasedOn="{StaticResource ModeChip}"><Style.Triggers><DataTrigger Binding="{Binding IsDeckMode}" Value="True"><Setter Property="Background" Value="{StaticResource Blue}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger></Style.Triggers></Style>
     </Window.Resources>
 
     <Border x:Name="RootBorder" BorderBrush="{StaticResource CardBorder}" BorderThickness="1">
@@ -200,6 +203,10 @@
                                                                 <DataTrigger Binding="{Binding State}" Value="NeedsAttention"><Setter Property="Foreground" Value="{StaticResource Orange}"/></DataTrigger>
                                                             </Style.Triggers></Style></TextBlock.Style>
                                                     </TextBlock>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                                        <Button Style="{StaticResource ModeChipMonitor}" Content="Monitör" Tag="{Binding}" Click="ModeMonitor_Click" ToolTip="Ek ekran: dokunma, kalem ve sanal ekran"/>
+                                                        <Button Style="{StaticResource ModeChipDeck}" Content="Deck" Tag="{Binding}" Click="ModeDeck_Click" ToolTip="Kontrol paneli: ekran yayını yok, monitör izinleri kapatılır"/>
+                                                    </StackPanel>
                                                 </StackPanel>
                                                 <WrapPanel Grid.Column="2" VerticalAlignment="Center">
                                                     <Button Style="{StaticResource SoftButton}" Content="Monitör olarak kur" Foreground="{StaticResource Blue}" Tag="{Binding}" Margin="0,0,6,0" Click="SetupMonitor_Click" Visibility="{Binding CanSetupMonitor, Converter={StaticResource BoolVis}}"/>

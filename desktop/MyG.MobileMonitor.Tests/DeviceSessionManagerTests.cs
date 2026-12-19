@@ -74,11 +74,20 @@ public sealed class DeviceSessionManagerTests
     }
 
     [Fact]
-    public async Task Deck_target_is_rejected_before_any_engine_call()
+    public async Task Monitor_to_deck_closes_stream_then_revokes_engine_access()
     {
         _engine.Devices.Add(Monitor("A", connected: true));
-        await Assert.ThrowsAsync<NotSupportedException>(() => _sm.SwitchAsync(_engine, _engine.Devices[0], DeviceMode.Monitor, DeviceMode.Deck));
-        Assert.Empty(_engine.Calls);
+        await _sm.SwitchAsync(_engine, _engine.Devices[0], DeviceMode.Monitor, DeviceMode.Deck);
+        Assert.Equal(new[] { "disconnect:A", "revoke:A" }, _engine.Calls);
+    }
+
+    [Fact]
+    public async Task Deck_to_monitor_configures_and_rolls_back_to_deck_on_failure()
+    {
+        _engine.Devices.Add(Unconfigured("A"));
+        _engine.ConfigureError = new InvalidOperationException("motor");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _sm.SwitchAsync(_engine, _engine.Devices[0], DeviceMode.Deck, DeviceMode.Monitor));
+        Assert.Equal(new[] { "configure:A" }, _engine.Calls);   // Deck zaten en düşük yetkide: geri alma motora dokunmaz
     }
 
     [Fact]

@@ -27,6 +27,22 @@ public sealed class MonitorSession : IModeSession
         d.Connected ? engine.DisconnectAsync(d.Uuid, ct) : Task.CompletedTask;
 }
 
+/// <summary>
+/// Deck: yayın motorunu kullanmaz; Deck bağlantısı motordan bağımsız DeckApiHost üzerinden kurulur. Motor tarafında
+/// en düşük yetki uygulanır: eşleşme kalır, akış izinleri ve sanal ekran kapatılır (ad, görüntü modu, do/undo korunur).
+/// Deck'e erişim izni profildeki mod (Deck) ile verilir, motor izinleriyle değil.
+/// </summary>
+public sealed class DeckSession : IModeSession
+{
+    public static readonly DeckSession Instance = new();
+    public DeviceMode Mode => DeviceMode.Deck;
+
+    public Task ActivateAsync(IEngineClient engine, PairedDevice d, CancellationToken ct = default) =>
+        IdleSession.Instance.ActivateAsync(engine, d, ct);
+
+    public Task DeactivateAsync(IEngineClient engine, PairedDevice d, CancellationToken ct = default) => Task.CompletedTask;
+}
+
 /// <summary>Kullanılmıyor: eşleşme (sertifika) kalır, tüm izinler ve sanal ekran kapatılır; cihaz akış alamaz.</summary>
 public sealed class IdleSession : IModeSession
 {
