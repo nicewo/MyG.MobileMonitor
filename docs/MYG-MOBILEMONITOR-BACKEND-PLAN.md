@@ -82,7 +82,9 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 
 **Sürücü kurulumu (yapıldı):** `UsbDkInstaller` — USB modunda "USB aksesuar bağlantısı (deneysel)" kutusu işaretlenince UsbDk yoksa kullanıcıya sorulur; onaylanırsa resmî GitHub sürümü (UsbDk 1.0.22 x64) `%ProgramData%\MyGTech\MobileMonitor\drivers` altına indirilir, sabit SHA-256 ile doğrulanır, `msiexec /qn` yönetici izniyle (UAC) kurulur. UAC reddi/iptal kutuyu geri kapatır; 3010 yeniden başlatma uyarısı verir. Ayar: `AppSettings.UsbAccessory` (varsayılan kapalı). Veri yolu henüz bağlı değil.
 
-**Adımlar:** (a) PC'de el sıkışma + cihazın 2D00 olarak döndüğünü gösteren deneme aracı, (b) Android'de aksesuar açılışı + yankı testi, (c) mux + TCP röle, (d) UDP röle + akış, (e) UI ve ayar, (f) gecikme/bant genişliği ölçümü.
+**(a) El sıkışma deneme aracı (yapıldı, cihazla doğrulanmadı):** `Services/Aoa` — `AoaProtocol` (GET_PROTOCOL → 6 dize → START, kurulum paketi, aksesuar PID tespiti, bilinen Android VID listesi; klavye/fare/disk gibi cihazlara dokunulmaz), `UsbDkNative`/`UsbDkDevice` (UsbDkHelper.dll P/Invoke: cihaz listesi, geçici ele geçirme, overlapped kontrol aktarımı, 2 sn zaman aşımı), `AoaProbe` (el sıkışma + cihazın 8 sn içinde 18D1:2D00/2D01 olarak dönmesini bekler). UI: aksesuar kutusu açıkken "Aksesuar modunu dene" düğmesi, sonucu mesajla gösterir. Kimlik: üretici "MYG TECH", model "MyG MobileMonitor", seri `MYG-<makine adı SHA-256 ilk 8>` (makine adı gönderilmez).
+
+**Adımlar:** ~~(a)~~ PC'de el sıkışma + cihazın 2D00 olarak döndüğünü gösteren deneme aracı, (b) Android'de aksesuar açılışı + yankı testi, (c) mux + TCP röle, (d) UDP röle + akış, (e) UI ve ayar, (f) gecikme/bant genişliği ölçümü.
 
 ## Test
 

@@ -96,6 +96,7 @@ public partial class MainWindow : Window
         UsbStatusText.Visibility = string.IsNullOrEmpty(usbText) ? Visibility.Collapsed : Visibility.Visible;
         RefreshButton.IsEnabled = s == EngineState.Running;
         UsbDebugBox.Visibility = UsbAccessoryBox.Visibility = _c.Settings.IsUsbMode ? Visibility.Visible : Visibility.Collapsed;
+        UpdateAoaProbeVisibility();
         UpdateDiscoveredHint();
 
         if (_c.Warning is null)
@@ -340,6 +341,26 @@ public partial class MainWindow : Window
         }
         _c.Settings.UsbAccessory = on;
         _c.Settings.Save();
+        UpdateAoaProbeVisibility();
+    }
+
+    void UpdateAoaProbeVisibility() =>
+        AoaProbeButton.Visibility = _c.Settings.IsUsbMode && UsbAccessoryBox.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+    async void AoaProbe_Click(object sender, RoutedEventArgs e)
+    {
+        AoaProbeButton.IsEnabled = false;
+        var old = AoaProbeButton.Content;
+        AoaProbeButton.Content = "Deneniyor…";
+        string report;
+        try
+        {
+            var ver = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0";
+            report = await Task.Run(() => MyG.MobileMonitor.Services.Aoa.AoaProbe.RunAsync(ver));
+        }
+        catch (Exception ex) { report = ex.Message; }
+        finally { AoaProbeButton.Content = old; AoaProbeButton.IsEnabled = true; }
+        MessageBox.Show(this, report, "USB aksesuar denemesi", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     void AutoStartBox_Click(object sender, RoutedEventArgs e)
