@@ -192,7 +192,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="&#x25CF  DISCOVERY"
+            android:text="&#x25CF;  DISCOVERY"
             android:textColor="@color/myg_blue"
             android:textSize="9sp"
             android:textStyle="bold"
