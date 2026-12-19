@@ -813,9 +813,24 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
 
     private boolean bindingDisplayOptions;
 
+    /** Deck paneli: motor (yayın) gerekmez; PC'deki Deck sunucusuna pinli sertifika + eşleştirme kimliğiyle bağlanır. */
+    private void openDeck() {
+        ComputerDetails c = computer;
+        if (c == null || c.serverCert == null || c.activeAddress == null) {
+            Toast.makeText(this, R.string.myg_deck_not_ready, Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            startActivity(com.limelight.deck.DeckActivity.intent(this, c.uuid, c.name, c.activeAddress.address, c.serverCert));
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.myg_deck_not_ready, Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void setupMygPanel() {
         findViewById(R.id.mygStartButton).setOnClickListener(v -> startPrimaryApp());
         findViewById(R.id.mygAllSettings).setOnClickListener(v -> startActivity(new Intent(this, StreamSettings.class)));
+        findViewById(R.id.mygDeckButton).setOnClickListener(v -> openDeck());
         findViewById(R.id.mygDisplaySummaryRow).setOnClickListener(v -> setDisplayOptionsExpanded(
                 findViewById(R.id.mygDisplayOptions).getVisibility() != View.VISIBLE));
         applyMygBodyOrientation(getResources().getConfiguration());

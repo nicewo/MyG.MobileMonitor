@@ -804,6 +804,8 @@
     <string name="myg_display_vd">Sanal ekran (ek monitör)</string>
     <string name="myg_display_vd_hint">Açıkken PC\'de bu cihaz için ayrı bir ek ekran oluşturulur.</string>
     <string name="myg_display_all_settings">Tüm yayın ayarları</string>
+    <string name="myg_deck_open">Deck paneli (PC\'de Deck modu gerekir)</string>
+    <string name="myg_deck_not_ready">PC bilgisi henüz yüklenmedi ya da PC eşleşmemiş.</string>
     <string name="myg_display_profile_locked">Aktif profil (%1$s) bu ayarları belirliyor. Değiştirmek için profili kapatın ya da düzenleyin.</string>
     <string name="myg_start_monitor">Monitörü başlat</string>
     <string name="myg_resume_monitor">Monitöre dön</string>

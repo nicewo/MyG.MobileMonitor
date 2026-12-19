@@ -130,6 +130,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".deck.DeckActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AppCompat.NoActionBar"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity
             android:name=".AppView"
             android:resizeableActivity="true"
             android:enableOnBackInvokedCallback="true"

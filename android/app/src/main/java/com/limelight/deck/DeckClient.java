@@ -1,0 +1,246 @@
+package com.limelight.deck;
+
+import android.os.Handler;
+import android.os.Looper;
+
+import com.limelight.nvstream.http.LimelightCryptoProvider;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.net.Socket;
+import java.security.KeyStore;
+import java.security.Principal;
+import java.security.PrivateKey;
+import java.security.SecureRandom;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+
+import javax.net.ssl.KeyManager;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509ExtendedKeyManager;
+import javax.net.ssl.X509TrustManager;
+
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
+
+/**
+ * PC'deki DeckApiHost istemcisi. Güven: yalnız eşleştirmede pinlenen PC sertifikası kabul edilir (CA zinciri ya da
+ * ad doğrulaması yok); kimlik: uygulamanın eşleştirme istemci sertifikası (karşılıklı TLS). Cihaz kimliği mesajda
+ * gönderilmez, PC sertifikadan bulur. Oturum: session.hello → session.ready → profile.get; 30 sn'de bir ping.
+ * Bağlantı koparsa artan aralıkla yeniden dener. Geri çağrılar ana iş parçacığında gelir.
+ */
+public final class DeckClient {
+    public static final int PORT = 48020;
+    public static final int PROTOCOL_VERSION = 1;
+    private static final long PING_MS = 30_000;
+    private static final long[] BACKOFF_MS = {2_000, 5_000, 10_000, 30_000};
+
+    public interface Listener {
+        void onStatus(String status, boolean connected);
+        void onReady(JSONObject ready);
+        void onProfile(JSONObject profile);
+        void onError(String code, String message);
+    }
+
+    private final OkHttpClient http;
+    private final String url;
+    private final String appVersion;
+    private final String screenClass;
+    private final Listener listener;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private WebSocket socket;
+    private boolean running;
+    private int attempt;
+
+    private final Runnable pinger = new Runnable() {
+        @Override public void run() {
+            if (socket != null) send("ping", new JSONObject());
+            main.postDelayed(this, PING_MS);
+        }
+    };
+
+    private final Runnable reconnect = this::open;
+
+    public DeckClient(String address, X509Certificate pinnedServerCert, LimelightCryptoProvider crypto,
+                      String appVersion, String screenClass, Listener listener) throws Exception {
+        String host = address.contains(":") && !address.startsWith("[") ? "[" + address + "]" : address;
+        this.url = "wss://" + host + ":" + PORT + "/deck/v1";
+        this.appVersion = appVersion;
+        this.screenClass = screenClass;
+        this.listener = listener;
+
+        X509TrustManager pinned = new X509TrustManager() {
+            @Override public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                throw new CertificateException("İstemci doğrulaması yapılmaz");
+            }
+            @Override public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+                if (chain == null || chain.length == 0 || !chain[0].equals(pinnedServerCert))
+                    throw new CertificateException("PC sertifikası eşleşmiyor");
+            }
+            @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+        };
+        KeyManager identity = new X509ExtendedKeyManager() {
+            @Override public String chooseClientAlias(String[] keyType, Principal[] issuers, Socket socket) { return "client"; }
+            @Override public String chooseEngineClientAlias(String[] keyType, Principal[] issuers, SSLEngine engine) { return "client"; }
+            @Override public X509Certificate[] getCertificateChain(String alias) { return new X509Certificate[]{crypto.getClientCertificate()}; }
+            @Override public PrivateKey getPrivateKey(String alias) { return crypto.getClientPrivateKey(); }
+            @Override public String[] getClientAliases(String keyType, Principal[] issuers) { return new String[]{"client"}; }
+            @Override public String chooseServerAlias(String keyType, Principal[] issuers, Socket socket) { return null; }
+            @Override public String[] getServerAliases(String keyType, Principal[] issuers) { return null; }
+        };
+        SSLContext tls = SSLContext.getInstance("TLS");
+        tls.init(new KeyManager[]{identity}, new TrustManager[]{pinned}, new SecureRandom());
+
+        http = new OkHttpClient.Builder()
+                .sslSocketFactory(tls.getSocketFactory(), pinned)
+                // IP adresiyle bağlanılır; ad yerine pinli sertifikanın kendisi doğrulanır
+                .hostnameVerifier((hostname, session) -> {
+                    try {
+                        Certificate[] peer = session.getPeerCertificates();
+                        return peer.length > 0 && peer[0].equals(pinnedServerCert);
+                    } catch (SSLPeerUnverifiedException e) {
+                        return false;
+                    }
+                })
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(0, TimeUnit.MILLISECONDS)
+                .pingInterval(20, TimeUnit.SECONDS)
+                .proxy(java.net.Proxy.NO_PROXY)
+                .build();
+    }
+
+    public void start() {
+        if (running) return;
+        running = true;
+        attempt = 0;
+        open();
+    }
+
+    public void stop() {
+        running = false;
+        main.removeCallbacks(pinger);
+        main.removeCallbacks(reconnect);
+        if (socket != null) {
+            send("session.close", object("reason", "İstemci kapattı"));
+            socket.close(1000, "Kapatıldı");
+            socket = null;
+        }
+    }
+
+    private void open() {
+        if (!running) return;
+        listener.onStatus("Bağlanıyor…", false);
+        socket = http.newWebSocket(new Request.Builder().url(url).build(), new WebSocketListener() {
+            @Override public void onOpen(WebSocket ws, Response response) {
+                main.post(() -> {
+                    if (ws != socket) return;
+                    JSONObject hello = new JSONObject();
+                    try {
+                        hello.put("protocolVersion", PROTOCOL_VERSION);
+                        hello.put("appVersion", appVersion);
+                        hello.put("screenClass", screenClass);
+                    } catch (JSONException ignored) { }
+                    send("session.hello", hello);
+                });
+            }
+            @Override public void onMessage(WebSocket ws, String text) {
+                main.post(() -> { if (ws == socket) handle(text); });
+            }
+            @Override public void onClosing(WebSocket ws, int code, String reason) {
+                ws.close(1000, null);
+            }
+            @Override public void onClosed(WebSocket ws, int code, String reason) {
+                main.post(() -> dropped(ws, reason == null || reason.isEmpty() ? "Bağlantı kapandı" : reason));
+            }
+            @Override public void onFailure(WebSocket ws, Throwable t, Response response) {
+                String why = response != null && response.code() == 403
+                        ? "PC bu cihazı Deck olarak kabul etmedi (PC'de cihazı Deck moduna alın)"
+                        : "PC'ye ulaşılamadı";
+                main.post(() -> dropped(ws, why));
+            }
+        });
+    }
+
+    private void dropped(WebSocket ws, String why) {
+        if (ws != socket) return;
+        socket = null;
+        main.removeCallbacks(pinger);
+        if (!running) return;
+        long delay = BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)];
+        listener.onStatus(why + " · " + (delay / 1000) + " sn sonra yeniden denenecek", false);
+        main.postDelayed(reconnect, delay);
+    }
+
+    private void handle(String text) {
+        try {
+            JSONObject e = new JSONObject(text);
+            JSONObject payload = e.optJSONObject("payload");
+            switch (e.optString("type")) {
+                case "session.ready":
+                    attempt = 0;
+                    listener.onStatus("Bağlı", true);
+                    listener.onReady(payload);
+                    main.removeCallbacks(pinger);
+                    main.postDelayed(pinger, PING_MS);
+                    send("profile.get", object("profileId", JSONObject.NULL));
+                    break;
+                case "profile.snapshot":
+                case "profile.changed":
+                    if (payload != null && payload.optJSONObject("profile") != null) listener.onProfile(payload.getJSONObject("profile"));
+                    break;
+                case "error":
+                    if (payload != null) listener.onError(payload.optString("code"), payload.optString("message"));
+                    break;
+                default:
+                    break;   // pong ve bilinmeyen tipler
+            }
+        } catch (JSONException ignored) {
+            // PC'den bozuk mesaj gelmez; gelirse yok sayılır
+        }
+    }
+
+    private void send(String type, JSONObject payload) {
+        if (socket == null) return;
+        try {
+            JSONObject e = new JSONObject();
+            e.put("version", PROTOCOL_VERSION);
+            e.put("messageId", UUID.randomUUID().toString());
+            e.put("type", type);
+            e.put("timestampUtc", utcNow());
+            e.put("payload", payload);
+            socket.send(e.toString());
+        } catch (JSONException ignored) { }
+    }
+
+    private static JSONObject object(String key, Object value) {
+        JSONObject o = new JSONObject();
+        try { o.put(key, value); } catch (JSONException ignored) { }
+        return o;
+    }
+
+    private static String utcNow() {
+        SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+        f.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return f.format(new Date());
+    }
+
+    /** Ekran sınıfı: en kısa kenar >= 600dp tablet; değilse yönlendirmeye göre telefon dikey/yatay. */
+    public static String screenClassOf(android.content.res.Configuration c) {
+        if (c.smallestScreenWidthDp >= 600) return "tablet";
+        return c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? "phoneLandscape" : "phonePortrait";
+    }
+}
