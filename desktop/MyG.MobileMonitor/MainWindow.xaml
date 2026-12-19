@@ -185,14 +185,14 @@
                                     </DataTemplate></ItemsControl.ItemTemplate>
                                 </ItemsControl></ScrollViewer>
                             </Grid>
-                            <DockPanel Grid.Row="3" Margin="0,12,0,0">
-                                <Button Style="{StaticResource LinkButton}" Content="Kayıtları aç" Foreground="{StaticResource SubText}" Click="LogLink_Click"/>
-                                <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Uygulamadan çık" Foreground="#FF9A9E" Click="OnExitClick" ToolTip="Paylaşımı ve motoru kapatır"/>
-                            </DockPanel>
                         </Grid>
                     </Border>
                 </Grid>
-                <TextBlock Grid.Row="3" Text="MYG TECH  ·  LOCAL CONTROL  ·  SECURE BY DESIGN" Foreground="#596471" FontSize="9" Margin="2,12,0,0"/>
+                <DockPanel Grid.Row="3" Margin="2,10,0,0" LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Left" Text="MYG TECH  ·  LOCAL CONTROL  ·  SECURE BY DESIGN" Foreground="#596471" FontSize="9" VerticalAlignment="Center"/>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Tamamen kapat" Foreground="#FF9A9E" Click="OnExitClick" ToolTip="Paylaşımı, motoru ve tüm servisleri kapatır" Margin="16,0,0,0"/>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource LinkButton}" Content="Kayıtları aç" Foreground="{StaticResource SubText}" Click="LogLink_Click"/>
+                </DockPanel>
             </Grid>
             <Border x:Name="ClosingOverlay" Grid.RowSpan="2" Background="#CC15181C" Visibility="Collapsed">
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"><ProgressBar IsIndeterminate="True" Width="190" Height="3" Foreground="{StaticResource Blue}"/><TextBlock Text="Paylaşım kapatılıyor…" FontSize="15" HorizontalAlignment="Center" Margin="0,14,0,0"/></StackPanel>
