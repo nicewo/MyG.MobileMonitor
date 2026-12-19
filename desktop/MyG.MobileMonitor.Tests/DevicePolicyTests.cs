@@ -226,3 +226,16 @@ public sealed class UsbDebugSettingTests
     [Fact]
     public void Usb_debug_setup_is_off_by_default() => Assert.False(new MyG.MobileMonitor.Services.AppSettings().UsbDebugSetup);
 }
+
+public sealed class AppSettingsMigrationTests
+{
+    [Theory]
+    [InlineData("""{ "ConnectionMode": "usb" }""", true)]                          // eski USB kullanıcısı: davranış korunur
+    [InlineData("""{ "ConnectionMode": "wifi" }""", false)]
+    [InlineData("""{ "ConnectionMode": "usb", "UsbDebugSetup": false }""", false)] // kullanıcı kapattıysa kapalı kalır
+    public void Old_usb_installs_keep_adb_setup(string json, bool expected) =>
+        Assert.Equal(expected, MyG.MobileMonitor.Services.AppSettings.FromJson(json).UsbDebugSetup);
+
+    [Fact]
+    public void Charge_overlay_is_off_by_default() => Assert.False(new MyG.MobileMonitor.Services.AppSettings().ShowChargeOverlay);
+}

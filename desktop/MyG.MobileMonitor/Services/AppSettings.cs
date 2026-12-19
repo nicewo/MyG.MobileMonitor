@@ -32,8 +32,20 @@ public sealed class AppSettings
     /// <summary>Eski sürüm kaydı; artık güven kaynağı değil (bkz. DeviceProfile.UsbSerial). Dosya uyumluluğu için duruyor.</summary>
     public List<string> UsbPairedSerials { get; set; } = new();
 
-    /// <summary>USB ile takılı telefonun şarj gücünü masaüstünde (saatin üstünde) göster.</summary>
-    public bool ShowChargeOverlay { get; set; } = true;
+    /// <summary>USB ile takılı telefonun şarj gücünü masaüstünde (saatin üstünde) göster. adb kullanır; varsayılan kapalı.</summary>
+    public bool ShowChargeOverlay { get; set; }
+
+    /// <summary>
+    /// Ayar dosyasını okur. Geçiş: <see cref="UsbDebugSetup"/> alanı olmayan (eski sürüm) dosyada USB modu
+    /// kullanılıyorsa adb ile kurulum açık kabul edilir; mevcut USB tabletleri güncellemeden sonra da bağlanır.
+    /// </summary>
+    public static AppSettings FromJson(string json)
+    {
+        var s = JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
+        if (System.Text.Json.Nodes.JsonNode.Parse(json) is System.Text.Json.Nodes.JsonObject o && !o.ContainsKey(nameof(UsbDebugSetup)) && s.IsUsbMode)
+            s.UsbDebugSetup = true;
+        return s;
+    }
 
     public static AppSettings Load()
     {
@@ -41,7 +53,7 @@ public sealed class AppSettings
         try
         {
             if (File.Exists(SettingsFile))
-                return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new AppSettings();
+                return FromJson(File.ReadAllText(SettingsFile));
         }
         catch { /* bozuk dosya: varsayılanla devam */ }
         return new AppSettings();

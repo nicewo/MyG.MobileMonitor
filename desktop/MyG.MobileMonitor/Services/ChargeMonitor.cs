@@ -34,7 +34,6 @@ public sealed class ChargeMonitor
 
     const string Script =
         "d=/sys/class/power_supply/battery; " +
-        "su -c 'f=/sys/class/power_supply/battery/batt_high_current_usb; [ -f $f ] && echo 1 > $f' >/dev/null 2>&1; " +
         "m=$(getprop ro.product.model | tr ' ' '_'); " +
         // Port tipi: önce standart usb_type ("[SDP] DCP CDP"), sonra Samsung kablo kodu (battery/online), sonra usb/type
         """pt() { u=$(cat /sys/class/power_supply/*/usb_type 2>/dev/null | sed -n 's/.*\[\([A-Z_]*\)\].*/\1/p' | grep -vi unknown | head -1); [ -n "$u" ] && { echo $u; return; }; """ +
