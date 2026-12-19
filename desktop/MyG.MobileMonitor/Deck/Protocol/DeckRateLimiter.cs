@@ -21,7 +21,7 @@ public sealed class DeckRateLimiter(TimeProvider time, double capacity = 20, dou
     public static double CostOf(string type) => type switch
     {
         DeckMessageTypes.ProfileUpdate => 5,
-        DeckMessageTypes.ProfileList or DeckMessageTypes.ProfileGet => 2,
+        DeckMessageTypes.ProfileList or DeckMessageTypes.ProfileGet or DeckMessageTypes.TelemetrySubscribe => 2,
         _ => 1,
     };
 

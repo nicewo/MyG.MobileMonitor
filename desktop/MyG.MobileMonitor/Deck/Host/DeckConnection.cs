@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using System.Security.Cryptography.X509Certificates;
 using MyG.MobileMonitor.Deck.Protocol;
+using MyG.MobileMonitor.Deck.Telemetry;
 
 namespace MyG.MobileMonitor.Deck.Host;
 
@@ -23,15 +24,22 @@ public sealed class DeckConnection : IDisposable
     readonly ReplayGuard _replay;
     readonly DeckRateLimiter _rate;
     readonly SemaphoreSlim _send = new(1, 1);
+    readonly TelemetryCollector? _telemetry;
+    readonly object _subGate = new();
+    readonly HashSet<string> _subs = new(StringComparer.Ordinal);
+    readonly Dictionary<string, (string Status, double? Value)> _lastSent = new(StringComparer.Ordinal);
+    bool _demand;
     bool _ready;
     int _errors;
+    public const int MaxSubscriptions = 32;
 
     public DeckPrincipal Principal { get; private set; }
     public DeckScreenClass ScreenClass { get; private set; }
 
     public DeckConnection(WebSocket ws, DeckPrincipal principal, X509Certificate cert, DeckDeviceAuthorizer auth, DeckProfileStore profiles,
-        TimeProvider time, TimeSpan idleTimeout, Action<string> log)
+        TimeProvider time, TimeSpan idleTimeout, Action<string> log, TelemetryCollector? telemetry = null)
     {
+        _telemetry = telemetry;
         _ws = ws; Principal = principal; _cert = cert; _auth = auth; _profiles = profiles; _time = time; _idle = idleTimeout; _log = log;
         _replay = new ReplayGuard(time);
         _rate = new DeckRateLimiter(time);
@@ -137,6 +145,9 @@ public sealed class DeckConnection : IDisposable
             case DeckMessageTypes.ProfileUpdate:
                 await UpdateAsync(e);
                 break;
+            case DeckMessageTypes.TelemetrySubscribe:
+                await SubscribeAsync(e);
+                break;
             default:
                 throw new DeckProtocolException(DeckErrorCodes.UnknownType, $"Desteklenmeyen tip: '{e.Type}'.", e.MessageId);
         }
@@ -168,6 +179,58 @@ public sealed class DeckConnection : IDisposable
             default:
                 throw new DeckProtocolException(DeckErrorCodes.NotFound, "Profil bulunamadı.", e.MessageId);
         }
+    }
+
+    async Task SubscribeAsync(DeckEnvelope e)
+    {
+        var ids = DeckCodec.ReadPayload<TelemetrySubscribe>(e).Metrics;
+        if (ids.Count > MaxSubscriptions) throw new DeckProtocolException(DeckErrorCodes.BadRequest, $"En çok {MaxSubscriptions} ölçüme abone olunabilir.", e.MessageId);
+        foreach (var id in ids)
+            if (id is null || !TelemetryMetrics.IsKnown(id))
+                throw new DeckProtocolException(DeckErrorCodes.BadRequest, $"Bilinmeyen ölçüm: '{id}'.", e.MessageId);
+
+        TelemetrySnapshot snap;
+        lock (_subGate)
+        {
+            _subs.Clear();
+            foreach (var id in ids) _subs.Add(id);
+            _lastSent.Clear();
+            SetDemand(_subs.Count > 0);
+            var states = _telemetry is null
+                ? _subs.Select(id => (MetricSample.Unavailable(id), (IReadOnlyList<double?>)[])).ToList()
+                : _telemetry.Snapshot(_subs);
+            foreach (var (cur, _) in states) _lastSent[cur.Id] = (cur.Status, cur.Value);
+            snap = new TelemetrySnapshot(
+                _telemetry is null || _telemetry.Interval == Timeout.InfiniteTimeSpan ? 0 : (int)_telemetry.Interval.TotalMilliseconds,
+                states.Select(s => new TelemetryMetricState(s.Item1.Id, TelemetryMetrics.UnitOf(s.Item1.Id), s.Item1.Status, s.Item1.Value, s.Item2.ToList())).ToList());
+        }
+        await SendAsync(DeckMessageTypes.TelemetrySnapshot, snap, e.MessageId);
+    }
+
+    void SetDemand(bool on)
+    {
+        if (_telemetry is null || on == _demand) return;
+        _demand = on;
+        if (on) _telemetry.AddDemand(); else _telemetry.RemoveDemand();
+    }
+
+    /// <summary>Toplayıcının her örneğinde: abone olunan ve değişen değerler <c>telemetry.delta</c> olarak gönderilir.</summary>
+    public Task OnSampledAsync(IReadOnlyList<MetricSample> samples)
+    {
+        List<TelemetryValue> changed;
+        lock (_subGate)
+        {
+            if (!_ready || _subs.Count == 0) return Task.CompletedTask;
+            changed = new();
+            foreach (var m in samples)
+            {
+                if (!_subs.Contains(m.Id)) continue;
+                if (_lastSent.TryGetValue(m.Id, out var last) && last.Status == m.Status && last.Value == m.Value) continue;
+                _lastSent[m.Id] = (m.Status, m.Value);
+                changed.Add(new TelemetryValue(m.Id, m.Status, m.Value));
+            }
+        }
+        return changed.Count == 0 ? Task.CompletedTask : SafeSendAsync(DeckMessageTypes.TelemetryDelta, new TelemetryDelta(changed));
     }
 
     /// <summary>Kaydedilen değişiklik; yalnız bu cihazın profiliyse ve oturum açıksa itilir.</summary>
@@ -210,6 +273,7 @@ public sealed class DeckConnection : IDisposable
 
     public void Dispose()
     {
+        lock (_subGate) SetDemand(false);
         _ws.Dispose();
         _send.Dispose();
     }

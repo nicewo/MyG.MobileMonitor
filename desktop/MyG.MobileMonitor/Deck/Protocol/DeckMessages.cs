@@ -23,10 +23,11 @@ public static class DeckMessageTypes
     public const string ProfileList = "profile.list", ProfileListResult = "profile.list.result";
     public const string ProfileGet = "profile.get", ProfileUpdate = "profile.update";
     public const string ProfileSnapshot = "profile.snapshot", ProfileChanged = "profile.changed";
+    public const string TelemetrySubscribe = "telemetry.subscribe", TelemetrySnapshot = "telemetry.snapshot", TelemetryDelta = "telemetry.delta";
 
     /// <summary>İstemcinin gönderebileceği tipler; diğerleri <see cref="DeckErrorCodes.UnknownType"/> ile reddedilir.</summary>
     public static readonly IReadOnlySet<string> FromClient = new HashSet<string>(StringComparer.Ordinal)
-        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate };
+        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe };
 }
 
 public static class DeckErrorCodes
@@ -58,6 +59,16 @@ public sealed record ProfileSnapshot(DeckProfile Profile);
 
 /// <summary>Kaydedilen değişiklik bağlı tüm istemcilere itilir.</summary>
 public sealed record ProfileChanged(DeckProfile Profile);
+
+// ---- Telemetri ----
+/// <summary>Abone olunan ölçümlerin tamamı (öncekinin yerine geçer). Boş liste aboneliği bitirir. İstemci yalnız görünür widget'larınkini ister.</summary>
+public sealed record TelemetrySubscribe(List<string> Metrics);
+public sealed record TelemetryMetricState(string Id, string Unit, string Status, double? Value, List<double?> History);
+/// <summary>Abonelik yanıtı: güncel durum + sınırlı geçmiş (eskiden yeniye, örnek aralığı <see cref="IntervalMs"/>).</summary>
+public sealed record TelemetrySnapshot(int IntervalMs, List<TelemetryMetricState> Metrics);
+public sealed record TelemetryValue(string Id, string Status, double? Value);
+/// <summary>Yalnız değişen değerler.</summary>
+public sealed record TelemetryDelta(List<TelemetryValue> Values);
 
 /// <summary>Hata. <c>conflict</c>'te <see cref="Current"/> PC'deki güncel profildir; <c>invalid</c>'de <see cref="Details"/> doğrulama hatalarıdır.</summary>
 public sealed record DeckError(string Code, string Message, List<string>? Details = null, DeckProfile? Current = null);

@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using MyG.MobileMonitor.Deck.Host;
+using MyG.MobileMonitor.Deck.Telemetry;
 using MyG.MobileMonitor.Devices;
 using MyG.MobileMonitor.Services;
 
@@ -26,6 +27,7 @@ public sealed class DeckService : IAsyncDisposable
     readonly object _logGate = new();
     DeckApiHost? _host;
     X509Certificate2? _cert;
+    TelemetryCollector? _telemetry;
 
     public DeckProfileStore Profiles { get; } = new(DeckProfileStore.DefaultPath);
     public string Status { get; private set; } = "Deck kapalı";
@@ -66,7 +68,8 @@ public sealed class DeckService : IAsyncDisposable
         try
         {
             _cert = DeckServerCertificate.Load(CertFile, KeyFile);
-            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log);
+            _telemetry = new TelemetryCollector(WindowsTelemetrySources.Create());   // yalnız abone varken örnekler
+            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry);
             host.ConnectionsChanged += () => Changed?.Invoke();
             host.Start();
             _host = host;
@@ -78,6 +81,8 @@ public sealed class DeckService : IAsyncDisposable
         {
             _cert?.Dispose();
             _cert = null;
+            _telemetry?.Dispose();
+            _telemetry = null;
             _host = null;
             Status = $"Deck başlatılamadı: {ex.Message}";
             Log(Status);
@@ -90,6 +95,8 @@ public sealed class DeckService : IAsyncDisposable
         _host = null;
         _cert?.Dispose();
         _cert = null;
+        _telemetry?.Dispose();
+        _telemetry = null;
     }
 
     /// <summary>Cihazın Deck oturumlarını kapatır (mod/izin/profil değişti ya da eşleşme kaldırıldı); istemci güncel yetkiyle yeniden bağlanır.</summary>

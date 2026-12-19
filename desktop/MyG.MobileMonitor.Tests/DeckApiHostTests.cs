@@ -7,6 +7,7 @@ using System.Text.Json;
 using MyG.MobileMonitor.Deck;
 using MyG.MobileMonitor.Deck.Host;
 using MyG.MobileMonitor.Deck.Protocol;
+using MyG.MobileMonitor.Deck.Telemetry;
 using MyG.MobileMonitor.Devices;
 using Xunit;
 
@@ -21,6 +22,15 @@ public sealed class DeckApiHostTests : IAsyncLifetime
     DeviceProfileStore _devices = null!;
     DeckProfileStore _profiles = null!;
     DeckApiHost _host = null!;
+    readonly TelemetryCollector _telemetry = new([new CpuStub()], interval: Timeout.InfiniteTimeSpan);
+
+    sealed class CpuStub : ITelemetrySource
+    {
+        public double Value = 12.5;
+        public IReadOnlyList<string> Metrics { get; } = [TelemetryMetrics.CpuUsage];
+        public IEnumerable<MetricSample> Sample() => [MetricSample.Ok(TelemetryMetrics.CpuUsage, Value)];
+        public void Reset() { }
+    }
     static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     static X509Certificate2 NewCert(string cn)
@@ -43,7 +53,7 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         _devices.Upsert(new DeviceProfile { DeviceId = "V", DisplayName = "İzleyici", PreferredMode = DeviceMode.Deck });
         _devices.Upsert(new DeviceProfile { DeviceId = "M", DisplayName = "Tablet", PreferredMode = DeviceMode.Monitor });
         _profiles = new DeckProfileStore(_dir.File("deck-profiles.json"));
-        _host = new DeckApiHost(new DeckHostOptions { BindAddress = IPAddress.Loopback, Port = 0 }, _server, new DeckDeviceAuthorizer(state, _devices), _profiles);
+        _host = new DeckApiHost(new DeckHostOptions { BindAddress = IPAddress.Loopback, Port = 0 }, _server, new DeckDeviceAuthorizer(state, _devices), _profiles, telemetry: _telemetry);
         _host.Start();
         return ValueTask.CompletedTask;
     }
@@ -51,6 +61,7 @@ public sealed class DeckApiHostTests : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         await _host.DisposeAsync();
+        _telemetry.Dispose();
         foreach (var c in new[] { _server, _deck, _viewer, _monitor, _stranger }) c.Dispose();
         _dir.Dispose();
     }
@@ -165,6 +176,36 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         Assert.Equal(["D"], _host.ConnectedDevices);
         await _host.CloseDeviceAsync("D", "Mod değişti");
         await Assert.ThrowsAnyAsync<Exception>(() => Recv(ws));
+    }
+
+    [Fact]
+    public async Task Telemetry_subscription_sends_snapshot_then_only_changes()
+    {
+        using var ws = await Connect(_viewer);
+        await Hello(ws);
+        await Recv(ws);
+        await Send(ws, "telemetry.subscribe", new { metrics = new[] { "disk.smart" } });
+        Assert.Equal("bad_request", (await Recv(ws)).GetProperty("payload").GetProperty("code").GetString());
+
+        await Send(ws, "telemetry.subscribe", new { metrics = new[] { "cpu.usage", "cpu.temperature" } });
+        var snap = (await Recv(ws)).GetProperty("payload").GetProperty("metrics");
+        Assert.Equal(("pending", "%"), (snap[0].GetProperty("status").GetString(), snap[0].GetProperty("unit").GetString()));
+        Assert.Equal("unavailable", snap[1].GetProperty("status").GetString());   // bu PC'de kaynak yok: sahte değer yok
+        Assert.True(_telemetry.IsRunning);
+
+        _telemetry.SampleNow();
+        var delta = await Recv(ws);
+        Assert.Equal("telemetry.delta", delta.GetProperty("type").GetString());
+        var v = delta.GetProperty("payload").GetProperty("values").EnumerateArray().Single();
+        Assert.Equal(("cpu.usage", 12.5), (v.GetProperty("id").GetString(), v.GetProperty("value").GetDouble()));
+
+        _telemetry.SampleNow();                       // değişmedi → delta yok
+        var pingId = await Send(ws, "ping", new { });
+        Assert.Equal(pingId, (await Recv(ws)).GetProperty("replyTo").GetString());
+
+        await Send(ws, "telemetry.subscribe", new { metrics = Array.Empty<string>() });
+        await Recv(ws);
+        Assert.False(_telemetry.IsRunning);           // abone kalmadı → toplama durdu
     }
 
     [Theory]

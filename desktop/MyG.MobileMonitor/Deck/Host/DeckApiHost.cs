@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using MyG.MobileMonitor.Deck.Protocol;
+using MyG.MobileMonitor.Deck.Telemetry;
 
 namespace MyG.MobileMonitor.Deck.Host;
 
@@ -40,14 +41,17 @@ public sealed class DeckApiHost : IAsyncDisposable
     readonly DeckProfileStore _profiles;
     readonly TimeProvider _time;
     readonly Action<string> _log;
+    readonly TelemetryCollector? _telemetry;
     readonly ConcurrentDictionary<DeckConnection, byte> _connections = new();
     readonly CancellationTokenSource _stop = new();
     TcpListener? _listener;
     Task? _acceptLoop;
 
     public DeckApiHost(DeckHostOptions options, X509Certificate2 serverCert, DeckDeviceAuthorizer auth, DeckProfileStore profiles,
-        TimeProvider? time = null, Action<string>? log = null)
+        TimeProvider? time = null, Action<string>? log = null, TelemetryCollector? telemetry = null)
     {
+        _telemetry = telemetry;
+        if (_telemetry is not null) _telemetry.Sampled += OnSampled;
         _opt = options;
         _serverCert = serverCert;
         _auth = auth;
@@ -134,7 +138,7 @@ public sealed class DeckApiHost : IAsyncDisposable
                                   $"Sec-WebSocket-Accept: {AcceptKey(key)}\r\n\r\n", hs.Token);
 
             var ws = WebSocket.CreateFromStream(ssl, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) });
-            var conn = new DeckConnection(ws, principal, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log);
+            var conn = new DeckConnection(ws, principal, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log, _telemetry);
             _connections[conn] = 0;
             handedOver = true;
             ConnectionsChanged?.Invoke();
@@ -221,6 +225,11 @@ public sealed class DeckApiHost : IAsyncDisposable
         foreach (var c in _connections.Keys) _ = c.NotifyProfileChangedAsync(p);
     }
 
+    void OnSampled(IReadOnlyList<MetricSample> samples)
+    {
+        foreach (var c in _connections.Keys) _ = c.OnSampledAsync(samples);
+    }
+
     void OnProfileDeleted(string id)
     {
         var fallback = _profiles.Resolve(null);
@@ -231,6 +240,7 @@ public sealed class DeckApiHost : IAsyncDisposable
     {
         _profiles.Changed -= OnProfileChanged;
         _profiles.Deleted -= OnProfileDeleted;
+        if (_telemetry is not null) _telemetry.Sampled -= OnSampled;
         _stop.Cancel();
         _listener?.Stop();
         await Task.WhenAll(_connections.Keys.Select(c => c.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, "Sunucu kapanıyor")));
