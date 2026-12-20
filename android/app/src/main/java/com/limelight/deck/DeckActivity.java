@@ -4,11 +4,9 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.util.Base64;
 import android.util.TypedValue;
-import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -18,6 +16,8 @@ import androidx.core.content.ContextCompat;
 import com.limelight.BuildConfig;
 import com.limelight.R;
 import com.limelight.binding.crypto.AndroidCryptoProvider;
+
+import android.content.res.Configuration;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -29,10 +29,17 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
- * Deck ekranı (Faz 5: bağlantı ve profil). Profil PC'den gelir ve son alınan hali önbellekte tutulur; bağlantı yokken
- * salt okunur gösterilir. Widget değerleri telemetri (Faz 6) gelene kadar "veri yok" olarak gösterilir, sahte değer yoktur.
+ * Deck ekranı. Profil PC'den gelir ve son alınan hali önbellekte tutulur; bağlantı yokken salt okunur gösterilir.
+ * Widget'lar profildeki ekran sınıfı yerleşimine göre ızgaraya dizilir (yerleşim yoksa sırayla otomatik), değerler
+ * PC'deki tek toplayıcıdan abonelikle gelir. Bağlantı yokken ya da PC'de kaynak yokken "veri yok" yazılır.
  */
 public class DeckActivity extends Activity implements DeckClient.Listener {
     public static final String EXTRA_UUID = "uuid", EXTRA_NAME = "name", EXTRA_ADDRESS = "address", EXTRA_CERT = "serverCert";
@@ -41,6 +48,10 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
     private TextView status;
     private LinearLayout content;
     private String uuid;
+    private final DeckTelemetry telemetry = new DeckTelemetry();
+    private final List<DeckWidgetView> widgetViews = new ArrayList<>();
+    private JSONObject currentProfile;
+    private boolean currentFromCache;
 
     public static Intent intent(Context c, String uuid, String name, String address, X509Certificate serverCert) throws Exception {
         return new Intent(c, DeckActivity.class)
@@ -87,6 +98,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
     @Override protected void onStop() { if (client != null) client.stop(); super.onStop(); }
 
     @Override public void onStatus(String s, boolean connected) {
+        if (!connected) { telemetry.markOffline(); redrawWidgets(); }
         status.setText(connected ? "● " + s : s);
         status.setTextColor(color(connected ? R.color.myg_blue : R.color.myg_subtext));
     }
@@ -96,6 +108,17 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
     @Override public void onProfile(JSONObject profile) {
         writeCache(profile);
         render(profile, false);
+        if (client != null) client.subscribe(DeckTelemetry.metricsForProfile(profile));
+    }
+
+    @Override public void onTelemetrySnapshot(JSONObject payload) { telemetry.applySnapshot(payload); redrawWidgets(); }
+    @Override public void onTelemetryDelta(JSONObject payload) { telemetry.applyDelta(payload); redrawWidgets(); }
+
+    private void redrawWidgets() { for (DeckWidgetView v : widgetViews) v.invalidate(); }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (currentProfile != null) render(currentProfile, currentFromCache);   // ekran sınıfı değişti → yerleşim değişir
     }
 
     @Override public void onError(String code, String message) {
@@ -103,7 +126,10 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
     }
 
     private void render(JSONObject profile, boolean fromCache) {
+        currentProfile = profile;
+        currentFromCache = fromCache;
         content.removeAllViews();
+        widgetViews.clear();
         JSONObject c = profile.optJSONObject("content");
         if (c == null) return;
         TextView name = text(c.optString("name") + "  ·  r" + profile.optLong("revision"), 15, R.color.myg_text);
@@ -122,44 +148,49 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
                 content.addView(text("Bu sayfada widget yok. PC'den ya da düzenleme izni olan cihazdan eklenebilir.", 12, R.color.myg_subtext));
                 continue;
             }
-            for (int j = 0; j < widgets.length(); j++) {
-                JSONObject w = widgets.optJSONObject(j);
-                if (w != null) content.addView(widgetCard(w));
-            }
+            content.addView(grid(p, widgets));
         }
     }
 
-    private LinearLayout widgetCard(JSONObject w) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color(R.color.myg_card));
-        bg.setStroke(dp(1), color(R.color.myg_card_border));
-        bg.setCornerRadius(dp(10));
-        card.setBackground(bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(8);
-        card.setLayoutParams(lp);
-        String title = w.optString("title", "");
-        TextView t = text(title.isEmpty() ? label(w.optString("type")) : title, 14, R.color.myg_text);
-        t.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        card.addView(t);
-        card.addView(text("veri yok", 12, R.color.myg_subtext));   // telemetri Faz 6
-        return card;
+    /** Sayfanın ızgarası: önce profildeki bu ekran sınıfının yerleşimi, yerleşimde olmayan widget'lar altına sırayla. */
+    private DeckGridLayout grid(JSONObject page, JSONArray widgets) {
+        String sc = DeckClient.screenClassOf(getResources().getConfiguration());
+        int cols = "phonePortrait".equals(sc) ? 4 : 8;
+        DeckGridLayout grid = new DeckGridLayout(this, cols);
+        Map<String, JSONObject> byId = new LinkedHashMap<>();
+        for (int j = 0; j < widgets.length(); j++) {
+            JSONObject w = widgets.optJSONObject(j);
+            if (w != null) byId.put(w.optString("id"), w);
+        }
+        Set<String> placed = new HashSet<>();
+        int nextRow = 0;
+        JSONObject layouts = page.optJSONObject("layouts");
+        JSONArray placements = layouts == null ? null : layouts.optJSONArray(sc);
+        for (int j = 0; placements != null && j < placements.length(); j++) {
+            JSONObject pl = placements.optJSONObject(j);
+            if (pl == null) continue;
+            JSONObject w = byId.get(pl.optString("widgetId"));
+            int col = pl.optInt("column"), row = pl.optInt("row"), cs = Math.max(1, pl.optInt("columnSpan", 1)), rs = Math.max(1, pl.optInt("rowSpan", 1));
+            if (w == null || placed.contains(w.optString("id")) || col < 0 || row < 0 || col + cs > cols) continue;
+            addWidget(grid, w, col, row, cs, rs);
+            placed.add(w.optString("id"));
+            nextRow = Math.max(nextRow, row + rs);
+        }
+        int span = 2, col = 0;   // otomatik: dikey telefonda 2, geniş ekranda 4 widget yan yana
+        for (JSONObject w : byId.values()) {
+            if (placed.contains(w.optString("id"))) continue;
+            if (col + span > cols) { col = 0; nextRow++; }
+            addWidget(grid, w, col, nextRow, span, 1);
+            col += span;
+        }
+        return grid;
     }
 
-    private static String label(String type) {
-        switch (type) {
-            case "cpu": return "CPU";
-            case "gpu": return "GPU";
-            case "ram": return "RAM";
-            case "temperature": return "Sıcaklık";
-            case "disk": return "Disk";
-            case "network": return "Ağ";
-            default: return type;
-        }
+    private void addWidget(DeckGridLayout grid, JSONObject w, int col, int row, int cs, int rs) {
+        DeckWidgetView v = new DeckWidgetView(this, w.optString("type"), w.optString("title", ""), telemetry);
+        v.setLayoutParams(new DeckGridLayout.Params(col, row, cs, rs));
+        grid.addView(v);
+        widgetViews.add(v);
     }
 
     private File cacheFile() { return new File(new File(getFilesDir(), "deck"), uuid + ".json"); }

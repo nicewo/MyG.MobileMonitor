@@ -54,6 +54,8 @@ public final class DeckClient {
         void onReady(JSONObject ready);
         void onProfile(JSONObject profile);
         void onError(String code, String message);
+        void onTelemetrySnapshot(JSONObject payload);
+        void onTelemetryDelta(JSONObject payload);
     }
 
     private final OkHttpClient http;
@@ -202,6 +204,12 @@ public final class DeckClient {
                 case "profile.changed":
                     if (payload != null && payload.optJSONObject("profile") != null) listener.onProfile(payload.getJSONObject("profile"));
                     break;
+                case "telemetry.snapshot":
+                    if (payload != null) listener.onTelemetrySnapshot(payload);
+                    break;
+                case "telemetry.delta":
+                    if (payload != null) listener.onTelemetryDelta(payload);
+                    break;
                 case "error":
                     if (payload != null) listener.onError(payload.optString("code"), payload.optString("message"));
                     break;
@@ -211,6 +219,11 @@ public final class DeckClient {
         } catch (JSONException ignored) {
             // PC'den bozuk mesaj gelmez; gelirse yok sayılır
         }
+    }
+
+    /** Görünür widget'ların ölçümlerine abone olur (tam liste; boş liste aboneliği bitirir). */
+    public void subscribe(java.util.List<String> metrics) {
+        send("telemetry.subscribe", object("metrics", new org.json.JSONArray(metrics)));
     }
 
     private void send(String type, JSONObject payload) {

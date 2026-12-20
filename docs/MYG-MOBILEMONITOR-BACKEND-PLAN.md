@@ -22,7 +22,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 3 | Profil ve politika: cihaz detay paneli (mod, otomatik başlat, yeniden bağlan, transport); `DevicePolicyService` (tüm koşullar sağlanmadan auto-start yok); USB bilinen cihaz otomatik bağlantısının profile bağlanması; sınırlı backoff | **PC tamamlandı** |
 | 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | **PC tamamlandı** |
 | 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Devam ediyor** (5.0–5.7 kod tamam; 5.7 APK CI doğrulaması ve cihazla uçtan uca deneme bekliyor) |
-| 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | **PC tamamlandı** (Android widget ızgarası bekliyor) |
+| 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | **Kod tamam** (Android CI + cihaz denemesi bekliyor) |
 | 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları | Bekliyor |
 | 8 | USB aksesuar bağlantısı (AOA): hata ayıklama ve tethering olmadan kablo; aşağıdaki tasarım | Bekliyor |
 
@@ -135,6 +135,13 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - `Deck/Telemetry/WindowsTelemetrySources.cs` (ek paket yok): CPU `GetSystemTimes` farkı; RAM `GlobalMemoryStatusEx`; ağ: çalışan, loopback/tünel olmayan bağdaştırıcı bayt sayaçlarının farkı; disk ve GPU: PDH İngilizce sayaç yolları (`PhysicalDisk(_Total)` boşta süre → etkinlik, okuma/yazma B/s; `GPU Engine(*engtype_3D)` kullanım toplamı, `GPU Adapter Memory(*)` ayrılmış bellek toplamı; Windows 10 1709+/WDDM 2, yoksa `unavailable`). **Sıcaklık: unavailable.** Windows'ta sürücü yüklemeden güvenilir CPU/GPU sıcaklığı okuyan API yok (WMI termal bölge çoğu PC'de yanlış/boş; LibreHardwareMonitor çekirdek sürücüsü ister). Sonradan isteğe bağlı sağlayıcı olarak değerlendirilecek.
 - Protokol: `telemetry.subscribe {metrics:[...]}` (tam liste, öncekinin yerine geçer; boş = abonelik biter; en çok 32; bilinmeyen kimlik `bad_request`) → `telemetry.snapshot {intervalMs, metrics:[{id, unit, status, value, history}]}`; sonra yalnız değişen değerler `telemetry.delta {values:[{id, status, value}]}`. Değerler kaynakta yuvarlanır (% 0,1; bayt tamsayı) ki gereksiz delta gitmesin.
 - Testler: tik başına tek örnek, sınırlı geçmiş, hatalı kaynak, referans sayımı ve sıfırlama, widget eşlemesi, **gerçek Windows kaynakları** (değer aralığı, sıcaklığın unavailable olması), TLS üzerinden abonelik → snapshot → delta → değişmeyende delta yok → abonelik bitince toplama durur.
+
+## Faz 6 — Android widget ızgarası
+
+- `DeckGridLayout`: sütun sayısı ekran sınıfına göre (telefon dikey 4, yatay/tablet 8), satır yüksekliği hücre genişliğinden. Profildeki o ekran sınıfının yerleşimi uygulanır; yerleşimde olmayan widget'lar altına sırayla dizilir (dikeyde 2, geniş ekranda 4 yan yana). Döndürmede yeniden yerleşir.
+- `DeckWidgetView`: native Canvas kartı: başlık, ana değer, alt satır (RAM kullanılan/toplam, GPU bellek, disk okuma/yazma, ağ yükleme, GPU sıcaklığı) ve ana ölçümün 60 örneklik çizgi grafiği (yüzdeler 0-100, diğerleri en büyük değere göre; veri olmayan aralık boş kalır).
+- `DeckTelemetry`: snapshot + delta durumu. `ok` dışında değer gösterilmez: `pending` "…", `unavailable` ve bağlantı yokken "veri yok".
+- Abonelik: profil her alındığında (bağlanınca ve `profile.changed`'de) profildeki widget'ların ölçümlerine abone olunur; ekran kapanınca (onStop) bağlantı kapanır ve PC toplamayı durdurur.
 
 ## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
 
