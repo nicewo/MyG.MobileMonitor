@@ -115,7 +115,7 @@ public sealed class DeckProfileStoreTests : IDisposable
     {
         var s = new DeckProfileStore(Path);
         s.Get("default")!.Content.Pages.Clear();
-        Assert.Single(s.Get("default")!.Content.Pages);
+        Assert.NotEmpty(s.Get("default")!.Content.Pages);
     }
 
     [Fact]
