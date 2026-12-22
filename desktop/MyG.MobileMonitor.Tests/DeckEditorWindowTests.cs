@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Windows;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MyG.MobileMonitor.Deck;
@@ -12,6 +14,15 @@ public sealed class DeckEditorWindowTests : IDisposable
     readonly TempDir _dir = new();
     public void Dispose() => _dir.Dispose();
 
+    static ResourceDictionary AppResources([CallerFilePath] string here = "")
+    {
+        var xaml = File.ReadAllText(Path.Combine(Path.GetDirectoryName(here)!, "..", "MyG.MobileMonitor", "App.xaml"));
+        const string open = "<Application.Resources>";
+        int from = xaml.IndexOf(open, StringComparison.Ordinal) + open.Length, to = xaml.IndexOf("</Application.Resources>", StringComparison.Ordinal);
+        return (ResourceDictionary)XamlReader.Parse(
+            "<ResourceDictionary xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\">" + xaml[from..to] + "</ResourceDictionary>");
+    }
+
     /// <summary>Düzenleyici hazır panelle açılır ve çizilir. MYG_SCREENSHOT_DIR verilirse PNG kaydedilir.</summary>
     [Fact]
     public void Editor_opens_with_default_panel()
@@ -19,10 +30,11 @@ public sealed class DeckEditorWindowTests : IDisposable
         Exception? error = null;
         var t = new Thread(() =>
         {
-            var app = new App();   // yalnız kaynaklar (renk/stil) için; Run çağrılmaz
-            app.InitializeComponent();
+            // App sınıfı kurulmaz: WPF onu kurar kurmaz OnStartup'ı sıraya alır ve gerçek uygulama başlar. Yalnız renk/stiller okunur
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             try
             {
+                app.Resources = AppResources();
                 var shortcuts = new DeckShortcutStore(_dir.File("s.json"));
                 shortcuts.Add(new DeckShortcut { Id = "win", Title = "Windows", Kind = DeckShortcutKind.Folder, Target = @"C:\Windows", Icon = DeckShortcutStore.ExtractIcon(@"C:\Windows") });
                 Assert.NotNull(shortcuts.Get("win")!.Icon);
@@ -53,8 +65,9 @@ public sealed class DeckEditorWindowTests : IDisposable
             finally { app.Dispatcher.InvokeShutdown(); }
         });
         t.SetApartmentState(ApartmentState.STA);
+        t.IsBackground = true;
         t.Start();
-        t.Join();
+        Assert.True(t.Join(TimeSpan.FromSeconds(60)), "Pencere 60 sn içinde açılıp kapanmadı.");
         if (error is not null) ExceptionDispatchInfo.Capture(error).Throw();
     }
 }
