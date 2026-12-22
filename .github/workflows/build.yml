@@ -6,13 +6,13 @@ name: build
 # - Motor derlemesi uzun sürer (~30-60 dk); host/ klasörünün git ağacına (submodule sürümleri dahil) göre
 #   önbelleğe alınır, yalnızca host/ değişince yeniden derlenir.
 # - main'e push'ta, son release'ten bu yana PC uygulamasını etkileyen bir dosya değiştiyse
-#   (desktop/, host/, .gitmodules) release yayınlanır. Yalnız android/ / README / CI değişikliklerinde release çıkmaz.
+#   (desktop/, host/, android/, .gitmodules) release yayınlanır. Yalnız README / CI değişikliklerinde release çıkmaz.
 # - Elle yayın: Actions → build → Run workflow (değişiklik kontrolü atlanır).
 # - Kurulu programlar açılışta bu Release'leri denetleyip kendini günceller (Velopack).
 
 on:
   push:
-    branches: [main, feature/device-management-backend, feature/android-ui-sade]
+    branches: [main, feature/device-management-backend]
   pull_request:
   workflow_dispatch:
 
