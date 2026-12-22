@@ -85,22 +85,17 @@ public class ProfilesNavigationTest {
     }
 
     @Test
-    public void clickingProfileButton_launchesProfilesActivityFromAppView() {
+    public void profilesRowInSettings_launchesProfilesActivity() {
         prepareEnvironment();
-        Intent intent = new Intent(ApplicationProvider.getApplicationContext(), AppView.class);
-        intent.putExtra("UUID", "test-uuid");
-        intent.putExtra("Name", "Test PC");
+        com.limelight.preferences.StreamSettings settings =
+                Robolectric.buildActivity(com.limelight.preferences.StreamSettings.class).setup().get();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        androidx.preference.PreferenceFragmentCompat f = (androidx.preference.PreferenceFragmentCompat)
+                settings.getSupportFragmentManager().findFragmentById(R.id.stream_settings);
+        f.findPreference("open_profiles").performClick();
 
-        ActivityController<AppView> controller = Robolectric.buildActivity(AppView.class, intent).setup();
-        AppView appView = controller.get();
-
-        ImageButton btn = appView.findViewById(R.id.profilesButton);
-        assertNotNull("profilesButton not found in AppView", btn);
-
-        btn.performClick();
-
-        Intent next = Shadows.shadowOf(appView).getNextStartedActivity();
-        assertNotNull("ProfilesActivity should be launched from AppView", next);
+        Intent next = Shadows.shadowOf(settings).getNextStartedActivity();
+        assertNotNull("ProfilesActivity should be launched from Settings", next);
         assertEquals(ProfilesActivity.class.getName(), next.getComponent().getClassName());
     }
 

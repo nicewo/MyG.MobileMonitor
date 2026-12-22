@@ -186,7 +186,7 @@
     <!-- Preferences -->
     <string name="category_general_settings">Genel Ayarlar</string>
     <string name="category_video_settings">Görüntü Ayarları</string>
-    <string name="title_resolution_list">Video çözünürlüğü</string>
+    <string name="title_resolution_list">Çözünürlük</string>
     <string name="summary_resolution_list">Görüntü netliğini artırmak için yükseltin. Düşük güçteki cihazlarda ve daha yavaş ağlarda daha iyi performans için azaltın.</string>
     <string name="title_native_res_dialog">Yerel çözünürlük uyarısı</string>
     <string name="text_native_res_dialog">Yerel çözünürlük ve/veya FPS, akış sunucusu tarafından desteklenmeyebilir. Muhtemelen ana bilgisayar için uygun bir özel ekran kipini el ile yapılandırmanız gerekecek.
@@ -196,9 +196,9 @@
 \nBilgisayarınızda özel bir çözünürlük oluşturulmasından kaynaklanan sorunlardan sorumlu değiliz.
 \n
 \nMonitörünüz gerekli ekran yapılandırmasını desteklemiyor olabilir. Eğer öyleyse, sanal bir monitör kurmayı deneyebilirsiniz. Son olarak, cihazınız veya ana bilgisayarınız belirli bir çözünürlükte veya yenileme hızında akışı desteklemiyorsa ne yazık ki şansınız kalmaz.</string>
-    <string name="title_fps_list">Video kare hızı</string>
+    <string name="title_fps_list">Yenileme hızı</string>
     <string name="summary_fps_list">Daha akıcı bir video akışı için artırın. Düşük uçlu cihazlarda daha iyi performans için azaltın.</string>
-    <string name="title_seekbar_bitrate">Video bit hızı</string>
+    <string name="title_seekbar_bitrate">Bit hızı</string>
     <string name="summary_seekbar_bitrate">Daha iyi görüntü kalitesi için artırın. Daha yavaş bağlantılarda performansı artırmak için azaltın.</string>
     <string name="title_seekbar_metered_bitrate">Kotalı ağlarda bit hızı</string>
     <string name="summary_seekbar_metered_bitrate">Yüksek bit hızı daha çok veri harcar; kotalı ağlarda düşük bit hızı daha akıcıdır.\n0 seçilirse yukarıdaki bit hızının ¼\'ü kullanılır.</string>
@@ -310,7 +310,7 @@
     <string name="summary_checkbox_disable_warnings">Akış sırasında ekrandaki bağlantı uyarı mesajlarını devre dışı bırakın</string>
     <string name="title_disable_frame_drop">Asla kare hızlarını düşürme</string>
     <string name="summary_disable_frame_drop">Bazı cihazlarda mikro kekemeliği azaltabilir ancak gecikmeyi artırabilir</string>
-    <string name="title_video_format">Çözücü ayarlarını değiştir</string>
+    <string name="title_video_format">Video kod çözücü</string>
     <string name="summary_video_format">Daha yeni çözücü bileşenleri, cihazınız destekliyorsa video bant genişliği gereksinimlerini azaltabilir. Ana yazılım veya GPU tarafından desteklenmiyorsa çözücü seçimleri göz ardı edilebilir.</string>
     <string name="title_enable_hdr">HDR etkinleştir (Deneysel)</string>
     <string name="summary_enable_hdr">Oyun ve PC GPU desteklediğinde HDR akışı gerçekleştirin. HDR, HEVC Main 10 kodlama desteğine sahip bir GPU gerektirir.</string>
@@ -360,7 +360,7 @@
     <string name="videoformat_hevcalways">HEVC tercih et</string>
     <string name="videoformat_h264always">H.264 tercih et</string>
 
-    <string name="title_frame_pacing">Video kare ilerleme hızı</string>
+    <string name="title_frame_pacing">Kare zamanlaması</string>
     <string name="summary_frame_pacing">Video gecikmesinin ve akıcılığının nasıl dengeleneceğini belirtin</string>
     <string name="pacing_warp">Warp Drive (Deneysel)</string>
     <string name="pacing_warp2">Warp 2 (Deneysel)</string>
@@ -465,29 +465,29 @@
     <string name="title_show_overlay_zoom_toggle_button">Yakınlaştırma butonunu göster</string>
     <string name="summary_show_overlay_zoom_toggle_button">Ekranın üstünde kaydır/yakınlaştır modunu açan sürüklenebilir bir buton gösterir.</string>
     <string name="title_virtual_trackpad_settings">Sanal dokunmatik yüzey ayarları</string>
-    <string name="title_quit_dialog">Geri menüsü</string>
-    <string name="summary_quit_dialog">Açıksa yayın ekranında geri tuşuna basınca seçenekler çıkar:\nekran klavyesi, performans bilgisi, dokunma modu, özel tuşlar</string>
+    <string name="title_quit_dialog">Geri tuşu menüsü</string>
+    <string name="summary_quit_dialog">Yayında geri tuşu klavye, pano, yakınlaştırma ve oturum menüsünü açar.</string>
     <string name="title_floating_button">Yüzen buton</string>
     <string name="summary_floating_button">Ekranda yüzen menü butonunu gösterir</string>
     <string name="dialog_custom_resolution">Çözünürlüğü ayarlayıp ayarlardan çıkınca geçerli olur!</string>
-    <string name="summary_custom_resolution">Özel çözünürlük ekleyin, x ile ayırın (ör. 1920x1080). Sıra dışı çözünürlükler çalışmayabilir.\nCihazın kendi çözünürlüğü değilse ekranı tam doldurmayabilir; en-boy oranı aynıysa ölçeklemeyi Uzat yapabilirsiniz.</string>
+    <string name="summary_custom_resolution">Listede olmayan bir çözünürlük ekle (ör. 1600x900).</string>
     <string name="title_custom_resolution">Özel çözünürlük</string>
-    <string name="title_auto_orientation">Otomatik yön</string>
+    <string name="title_auto_orientation">Yönü otomatik seç</string>
     <string name="summary_auto_orientation">Yayın başladığında görüntü cihazın o anki yönüne göre açılır.</string>
     <string name="title_import_special_button">Özel tuşları içe aktar</string>
     <string name="summary_import_special_button">Geri menüsünde ve özel tuşlarda kullanılır.\nNot: İçe aktarma mevcut ayarın üzerine yazar, önce yedek alın.</string>
     <string name="summary_share_performance_logs">Performans kaydınızı paylaşın</string>
     <string name="title_share_performance_logs_button">Performans kaydını paylaş</string>
     <string name="title_software_update">Yazılım güncelleme</string>
-    <string name="summary_software_update">MyG Tech sürümü - en yeni sürüm için GitHub Releases sayfasına gidin</string>
+    <string name="summary_software_update">Sürümler ve yayın notları GitHub Releases sayfasında</string>
     <string name="title_follow_update">Güncellemeleri takip et</string>
     <string name="summary_follow_update">MyG MobileMonitor güncellemelerini Obtainium ile takip edin</string>
     <string name="title_special_key_layout">Özel tuş düzeni</string>
-    <string name="title_show_virtual_key">Ekranda sanal tuşları göster</string>
-    <string name="summary_show_virtual_key">Dokunmatik ekranda sanal özel tuş katmanı gösterir.\nSaydamlık yukarıdaki ekran kumandasıyla ortaktır.</string>
+    <string name="title_show_virtual_key">Ekranda özel tuşlar</string>
+    <string name="summary_show_virtual_key">Kendi kısayol tuşlarını yayın ekranına yerleştirirsin. Düzeni Gelişmiş ayarlar\'da.</string>
     <string name="title_default_layout_scheme">Varsayılan düzen profili</string>
     <string name="summary_default_layout_scheme">Her düzen profili başta aynıdır (keyboards.json dosyasından); silip düzenleyebilirsiniz</string>
-    <string name="summary_vibrate_keyboard">Ekrandaki butona basınca cihaz titrer. Ekran kumandası butonlarında da geçerlidir.</string>
+    <string name="summary_vibrate_keyboard">Ekrandaki özel tuşa basınca cihaz titrer.</string>
     <string name="title_square_buttons">Normal butonlar kare</string>
     <string name="summary_square_buttons">Sanal butonlar kare olur; varsayılanda yuvarlaktır.</string>
     <string name="title_reset_keyboard_layout">Sanal klavye düzenini sıfırla</string>
@@ -752,7 +752,7 @@
     <string name="summary_checkbox_full_screen">Sistem çubuklarını gizler</string>
     <!-- MyG MobileMonitor battery saver -->
     <string name="title_checkbox_battery_saver">Pil koruma</string>
-    <string name="summary_checkbox_battery_saver" formatted="false">Tablet şarjda değilse ya da şarj aleti tüketime yetmiyorsa, pil %40\'ın altına inince yayın ekranının parlaklığını kademeli olarak kısar (%60, %35, %15\'te en düşük). Şarj yetişince eski haline döner.</string>
+    <string name="summary_checkbox_battery_saver" formatted="false">Pil azalıp şarj yetmeyince yayın ekranını kademeli kısar.</string>
     <string name="title_checkbox_battery_saver_30fps">Pil kritikken 30 FPS</string>
     <string name="summary_checkbox_battery_saver_30fps" formatted="false">Pil %15\'in altında ve şarj olmuyorsa sonraki bağlantı 30 FPS ile kurulur. Duran içerik aynı görünür, hızlı fare hareketi biraz daha az akıcı olur.</string>
     <string name="battery_saver_critical_toast">Pil kritik (%%%1$d): ekran kısıldı. Daha güçlü bir şarj aleti takın.</string>
@@ -793,7 +793,7 @@
     <string name="myg_conn_badge_active">Monitör aktif</string>
     <string name="myg_conn_badge_vd_missing">Sürücü yok</string>
     <string name="myg_conn_vd_missing">PC\'de sanal ekran sürücüsü hazır değil</string>
-    <string name="myg_display_title">Ekran ayarları</string>
+    <string name="myg_display_title">Görüntü</string>
     <string name="myg_display_resolution">Çözünürlük</string>
     <string name="myg_display_fps">Yenileme hızı</string>
     <string name="myg_display_orientation">Ekran yönü</string>
@@ -811,5 +811,37 @@
     <string name="myg_resume_monitor">Monitöre dön</string>
     <string name="myg_screens_title">Sanal ekranlar</string>
     <string name="myg_no_screen">PC\'den ekran listesi henüz alınmadı.</string>
+    <string name="myg_back">Geri</string>
+    <string name="myg_mode_question">Bu cihazı nasıl kullanmak istersin?</string>
+    <string name="myg_mode_monitor">Ek monitör</string>
+    <string name="myg_mode_monitor_desc">PC\'ye yeni bir ekran ekler. Pencereleri buraya sürüklersin.</string>
+    <string name="myg_mode_deck">Deck paneli</string>
+    <string name="myg_mode_deck_desc">CPU, GPU, RAM, disk ve ağı canlı gösterir.</string>
+    <string name="myg_res_native">Bu ekran</string>
+    <string name="myg_open_deck">Deck\'i aç</string>
+    <string name="myg_quit_session">Oturumu kapat</string>
+    <string name="myg_preparing">Hazırlanıyor…</string>
+    <string name="myg_deck_info_title">Deck hakkında</string>
+    <string name="myg_deck_info">Ekran yayını yapılmaz, PC\'nin değerleri doğrudan bu cihazda gösterilir. Paneldeki kutular PC\'deki Deck profilinden gelir.</string>
+    <string name="myg_note_pc_in_monitor">Bu cihaz PC\'de Monitör modunda. Deck için PC\'deki Kontrol Merkezi\'nde bu cihazda Deck\'i seç.</string>
+    <string name="myg_note_pc_not_monitor">Bu cihaz PC\'de Monitör olarak ayarlı değil. PC\'deki Kontrol Merkezi\'nde bu cihazda Monitör\'ü seç.</string>
+    <string name="myg_note_driver">PC\'de sanal ekran sürücüsü hazır değil. MyG MobileMonitor\'u PC\'de açıp sürücüyü kur.</string>
+    <string name="myg_cat_touch">Dokunma</string>
+    <string name="myg_cat_stream">Yayın sırasında</string>
+    <string name="myg_cat_power">Pil</string>
+    <string name="myg_cat_more">Diğer</string>
+    <string name="myg_pref_profiles">Ayar profilleri</string>
+    <string name="myg_pref_profiles_desc">Farklı ayar takımlarını kaydet, tek dokunuşla geç.</string>
+    <string name="myg_pref_advanced">Gelişmiş ayarlar</string>
+    <string name="myg_pref_advanced_desc">Kod çözücü, gecikme, klavye, özel tuşlar, performans bilgisi</string>
+    <string name="myg_adv_video">Görüntü ayrıntıları</string>
+    <string name="myg_adv_latency">Gecikme ve bağlantı</string>
+    <string name="myg_adv_pointer">Fare ve dokunma hassasiyeti</string>
+    <string name="myg_adv_keyboard">Klavye</string>
+    <string name="myg_adv_screen">Yayın ekranı</string>
+    <string name="myg_adv_clipboard">Pano</string>
+    <string name="myg_bitrate_summary">Yükseltmek görüntüyü netleştirir, düşürmek zayıf ağda akıcılığı artırır. PC uygulaması Wi-Fi\'da 15, USB\'de 50 Mbps ile sınırlar.</string>
+    <string name="myg_special_key_opacity">Özel tuş saydamlığı</string>
+    <string name="myg_special_key_opacity_desc">Ekrandaki özel tuşların görünürlüğü</string>
     <string name="myg_ok">Tamam</string>
 </resources>

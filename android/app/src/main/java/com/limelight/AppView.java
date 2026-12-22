@@ -1,14 +1,30 @@
 package com.limelight;
 
-import java.io.IOException;
-import java.io.StringReader;
-import java.util.HashSet;
-import java.util.List;
+import android.app.Service;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.util.DisplayMetrics;
+import android.view.Display;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 
-import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
-import com.limelight.grid.AppGridAdapter;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
@@ -16,8 +32,6 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.preferences.StreamSettings;
 import com.limelight.profiles.ProfilesManager;
-import com.limelight.ui.AdapterFragment;
-import com.limelight.ui.AdapterFragmentCallbacks;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
@@ -25,157 +39,85 @@ import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.SpinnerDialog;
 import com.limelight.utils.UiHelper;
 
-import android.app.Activity;
-import android.app.Service;
-import android.content.ComponentName;
-import android.content.Intent;
-import android.content.ServiceConnection;
-import android.content.SharedPreferences;
-import android.content.res.Configuration;
-import android.graphics.Bitmap;
-import android.graphics.drawable.BitmapDrawable;
-import android.net.Uri;
-import android.os.Build;
-import android.os.Bundle;
-import android.os.IBinder;
-import android.view.ContextMenu;
-import android.view.Menu;
-import android.view.MenuItem;
-import android.view.View;
-import android.view.ContextMenu.ContextMenuInfo;
-import android.widget.AbsListView;
-import android.widget.AdapterView;
-import android.widget.AdapterView.OnItemClickListener;
-import android.widget.ImageView;
-import android.widget.TextView;
-import android.widget.Toast;
-import android.widget.LinearLayout;
-import android.util.DisplayMetrics;
-import android.view.Display;
+import org.xmlpull.v1.XmlPullParserException;
 
-import com.google.android.material.button.MaterialButton;
-import com.google.android.material.chip.Chip;
-import com.google.android.material.chip.ChipGroup;
-import com.google.android.material.switchmaterial.SwitchMaterial;
-
+import java.io.IOException;
+import java.io.StringReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
+import java.util.ArrayList;
 import java.util.Collections;
-import android.widget.AdapterView.AdapterContextMenuInfo;
+import java.util.List;
 
-import androidx.annotation.Nullable;
-import androidx.appcompat.app.AppCompatActivity;
-
-import org.xmlpull.v1.XmlPullParserException;
-
-public class AppView extends AppCompatActivity implements AdapterFragmentCallbacks {
-    private AppGridAdapter appGridAdapter;
-    private String uuidString;
-    private ShortcutHelper shortcutHelper;
-
-    private ComputerDetails computer;
-    private ComputerManagerService.ApplistPoller poller;
-    private SpinnerDialog blockingLoadSpinner;
-    private String lastRawApplist;
-    private int lastRunningAppId;
-    private boolean suspendGridUpdates;
-    private boolean inForeground;
-    private boolean showHiddenApps;
-    private HashSet<Integer> hiddenAppIds = new HashSet<>();
-
-    private PreferenceConfiguration prefConfig;
-
-    private final static int START_OR_RESUME_ID = 1;
-    private final static int QUIT_ID = 2;
-    private final static int START_WITH_QUIT = 4;
-    private final static int VIEW_DETAILS_ID = 5;
-    private final static int CREATE_SHORTCUT_ID = 6;
-    private final static int EXPORT_LAUNCHER_FILE_ID = 7;
-    private final static int HIDE_APP_ID = 8;
-    private final static int START_WITH_VDISPLAY = 20;
-    private final static int START_WITH_QUIT_VDISPLAY = 21;
-
-    public final static String HIDDEN_APPS_PREF_FILENAME = "HiddenApps";
-
+/**
+ * PC'ye bağlandıktan sonraki ekran. Kullanıcı ne yapmak istediğini seçer: Ek monitör ya da Deck paneli.
+ *
+ * Motorun uygulama listesi ("Masaüstü", "Virtual Display") kullanıcıya gösterilmez: PC, Monitör modundaki cihaza
+ * her bağlantıda zaten sanal ekran açar (always_use_virtual_display), yani ikisi aynı sonucu verir.
+ * Cihazın modu PC'deki Kontrol Merkezi'nde belirlenir; burada PC'nin verdiği izinden okunur.
+ */
+public class AppView extends AppCompatActivity {
     public final static String NAME_EXTRA = "Name";
     public final static String UUID_EXTRA = "UUID";
     public final static String NEW_PAIR_EXTRA = "NewPair";
-    public final static String SHOW_HIDDEN_APPS_EXTRA = "ShowHiddenApps";
 
+    // PreferenceConfiguration / StreamSettings ile aynı anahtarlar
+    private static final String PREF_RESOLUTION = "list_resolution";
+    private static final String PREF_FPS = "list_fps";
+    private static final String PREF_BITRATE = "seekbar_bitrate_kbps";
+    private static final String PREF_AUTO_ORIENTATION = "checkbox_auto_orientation";
+
+    private static final int PERM_LAUNCH = 1 << 26;                       // host/src/crypto.h: PERM::launch
+    private static final String VIRTUAL_DISPLAY_APP = "Virtual Display";  // host/src/process.cpp
+    private static final int WIDE_LAYOUT_DP = 720;
+
+    private enum Mode { MONITOR, DECK }
+
+    private String uuidString;
+    private ShortcutHelper shortcutHelper;
+    private volatile ComputerDetails computer;
+    private ComputerManagerService.ApplistPoller poller;
     private ComputerManagerService.ComputerManagerBinder managerBinder;
+    private List<NvApp> apps = new ArrayList<>();
+    private String lastRawApplist;
+    private boolean suspendUpdates;
+    private boolean inForeground;
+    private boolean bindingDisplayOptions;
+    private PreferenceConfiguration prefConfig;
+
+    private Mode mode = Mode.MONITOR;
+    private boolean modePickedByUser;
+
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName className, IBinder binder) {
             final ComputerManagerService.ComputerManagerBinder localBinder =
-                    ((ComputerManagerService.ComputerManagerBinder)binder);
+                    ((ComputerManagerService.ComputerManagerBinder) binder);
 
-            // Wait in a separate thread to avoid stalling the UI
-            new Thread() {
-                @Override
-                public void run() {
-                    // Wait for the binder to be ready
-                    localBinder.waitForReady();
+            // Bağlayıcının hazır olmasını arayüzü bekletmeden bekle
+            new Thread(() -> {
+                localBinder.waitForReady();
 
-                    // Get the computer object
-                    computer = localBinder.getComputer(uuidString);
-                    if (computer == null) {
-                        finish();
-                        return;
-                    }
-
-                    // Add a launcher shortcut for this PC (forced, since this is user interaction)
-                    shortcutHelper.createAppViewShortcut(computer, true, getIntent().getBooleanExtra(NEW_PAIR_EXTRA, false));
-                    shortcutHelper.reportComputerShortcutUsed(computer);
-
-                    try {
-                        appGridAdapter = new AppGridAdapter(AppView.this,
-                                PreferenceConfiguration.readPreferences(AppView.this),
-                                computer, localBinder.getUniqueId(),
-                                showHiddenApps);
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                        finish();
-                        return;
-                    }
-
-                    appGridAdapter.updateHiddenApps(hiddenAppIds, true);
-
-                    // Now make the binder visible. We must do this after appGridAdapter
-                    // is set to prevent us from reaching updateUiWithServerinfo() and
-                    // touching the appGridAdapter prior to initialization.
-                    managerBinder = localBinder;
-
-                    // Load the app grid with cached data (if possible).
-                    // This must be done _before_ startComputerUpdates()
-                    // so the initial serverinfo response can update the running
-                    // icon.
-                    populateAppGridWithCache();
-
-                    // Start updates
-                    startComputerUpdates();
-
-                    runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (isFinishing() || isChangingConfigurations()) {
-                                return;
-                            }
-
-                            // Despite my best efforts to catch all conditions that could
-                            // cause the activity to be destroyed when we try to commit
-                            // I haven't been able to, so we have this try-catch block.
-                            try {
-                                getFragmentManager().beginTransaction()
-                                        .replace(R.id.appFragmentContainer, new AdapterFragment())
-                                        .commitAllowingStateLoss();
-                            } catch (IllegalStateException e) {
-                                e.printStackTrace();
-                            }
-                        }
-                    });
+                ComputerDetails details = localBinder.getComputer(uuidString);
+                if (details == null) {
+                    finish();
+                    return;
                 }
-            }.start();
+                computer = details;
+
+                // Ana ekran kısayolu (kullanıcı bu PC'yi açtı)
+                shortcutHelper.createAppViewShortcut(details, true, getIntent().getBooleanExtra(NEW_PAIR_EXTRA, false));
+                shortcutHelper.reportComputerShortcutUsed(details);
+
+                loadCachedAppList();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    managerBinder = localBinder;
+                    startComputerUpdates();
+                    refresh();
+                });
+            }).start();
         }
 
         public void onServiceDisconnected(ComponentName className) {
@@ -184,31 +126,81 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
     };
 
     @Override
-    public void onConfigurationChanged(Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
 
-        this.prefConfig = PreferenceConfiguration.readPreferences(this);
-        applyMygBodyOrientation(newConfig);
+        // onResume ile servis bağlantısı arasındaki yarışa karşı baştan ön planda say
+        inForeground = true;
+        shortcutHelper = new ShortcutHelper(this);
 
-        // If appGridAdapter is initialized, let it know about the configuration change.
-        // If not, it will pick it up when it initializes.
-        if (appGridAdapter != null) {
-            // Update the app grid adapter to create grid items with the correct layout
-            appGridAdapter.updateLayoutWithPreferences(this, this.prefConfig);
+        UiHelper.setLocale(this);
+        setContentView(R.layout.activity_app_view);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setShouldDockBigOverlays(false);
+        }
+        UiHelper.notifyNewRootView(this);
 
-            try {
-                // Reinflate the app grid itself to pick up the layout change
-                getFragmentManager().beginTransaction()
-                        .replace(R.id.appFragmentContainer, new AdapterFragment())
-                        .commitAllowingStateLoss();
-            } catch (IllegalStateException e) {
-                e.printStackTrace();
-            }
+        uuidString = getIntent().getStringExtra(UUID_EXTRA);
+        String computerName = getIntent().getStringExtra(NAME_EXTRA);
+        setTitle(computerName);
+        ((TextView) findViewById(R.id.appListText)).setText(computerName);
+        prefConfig = PreferenceConfiguration.readPreferences(this);
+
+        findViewById(R.id.mygBack).setOnClickListener(v -> finish());
+        findViewById(R.id.mygAllSettings).setOnClickListener(v -> startActivity(new Intent(this, StreamSettings.class)));
+        findViewById(R.id.mygModeMonitor).setOnClickListener(v -> pickMode(Mode.MONITOR));
+        findViewById(R.id.mygModeDeck).setOnClickListener(v -> pickMode(Mode.DECK));
+        findViewById(R.id.mygStartButton).setOnClickListener(v -> {
+            if (mode == Mode.DECK) openDeck(); else startMonitor();
+        });
+        findViewById(R.id.mygQuitButton).setOnClickListener(v -> quitSession());
+
+        applyBodyOrientation(getResources().getConfiguration());
+        bindDisplayOptions();
+        refresh();
+
+        bindService(new Intent(this, ComputerManagerService.class), serviceConnection, Service.BIND_AUTO_CREATE);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+
+        UiHelper.showDecoderCrashDialog(this);
+
+        inForeground = true;
+        startComputerUpdates();
+        bindDisplayOptions();   // Ayarlar'da değişmiş olabilir
+        refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        inForeground = false;
+        stopComputerUpdates();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        SpinnerDialog.closeDialogs(this);
+        Dialog.closeDialogs();
+        if (managerBinder != null) {
+            unbindService(serviceConnection);
         }
     }
 
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyBodyOrientation(newConfig);
+        bindDisplayOptions();
+    }
+
+    // ---------------- PC durumu ----------------
+
     private void startComputerUpdates() {
-        // Don't start polling if we're not bound or in the foreground
         if (managerBinder == null || !inForeground) {
             return;
         }
@@ -216,77 +208,24 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
         managerBinder.startPolling(new ComputerManagerListener() {
             @Override
             public void notifyComputerUpdated(final ComputerDetails details) {
-                // Do nothing if updates are suspended
-                if (suspendGridUpdates) {
-                    return;
-                }
-
-                // Don't care about other computers
-                if (!details.uuid.equalsIgnoreCase(uuidString)) {
+                if (suspendUpdates || !details.uuid.equalsIgnoreCase(uuidString)) {
                     return;
                 }
 
                 if (details.state == ComputerDetails.State.OFFLINE) {
-                    // The PC is unreachable now
-                    AppView.this.runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            // Display a toast to the user and quit the activity
-                            Toast.makeText(AppView.this, R.string.lost_connection, Toast.LENGTH_SHORT).show();
-                            finish();
-                        }
-                    });
-
+                    closeWithMessage(R.string.lost_connection);
                     return;
                 }
-
-                // Close immediately if the PC is no longer paired
                 if (details.state == ComputerDetails.State.ONLINE && details.pairState != PairingManager.PairState.PAIRED) {
-                    AppView.this.runOnUiThread(new Runnable() {
-                        @Override
-                        public void run() {
-                            // Disable shortcuts referencing this PC for now
-                            shortcutHelper.disableComputerShortcut(details,
-                                    getResources().getString(R.string.scut_not_paired));
-
-                            // Display a toast to the user and quit the activity
-                            Toast.makeText(AppView.this, R.string.scut_not_paired, Toast.LENGTH_SHORT).show();
-                            finish();
-                        }
-                    });
-
+                    runOnUiThread(() -> shortcutHelper.disableComputerShortcut(details, getString(R.string.scut_not_paired)));
+                    closeWithMessage(R.string.scut_not_paired);
                     return;
                 }
 
-                AppView.this.runOnUiThread(AppView.this::updateMygConnectionCard);
-
-                // App list is the same or empty
-                if (details.rawAppList == null || details.rawAppList.equals(lastRawApplist)) {
-
-                    // Let's check if the running app ID changed
-                    if (details.runningGameId != lastRunningAppId) {
-                        // Update the currently running game using the app ID
-                        lastRunningAppId = details.runningGameId;
-                        updateUiWithServerinfo(details);
-                    }
-
-                    return;
+                if (details.rawAppList != null && !details.rawAppList.equals(lastRawApplist)) {
+                    parseAppList(details.rawAppList);
                 }
-
-                lastRunningAppId = details.runningGameId;
-                lastRawApplist = details.rawAppList;
-
-                try {
-                    updateUiWithAppList(NvHTTP.getAppListByReader(new StringReader(details.rawAppList)));
-                    updateUiWithServerinfo(details);
-
-                    if (blockingLoadSpinner != null) {
-                        blockingLoadSpinner.dismiss();
-                        blockingLoadSpinner = null;
-                    }
-                } catch (XmlPullParserException | IOException e) {
-                    e.printStackTrace();
-                }
+                runOnUiThread(AppView.this::refresh);
             }
         });
 
@@ -300,518 +239,132 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
         if (poller != null) {
             poller.stop();
         }
-
         if (managerBinder != null) {
             managerBinder.stopPolling();
         }
-
-        if (appGridAdapter != null) {
-            appGridAdapter.cancelQueuedOperations();
-        }
     }
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-
-        // Assume we're in the foreground when created to avoid a race
-        // between binding to CMS and onResume()
-        inForeground = true;
-
-        shortcutHelper = new ShortcutHelper(this);
-
-        UiHelper.setLocale(this);
-
-        setContentView(R.layout.activity_app_view);
-
-        // Allow floating expanded PiP overlays while browsing apps
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            setShouldDockBigOverlays(false);
-        }
-
-        UiHelper.notifyNewRootView(this);
-
-        // Setup the profiles button
-        findViewById(R.id.profilesButton)
-            .setOnClickListener(v -> startActivity(new Intent(this, ProfilesActivity.class)));
-
-        showHiddenApps = getIntent().getBooleanExtra(SHOW_HIDDEN_APPS_EXTRA, false);
-        uuidString = getIntent().getStringExtra(UUID_EXTRA);
-
-        SharedPreferences hiddenAppsPrefs = getSharedPreferences(HIDDEN_APPS_PREF_FILENAME, MODE_PRIVATE);
-        for (String hiddenAppIdStr : hiddenAppsPrefs.getStringSet(uuidString, new HashSet<String>())) {
-            hiddenAppIds.add(Integer.parseInt(hiddenAppIdStr));
-        }
-
-        String computerName = getIntent().getStringExtra(NAME_EXTRA);
-
-        TextView label = findViewById(R.id.appListText);
-        setTitle(computerName);
-        label.setText(computerName);
-
-        this.prefConfig = PreferenceConfiguration.readPreferences(this);
-
-        setupMygPanel();
-
-        // Bind to the computer manager service
-        bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
-                Service.BIND_AUTO_CREATE);
+    private void closeWithMessage(int message) {
+        runOnUiThread(() -> {
+            if (isFinishing()) return;
+            Toast.makeText(AppView.this, message, Toast.LENGTH_SHORT).show();
+            finish();
+        });
     }
 
-    private void updateHiddenApps(boolean hideImmediately) {
-        HashSet<String> hiddenAppIdStringSet = new HashSet<>();
-
-        for (Integer hiddenAppId : hiddenAppIds) {
-            hiddenAppIdStringSet.add(hiddenAppId.toString());
-        }
-
-        getSharedPreferences(HIDDEN_APPS_PREF_FILENAME, MODE_PRIVATE)
-                .edit()
-                .putStringSet(uuidString, hiddenAppIdStringSet)
-                .apply();
-
-        appGridAdapter.updateHiddenApps(hiddenAppIds, hideImmediately);
-    }
-
-    private void populateAppGridWithCache() {
+    private void loadCachedAppList() {
         try {
-            // Try to load from cache
-            lastRawApplist = CacheHelper.readInputStreamToString(CacheHelper.openCacheFileForInput(getCacheDir(), "applist", uuidString));
-            List<NvApp> applist = NvHTTP.getAppListByReader(new StringReader(lastRawApplist));
-            updateUiWithAppList(applist);
-            LimeLog.info("Loaded applist from cache");
-        } catch (IOException | XmlPullParserException e) {
-            if (lastRawApplist != null) {
-                LimeLog.warning("Saved applist corrupted: "+lastRawApplist);
-                e.printStackTrace();
-            }
-            LimeLog.info("Loading applist from the network");
-            // We'll need to load from the network
-            loadAppsBlocking();
+            parseAppList(CacheHelper.readInputStreamToString(CacheHelper.openCacheFileForInput(getCacheDir(), "applist", uuidString)));
+        } catch (IOException e) {
+            LimeLog.info("Uygulama listesi önbellekte yok; ağdan gelecek");
         }
     }
 
-    private void loadAppsBlocking() {
-        blockingLoadSpinner = SpinnerDialog.displayDialog(this, getResources().getString(R.string.applist_refresh_title),
-                getResources().getString(R.string.applist_refresh_msg), true);
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-
-        SpinnerDialog.closeDialogs(this);
-        Dialog.closeDialogs();
-
-        if (managerBinder != null) {
-            unbindService(serviceConnection);
+    private void parseAppList(String raw) {
+        try {
+            List<NvApp> parsed = NvHTTP.getAppListByReader(new StringReader(raw));
+            lastRawApplist = raw;
+            runOnUiThread(() -> { apps = parsed; refresh(); });
+        } catch (XmlPullParserException | IOException e) {
+            LimeLog.warning("Uygulama listesi okunamadı: " + e.getMessage());
         }
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
+    // ---------------- Kullanım modu ----------------
 
-        // Display a decoder crash notification if we've returned after a crash
-        UiHelper.showDecoderCrashDialog(this);
+    /** PC bu cihazı Monitör olarak kurmuş mu? İzin bilgisi gelmediyse (-1) engelleme. */
+    private boolean monitorAllowed() {
+        ComputerDetails c = computer;
+        return c == null || c.permission == -1 || (c.permission & PERM_LAUNCH) != 0;
+    }
 
-        inForeground = true;
-        startComputerUpdates();
-        bindDisplayOptions();
-        updateMygConnectionCard();
+    /** PC'nin Deck'e izin verip vermediği ancak bağlanınca kesinleşir; Monitör modundaysa Deck kesin kapalıdır. */
+    private boolean deckAllowed() {
+        ComputerDetails c = computer;
+        return c == null || c.permission == -1 || (c.permission & PERM_LAUNCH) == 0;
+    }
 
-        ExtendedFloatingActionButton profilesButton = findViewById(R.id.profilesButton);
-        // User report Samsung and Xiaomi devices have this problem
-        // Why just these two brands have the most problems?
-        if (profilesButton == null) {
+    private void pickMode(Mode picked) {
+        modePickedByUser = true;
+        mode = picked;
+        refresh();
+    }
+
+    /** Ekranın tamamını eldeki gerçek duruma göre çizer. */
+    private void refresh() {
+        View monitorCard = findViewById(R.id.mygModeMonitor);
+        if (monitorCard == null) return;
+        ComputerDetails c = computer;
+
+        if (!modePickedByUser) mode = monitorAllowed() ? Mode.MONITOR : Mode.DECK;
+        boolean deck = mode == Mode.DECK;
+        View deckCard = findViewById(R.id.mygModeDeck);
+        monitorCard.setSelected(!deck);
+        deckCard.setSelected(deck);
+        findViewById(R.id.mygDisplayOptions).setVisibility(deck ? View.GONE : View.VISIBLE);
+        findViewById(R.id.mygDeckInfo).setVisibility(deck ? View.VISIBLE : View.GONE);
+
+        updateConnectionLine(c);
+
+        boolean known = c != null && c.activeAddress != null;
+        boolean running = known && !deck && c.runningGameId != 0;
+        boolean allowed = deck ? deckAllowed() : monitorAllowed();
+        boolean ready = known && (deck || running || !apps.isEmpty());
+
+        MaterialButton start = findViewById(R.id.mygStartButton);
+        start.setEnabled(allowed && ready);
+        start.setText(deck ? R.string.myg_open_deck
+                : running ? R.string.myg_resume_monitor
+                : ready || !allowed ? R.string.myg_start_monitor : R.string.myg_preparing);
+        findViewById(R.id.mygQuitButton).setVisibility(running && allowed ? View.VISIBLE : View.GONE);
+
+        int note = 0;
+        if (!allowed) note = deck ? R.string.myg_note_pc_in_monitor : R.string.myg_note_pc_not_monitor;
+        else if (known && !deck && !running && !(c.vDisplaySupported && c.vDisplayDriverReady)) note = R.string.myg_note_driver;
+        TextView noteView = findViewById(R.id.mygActionNote);
+        noteView.setVisibility(note == 0 ? View.GONE : View.VISIBLE);
+        if (note != 0) noteView.setText(note);
+    }
+
+    private void startMonitor() {
+        ComputerDetails c = computer;
+        if (c == null || managerBinder == null) return;
+        if (c.runningGameId != 0) {
+            ServerHelper.doStart(this, runningApp(c), c, managerBinder, true);
             return;
         }
-        String activeProfileName = ProfilesManager.getInstance().getActiveName();
-        if (activeProfileName.isEmpty()) {
-            profilesButton.shrink();
+        if (apps.isEmpty()) return;
+        NvApp desktop = apps.get(0);
+        for (NvApp a : apps) {
+            if (!VIRTUAL_DISPLAY_APP.equals(a.getAppName())) { desktop = a; break; }
+        }
+        final NvApp target = desktop;
+        if (c.vDisplaySupported && c.vDisplayDriverReady) {
+            ServerHelper.doStart(this, target, c, managerBinder, true);
         } else {
-            profilesButton.setText(activeProfileName);
-            profilesButton.extend();
+            UiHelper.displayVdisplayConfirmationDialog(this, c,
+                    () -> ServerHelper.doStart(this, target, c, managerBinder, true), null);
         }
     }
 
-    @Override
-    protected void onPause() {
-        super.onPause();
-
-        inForeground = false;
-        stopComputerUpdates();
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-
-        if (requestCode == ShortcutHelper.REQUEST_CODE_EXPORT_ART_FILE) {
-            if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
-                Uri uri = data.getData();
-                ShortcutHelper.writeArtFileToUri(this, uri);
-            } else {
-                // Clear the content if the user cancelled or if there was an error before this point
-                ShortcutHelper.artFileContentToExport = null;
-                // Show "File export cancelled." toast only if the user explicitly cancelled.
-                if (resultCode == Activity.RESULT_CANCELED) {
-                    Toast.makeText(this, R.string.file_export_cancelled, Toast.LENGTH_SHORT).show();
-                }
-            }
+    private NvApp runningApp(ComputerDetails c) {
+        for (NvApp a : apps) {
+            if (a.getAppId() == c.runningGameId) return a;
         }
+        return new NvApp(null, null, c.runningGameId, false);
     }
 
-    @Override
-    public void onCreateContextMenu(ContextMenu menu, View v, ContextMenuInfo menuInfo) {
-        super.onCreateContextMenu(menu, v, menuInfo);
-
-        AdapterContextMenuInfo info = (AdapterContextMenuInfo) menuInfo;
-        AppObject selectedApp = (AppObject) appGridAdapter.getItem(info.position);
-
-        menu.setHeaderTitle(selectedApp.app.getAppName());
-
-        if (lastRunningAppId == 0) {
-            if (prefConfig.useVirtualDisplay) {
-                menu.add(Menu.NONE, START_OR_RESUME_ID, 1, getResources().getString(R.string.applist_menu_start_primarydisplay));
-            } else {
-                menu.add(Menu.NONE, START_WITH_VDISPLAY, 1, getResources().getString(R.string.applist_menu_start_vdisplay));
-            }
-        } else {
-            if (lastRunningAppId == selectedApp.app.getAppId()) {
-                menu.add(Menu.NONE, START_OR_RESUME_ID, 1, getResources().getString(R.string.applist_menu_resume));
-                menu.add(Menu.NONE, QUIT_ID, 2, getResources().getString(R.string.applist_menu_quit));
-            }
-            else {
-                if (prefConfig.useVirtualDisplay) {
-                    menu.add(Menu.NONE, START_WITH_QUIT_VDISPLAY, 1, getResources().getString(R.string.applist_menu_quit_and_start));
-                    menu.add(Menu.NONE, START_WITH_QUIT, 2, getResources().getString(R.string.applist_menu_quit_and_start_primarydisplay));
-                } else{
-                    menu.add(Menu.NONE, START_WITH_QUIT, 1, getResources().getString(R.string.applist_menu_quit_and_start));
-                    menu.add(Menu.NONE, START_WITH_QUIT_VDISPLAY, 2, getResources().getString(R.string.applist_menu_quit_and_start_vdisplay));
-                }
-            }
-        }
-
-        // Only show the hide checkbox if this is not the currently running app or it's already hidden
-        if (lastRunningAppId != selectedApp.app.getAppId() || selectedApp.isHidden) {
-            MenuItem hideAppItem = menu.add(Menu.NONE, HIDE_APP_ID, 3, getResources().getString(R.string.applist_menu_hide_app));
-            hideAppItem.setCheckable(true);
-            hideAppItem.setChecked(selectedApp.isHidden);
-        }
-
-        menu.add(Menu.NONE, VIEW_DETAILS_ID, 4, getResources().getString(R.string.applist_menu_details));
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            // Only add an option to create shortcut if box art is loaded
-            // and when we're in grid-mode (not list-mode).
-            ImageView appImageView = info.targetView.findViewById(R.id.grid_image);
-            if (appImageView != null) {
-                // We have a grid ImageView, so we must be in grid-mode
-                BitmapDrawable drawable = (BitmapDrawable)appImageView.getDrawable();
-                if (drawable != null && drawable.getBitmap() != null) {
-                    // We have a bitmap loaded too
-                    menu.add(Menu.NONE, CREATE_SHORTCUT_ID, 5, getResources().getString(R.string.applist_menu_scut));
-                }
-            }
-        }
-
-        menu.add(Menu.NONE, EXPORT_LAUNCHER_FILE_ID, 6, getResources().getString(R.string.applist_menu_export_launcher));
+    private void quitSession() {
+        ComputerDetails c = computer;
+        if (c == null || managerBinder == null || c.runningGameId == 0) return;
+        UiHelper.displayQuitConfirmationDialog(this, () -> {
+            suspendUpdates = true;
+            ServerHelper.doQuit(this, c, runningApp(c), managerBinder, () -> {
+                suspendUpdates = false;
+                if (poller != null) poller.pollNow();
+            });
+        }, null);
     }
-
-    @Override
-    public void onContextMenuClosed(Menu menu) {
-    }
-
-    @Override
-    public boolean onContextItemSelected(MenuItem item) {
-        AdapterContextMenuInfo info = (AdapterContextMenuInfo) item.getMenuInfo();
-        final AppObject app = (AppObject) appGridAdapter.getItem(info.position);
-        int itemId = item.getItemId();
-        switch (itemId) {
-            case START_WITH_QUIT:
-            case START_WITH_QUIT_VDISPLAY: {
-                boolean withVDiaplay = itemId == START_WITH_QUIT_VDISPLAY;
-                if (withVDiaplay && !(computer.vDisplaySupported && computer.vDisplayDriverReady)) {
-                    UiHelper.displayVdisplayConfirmationDialog(
-                        AppView.this,
-                        computer,
-                        () -> UiHelper.displayQuitConfirmationDialog(this, new Runnable() {
-                            @Override
-                            public void run() {
-                                ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, true);
-                            }
-                        }, null),
-                        null
-                    );
-                } else {
-                    // Display a confirmation dialog first
-                    UiHelper.displayQuitConfirmationDialog(this, new Runnable() {
-                        @Override
-                        public void run() {
-                            ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, withVDiaplay);
-                        }
-                    }, null);
-                }
-                return true;
-            }
-
-            case START_OR_RESUME_ID:
-            case START_WITH_VDISPLAY: {
-                boolean withVDiaplay = itemId == START_WITH_VDISPLAY;
-                if (withVDiaplay && !(computer.vDisplaySupported && computer.vDisplayDriverReady)) {
-                    UiHelper.displayVdisplayConfirmationDialog(
-                            AppView.this,
-                            computer,
-                            () -> ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, true),
-                            null
-                    );
-                } else {
-                    // Resume is the same as start for us
-                    ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, withVDiaplay);
-                }
-                return true;
-            }
-
-            case QUIT_ID: {
-                // Display a confirmation dialog first
-                UiHelper.displayQuitConfirmationDialog(this, new Runnable() {
-                    @Override
-                    public void run() {
-                        suspendGridUpdates = true;
-                        ServerHelper.doQuit(AppView.this, computer,
-                                app.app, managerBinder, new Runnable() {
-                                    @Override
-                                    public void run() {
-                                        // Trigger a poll immediately
-                                        suspendGridUpdates = false;
-                                        if (poller != null) {
-                                            poller.pollNow();
-                                        }
-                                    }
-                                });
-                    }
-                }, null);
-                return true;
-            }
-
-            case VIEW_DETAILS_ID: {
-                Dialog.displayDialog(AppView.this, getResources().getString(R.string.title_details), app.app.toString(), false);
-                return true;
-            }
-
-            case HIDE_APP_ID: {
-                if (item.isChecked()) {
-                    // Transitioning hidden to shown
-                    hiddenAppIds.remove(app.app.getAppId());
-                } else {
-                    // Transitioning shown to hidden
-                    hiddenAppIds.add(app.app.getAppId());
-                }
-                updateHiddenApps(false);
-                return true;
-            }
-
-            case CREATE_SHORTCUT_ID: {
-                ImageView appImageView = info.targetView.findViewById(R.id.grid_image);
-                Bitmap appBits = ((BitmapDrawable) appImageView.getDrawable()).getBitmap();
-                if (!shortcutHelper.createPinnedGameShortcut(computer, app.app, appBits)) {
-                    Toast.makeText(AppView.this, getResources().getString(R.string.unable_to_pin_shortcut), Toast.LENGTH_LONG).show();
-                }
-                return true;
-            }
-
-            case EXPORT_LAUNCHER_FILE_ID: {
-                if (app.app.getAppUUID() == null || (app.app.getAppUUID() != null && app.app.getAppUUID().isEmpty())) {
-                    UiHelper.displayConfirmationDialog(
-                            AppView.this,
-                            getResources().getString(R.string.title_export_sunshine_launcher_file),
-                            getResources().getString(R.string.message_export_sunshine_launcher_file),
-                            getResources().getString(R.string.proceed),
-                            getResources().getString(R.string.cancel),
-                            () -> shortcutHelper.exportLauncherFile(computer, app.app),
-                            null
-                    );
-                } else {
-                    shortcutHelper.exportLauncherFile(computer, app.app);
-                }
-                return true;
-            }
-
-            default: {
-                return super.onContextItemSelected(item);
-            }
-        }
-    }
-
-    private void updateUiWithServerinfo(final ComputerDetails details) {
-        AppView.this.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                boolean updated = false;
-
-                    // Look through our current app list to tag the running app
-                for (int i = 0; i < appGridAdapter.getCount(); i++) {
-                    AppObject existingApp = (AppObject) appGridAdapter.getItem(i);
-
-                    // There can only be one or zero apps running.
-                    if (existingApp.isRunning &&
-                            existingApp.app.getAppId() == details.runningGameId) {
-                        // This app was running and still is, so we're done now
-                        return;
-                    }
-                    else if (existingApp.app.getAppId() == details.runningGameId) {
-                        // This app wasn't running but now is
-                        existingApp.isRunning = true;
-                        updated = true;
-                    }
-                    else if (existingApp.isRunning) {
-                        // This app was running but now isn't
-                        existingApp.isRunning = false;
-                        updated = true;
-                    }
-                    else {
-                        // This app wasn't running and still isn't
-                    }
-                }
-
-                if (updated) {
-                    appGridAdapter.notifyDataSetChanged();
-                }
-            }
-        });
-    }
-
-    private void updateUiWithAppList(final List<NvApp> appList) {
-        AppView.this.runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                boolean updated = false;
-
-                // First handle app updates and additions
-                for (NvApp app : appList) {
-                    boolean foundExistingApp = false;
-
-                    // Try to update an existing app in the list first
-                    for (int i = 0; i < appGridAdapter.getCount(); i++) {
-                        AppObject existingApp = (AppObject) appGridAdapter.getItem(i);
-                        if (existingApp.app.getAppId() == app.getAppId()) {
-                            // Found the app; update its properties
-                            if (!existingApp.app.getAppName().equals(app.getAppName())) {
-                                existingApp.app.setAppName(app.getAppName());
-                                updated = true;
-                            }
-
-                            foundExistingApp = true;
-                            break;
-                        }
-                    }
-
-                    if (!foundExistingApp) {
-                        // This app must be new
-                        appGridAdapter.addApp(new AppObject(app));
-
-                        // We could have a leftover shortcut from last time this PC was paired
-                        // or if this app was removed then added again. Enable those shortcuts
-                        // again if present.
-                        shortcutHelper.enableAppShortcut(computer, app);
-
-                        updated = true;
-                    }
-                }
-
-                // Next handle app removals
-                int i = 0;
-                while (i < appGridAdapter.getCount()) {
-                    boolean foundExistingApp = false;
-                    AppObject existingApp = (AppObject) appGridAdapter.getItem(i);
-
-                    // Check if this app is in the latest list
-                    for (NvApp app : appList) {
-                        if (existingApp.app.getAppId() == app.getAppId()) {
-                            foundExistingApp = true;
-                            break;
-                        }
-                    }
-
-                    // This app was removed in the latest app list
-                    if (!foundExistingApp) {
-                        shortcutHelper.disableAppShortcut(computer, existingApp.app, getString(R.string.app_removed_from_pc));
-                        appGridAdapter.removeApp(existingApp);
-                        updated = true;
-
-                        // Check this same index again because the item at i+1 is now at i after
-                        // the removal
-                        continue;
-                    }
-
-                    // Move on to the next item
-                    i++;
-                }
-
-                if (updated) {
-                    appGridAdapter.notifyDataSetChanged();
-                }
-            }
-        });
-    }
-
-    @Override
-    public int getAdapterFragmentLayoutId() {
-        return PreferenceConfiguration.readPreferences(AppView.this).smallIconMode ?
-                    R.layout.app_grid_view_small : R.layout.app_grid_view;
-    }
-
-    @Override
-    public void receiveAbsListView(AbsListView listView) {
-        listView.setAdapter(appGridAdapter);
-        listView.setOnItemClickListener(new OnItemClickListener() {
-            @Override
-            public void onItemClick(AdapterView<?> arg0, View arg1, int pos,
-                                    long id) {
-                AppObject app = (AppObject) appGridAdapter.getItem(pos);
-
-                // Only open the context menu if something is running, otherwise start it
-                if (lastRunningAppId != 0) {
-                    if (prefConfig.resumeWithoutConfirm && lastRunningAppId == app.app.getAppId()) {
-                        ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, prefConfig.useVirtualDisplay);
-                    } else {
-                        openContextMenu(arg1);
-                    }
-                } else {
-                    startAppWithVdisplayCheck(app);
-                }
-            }
-        });
-        UiHelper.applyStatusBarPadding(listView);
-        registerForContextMenu(listView);
-        listView.requestFocus();
-    }
-
-    /** Kart dokunuşuyla aynı başlatma yolu: sanal ekran sürücüsü hazır değilse önce onay. */
-    private void startAppWithVdisplayCheck(AppObject app) {
-        if (prefConfig.useVirtualDisplay && !(computer.vDisplaySupported && computer.vDisplayDriverReady)) {
-            UiHelper.displayVdisplayConfirmationDialog(
-                    AppView.this,
-                    computer,
-                    () -> ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, true),
-                    null
-            );
-        } else {
-            ServerHelper.doStart(AppView.this, app.app, computer, managerBinder, prefConfig.useVirtualDisplay);
-        }
-    }
-
-    // ---------------- MYG ekran paneli (yalnızca UI; başlatma mantığı yukarıdaki yollarla aynı) ----------------
-
-    // PreferenceConfiguration / StreamSettings ile aynı anahtarlar
-    private static final String PREF_RESOLUTION = "list_resolution";
-    private static final String PREF_FPS = "list_fps";
-    private static final String PREF_BITRATE = "seekbar_bitrate_kbps";
-    private static final String PREF_AUTO_ORIENTATION = "checkbox_auto_orientation";
-    private static final String PREF_VIRTUAL_DISPLAY = "checkbox_use_virtual_display";
-
-    private boolean bindingDisplayOptions;
 
     /** Deck paneli: motor (yayın) gerekmez; PC'deki Deck sunucusuna pinli sertifika + eşleştirme kimliğiyle bağlanır. */
     private void openDeck() {
@@ -827,34 +380,39 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
         }
     }
 
-    private void setupMygPanel() {
-        findViewById(R.id.mygStartButton).setOnClickListener(v -> startPrimaryApp());
-        findViewById(R.id.mygAllSettings).setOnClickListener(v -> startActivity(new Intent(this, StreamSettings.class)));
-        findViewById(R.id.mygDeckButton).setOnClickListener(v -> openDeck());
-        findViewById(R.id.mygDisplaySummaryRow).setOnClickListener(v -> setDisplayOptionsExpanded(
-                findViewById(R.id.mygDisplayOptions).getVisibility() != View.VISIBLE));
-        applyMygBodyOrientation(getResources().getConfiguration());
-        bindDisplayOptions();
-        updateMygConnectionCard();
-    }
+    // ---------------- Yerleşim ve görüntü ayarları ----------------
 
-    /** Geniş ekranda (>= 720dp) iki kolon ve açık ayarlar; dar ekranda dikey ve katlanmış ayarlar. */
-    /** Tek kompozisyon: ekran seçimi, ayarlar ve başlatma aynı akışta kalır. */
-    private void applyMygBodyOrientation(Configuration config) {
+    /** Geniş ekranda (720dp ve üstü) mod ve ayrıntı yan yana, dar ekranda alt alta. */
+    private void applyBodyOrientation(Configuration config) {
+        boolean wide = config.screenWidthDp >= WIDE_LAYOUT_DP;
         LinearLayout body = findViewById(R.id.mygAppBody);
-        View panel = findViewById(R.id.mygAppPanelScroll);
-        if (body == null || panel == null) return;
-        body.setOrientation(LinearLayout.VERTICAL);
-        panel.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        setDisplayOptionsExpanded(true);
+        View modes = findViewById(R.id.mygModeColumn);
+        View detail = findViewById(R.id.mygDetailColumn);
+        // Geniş ekranda içerik ve ana buton okunur genişlikte ortalanır, çizimler büyür
+        float d = getResources().getDisplayMetrics().density;
+        int side = Math.round(Math.max(16, (config.screenWidthDp - 1080) / 2f) * d);
+        body.setPadding(side, Math.round((wide ? 20 : 6) * d), side, Math.round(16 * d));
+        View actions = findViewById(R.id.mygActionBar);
+        actions.setPadding(side, actions.getPaddingTop(), side, actions.getPaddingBottom());
+        for (int id : new int[] { R.id.mygModeMonitorImage, R.id.mygModeDeckImage }) {
+            View image = findViewById(id);
+            image.getLayoutParams().height = Math.round((wide ? 148 : 84) * d);
+            image.requestLayout();
+        }
+        body.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        int gap = Math.round(16 * getResources().getDisplayMetrics().density);
+        modes.setLayoutParams(columnParams(wide, 0, 0));
+        // Geniş ekranda ayrıntı kartı, soldaki kartlarla aynı hizadan başlasın (başlık satırı kadar aşağıda)
+        detail.setLayoutParams(columnParams(wide, wide ? gap : 0, wide ? Math.round(33 * getResources().getDisplayMetrics().density) : gap));
     }
 
-    private void setDisplayOptionsExpanded(boolean expanded) {
-        View options = findViewById(R.id.mygDisplayOptions);
-        if (options == null) return;
-        options.setVisibility(expanded ? View.VISIBLE : View.GONE);
-        findViewById(R.id.mygDisplayExpand).setRotation(expanded ? 180f : 0f);
+    private static LinearLayout.LayoutParams columnParams(boolean wide, int start, int top) {
+        LinearLayout.LayoutParams p = wide
+                ? new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                : new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.setMarginStart(start);
+        p.topMargin = top;
+        return p;
     }
 
     /** Çipleri kaydedilmiş gerçek tercihlerle doldurur. Aktif profil varsa değerleri profil belirler; çipler kilitlenir. */
@@ -878,19 +436,17 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
         String[] resNames = getResources().getStringArray(R.array.resolution_names);
         String[] resValues = getResources().getStringArray(R.array.resolution_values);
         resGroup.removeAllViews();
-        boolean resMatched = false;
+        // Bu cihazın kendi çözünürlüğü ilk seçenek: ek monitörde görüntü ekranı tam doldurur
+        String nativeRes = PreferenceConfiguration.getDefaultResolution(this);
+        boolean resMatched = nativeRes.equals(storedRes);
+        addChoiceChip(resGroup, getString(R.string.myg_res_native), resMatched, editable, () -> saveResolution(nativeRes));
         for (int i = 0; i < resValues.length; i++) {
             int w = Integer.parseInt(resValues[i].split("x")[0]);
             boolean current = resValues[i].equals(storedRes);
-            if (w > screenLong && !current) continue;
+            if ((w > screenLong || w < 1280 || resValues[i].equals(nativeRes)) && !(current && !resMatched)) continue;
             resMatched |= current;
             final String value = resValues[i];
-            addChoiceChip(resGroup, resNames[i], current, editable, () -> {
-                SharedPreferences.Editor e = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit();
-                e.putString(PREF_RESOLUTION, value);
-                e.putInt(PREF_BITRATE, PreferenceConfiguration.getDefaultBitrate(value, currentFpsString()));   // Ayarlar ekranıyla aynı
-                e.apply();
-            });
+            addChoiceChip(resGroup, resNames[i], current, editable, () -> saveResolution(value));
         }
         if (!resMatched) {
             // Yerel/özel çözünürlük: yalnızca gösterilir, Ayarlar ekranından değiştirilir
@@ -931,18 +487,14 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
         addChoiceChip(orientGroup, getString(R.string.myg_orient_locked), !auto, editable,
                 () -> putBoolean(PREF_AUTO_ORIENTATION, false));
 
-        SwitchMaterial vd = findViewById(R.id.mygVdSwitch);
-        vd.setOnCheckedChangeListener(null);
-        vd.setChecked(prefConfig.useVirtualDisplay);
-        vd.setEnabled(editable);
-        vd.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingDisplayOptions) return;
-            putBoolean(PREF_VIRTUAL_DISPLAY, checked);
-            refreshDisplaySummary();
-        });
-
-        refreshDisplaySummary();
         bindingDisplayOptions = false;
+    }
+
+    private void saveResolution(String value) {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit()
+                .putString(PREF_RESOLUTION, value)
+                .putInt(PREF_BITRATE, PreferenceConfiguration.getDefaultBitrate(value, currentFpsString()))   // Ayarlar ekranıyla aynı
+                .apply();
     }
 
     private String currentResString() {
@@ -975,19 +527,8 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
             if (bindingDisplayOptions || !isChecked || onSelect == null) return;
             onSelect.run();
             prefConfig = PreferenceConfiguration.readPreferences(this);
-            refreshDisplaySummary();
         });
         group.addView(chip);
-    }
-
-    private void refreshDisplaySummary() {
-        TextView summary = findViewById(R.id.mygDisplaySummary);
-        if (summary == null) return;
-        prefConfig = PreferenceConfiguration.readPreferences(this);
-        summary.setText(prefConfig.width + "×" + prefConfig.height + " · " + Math.round(prefConfig.fps) + " "
-                + getString(R.string.fps_suffix_fps) + " · "
-                + getString(prefConfig.autoOrientation ? R.string.myg_orient_auto_short : R.string.myg_orient_locked_short)
-                + (prefConfig.useVirtualDisplay ? " · " + getString(R.string.myg_display_vd) : ""));
     }
 
     private int[] physicalScreenSize() {
@@ -1005,68 +546,21 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
         return max;
     }
 
-    /** Ana buton: çalışan ekran varsa ona dön, yoksa ilk ekranı kart dokunuşuyla aynı yoldan başlat. */
-    private void startPrimaryApp() {
-        if (computer == null || managerBinder == null || appGridAdapter == null || appGridAdapter.getCount() == 0) {
-            Toast.makeText(this, R.string.myg_no_screen, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        AppObject target = null;
-        for (int i = 0; i < appGridAdapter.getCount(); i++) {
-            AppObject a = (AppObject) appGridAdapter.getItem(i);
-            if (a.isRunning) { target = a; break; }
-        }
-        if (target != null) {
-            ServerHelper.doStart(AppView.this, target.app, computer, managerBinder, prefConfig.useVirtualDisplay);   // devam et
-        } else {
-            startAppWithVdisplayCheck((AppObject) appGridAdapter.getItem(0));
-        }
-    }
-
-    /** Bağlantı kartı: gerçek ağ arayüzünden USB / Wi-Fi tespiti ve PC durumu. */
-    private void updateMygConnectionCard() {
+    /** Başlığın altındaki satır: gerçek ağ arayüzünden USB / Wi-Fi tespiti ve PC adresi. */
+    private void updateConnectionLine(@Nullable ComputerDetails c) {
         TextView title = findViewById(R.id.mygConnTitle);
-        if (title == null) return;
-        TextView detail = findViewById(R.id.mygConnDetail);
-        TextView badge = findViewById(R.id.mygConnBadge);
-        ImageView icon = findViewById(R.id.mygConnIcon);
-        ImageView dot = findViewById(R.id.mygConnDot);
-        MaterialButton start = findViewById(R.id.mygStartButton);
-
-        ComputerDetails c = computer;
         if (c == null || c.activeAddress == null) {
             title.setText(R.string.myg_conn_checking);
-            detail.setText("");
-            badge.setText("");
-            dot.setImageResource(R.drawable.myg_status_dot_neutral);
             return;
         }
-
         String ifName = localInterfaceFor(c.activeAddress.address);
         String n = ifName == null ? "" : ifName.toLowerCase(java.util.Locale.ROOT);
         boolean usb = n.startsWith("rndis") || n.startsWith("usb") || n.startsWith("ncm");
         boolean wifi = n.startsWith("wlan") || n.startsWith("wifi");
         boolean eth = n.startsWith("eth");
-        title.setText(usb ? R.string.myg_conn_usb : wifi ? R.string.myg_conn_wifi : eth ? R.string.myg_conn_ethernet : R.string.myg_conn_network);
-        icon.setImageResource(usb ? R.drawable.ic_usb : wifi ? R.drawable.ic_wifi : R.drawable.ic_computer);
-
-        boolean running = c.runningGameId != 0;
-        boolean vdMissing = prefConfig.useVirtualDisplay && !(c.vDisplaySupported && c.vDisplayDriverReady);
-        detail.setText(vdMissing ? c.activeAddress.address + " · " + getString(R.string.myg_conn_vd_missing) : c.activeAddress.address);
-        if (running) {
-            badge.setText(R.string.myg_conn_badge_active);
-            badge.setTextColor(getResources().getColor(R.color.myg_green));
-            dot.setImageResource(R.drawable.myg_status_dot);
-        } else if (vdMissing) {
-            badge.setText(R.string.myg_conn_badge_vd_missing);
-            badge.setTextColor(getResources().getColor(R.color.myg_orange));
-            dot.setImageResource(R.drawable.myg_status_dot_neutral);
-        } else {
-            badge.setText(R.string.myg_conn_badge_ready);
-            badge.setTextColor(getResources().getColor(R.color.myg_blue));
-            dot.setImageResource(R.drawable.myg_status_dot_neutral);
-        }
-        start.setText(running ? R.string.myg_resume_monitor : R.string.myg_start_monitor);
+        int text = usb ? R.string.myg_conn_usb : wifi ? R.string.myg_conn_wifi : eth ? R.string.myg_conn_ethernet : R.string.myg_conn_network;
+        title.setText(getString(text) + " · " + c.activeAddress.address);
+        ((ImageView) findViewById(R.id.mygConnIcon)).setImageResource(usb ? R.drawable.ic_usb : wifi ? R.drawable.ic_wifi : R.drawable.ic_computer);
     }
 
     /** PC adresinin bulunduğu alt ağa sahip yerel ağ arayüzünün adı (rndis0, wlan0 …); bulunamazsa null. */
@@ -1093,23 +587,5 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
             // Tespit edilemezse genel "ağ" gösterilir
         }
         return null;
-    }
-
-    public static class AppObject {
-        public final NvApp app;
-        public boolean isRunning;
-        public boolean isHidden;
-
-        public AppObject(NvApp app) {
-            if (app == null) {
-                throw new IllegalArgumentException("app must not be null");
-            }
-            this.app = app;
-        }
-
-        @Override
-        public String toString() {
-            return app.getAppName();
-        }
     }
 }

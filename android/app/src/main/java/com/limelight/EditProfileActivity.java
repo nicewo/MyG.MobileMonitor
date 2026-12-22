@@ -96,7 +96,7 @@ public class EditProfileActivity extends AppCompatActivity {
         int id = item.getItemId();
 
         if (id == android.R.id.home) {
-            finish();
+            if (!prefsFragment.closeAdvanced()) finish();
             return true;
         } else if (id == R.id.action_save) {
             saveProfile();
@@ -110,7 +110,9 @@ public class EditProfileActivity extends AppCompatActivity {
     }
 
     void reloadSettings() {
+        boolean advancedOpen = prefsFragment.isAdvancedOpen();
         prefsFragment = new ProfilePreferenceFragment(this, prefsFragment.getPrefs());
+        prefsFragment.setOpenAdvanced(advancedOpen);
         getSupportFragmentManager().beginTransaction().replace(
                 R.id.preferences_container, prefsFragment
         ).commitAllowingStateLoss();
@@ -277,7 +279,12 @@ public class EditProfileActivity extends AppCompatActivity {
             // We can't separate keyboard files and special button files in profiles
             // Shitty code written by previous implementations, too much to fix
             // Hide the import options for now
-            Preference _pref = findPreference("option_reset_osc_preference");
+            // Profil içinden profil listesi ve uygulama satırları açılmaz
+            Preference _pref = findPreference("category_more");
+            if (_pref != null) {
+                _pref.setVisible(false);
+            }
+            _pref = findPreference("option_software_release");
             if (_pref != null) {
                 _pref.setVisible(false);
             }
@@ -290,10 +297,6 @@ public class EditProfileActivity extends AppCompatActivity {
                 _pref.setVisible(false);
             }
             _pref = findPreference("import_special_button_file");
-            if (_pref != null) {
-                _pref.setVisible(false);
-            }
-            _pref = findPreference("option_help_custom_keys");
             if (_pref != null) {
                 _pref.setVisible(false);
             }

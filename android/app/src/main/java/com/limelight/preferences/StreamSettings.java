@@ -79,10 +79,12 @@ public class StreamSettings extends AppCompatActivity {
             Display.Mode mode = getActiveDisplay(StreamSettings.this, previousPrefs).getMode();
             previousDisplayPixelCount = mode.getPhysicalWidth() * mode.getPhysicalHeight();
         }
+        boolean advancedOpen = prefsFragment != null && prefsFragment.isAdvancedOpen();
         prefsFragment = new SettingsFragment(PreferenceConfiguration.readPreferences(
                 this,
                 PreferenceManager.getDefaultSharedPreferences(this)
         ));
+        prefsFragment.setOpenAdvanced(advancedOpen);
         getSupportFragmentManager().beginTransaction().replace(
                 R.id.stream_settings, prefsFragment
         ).commitAllowingStateLoss();
@@ -98,6 +100,7 @@ public class StreamSettings extends AppCompatActivity {
         UiHelper.setLocale(this);
 
         setContentView(R.layout.activity_stream_settings);
+        findViewById(R.id.mygBack).setOnClickListener(v -> onBackPressed());
 
 //        UiHelper.notifyNewRootView(this);
     }
@@ -141,6 +144,7 @@ public class StreamSettings extends AppCompatActivity {
     @Override
     // NOTE: This will NOT be called on Android 13+ with android:enableOnBackInvokedCallback="true"
     public void onBackPressed() {
+        if (prefsFragment != null && prefsFragment.closeAdvanced()) return;
         finish();
 
         // Language changes are handled via configuration changes in Android 13+,
@@ -161,6 +165,10 @@ public class StreamSettings extends AppCompatActivity {
         }
     }
 
+    void setHeaderTitle(CharSequence title) {
+        ((android.widget.TextView) findViewById(R.id.mygSettingsTitle)).setText(title);
+    }
+
     public static class SettingsFragment extends PreferenceFragmentCompat {
         private int nativeResolutionStartIndex = Integer.MAX_VALUE;
         private boolean nativeFramerateShown = false;
@@ -169,6 +177,74 @@ public class StreamSettings extends AppCompatActivity {
 
         public SettingsFragment(PreferenceConfiguration prefCfg) {
             prevPrefConfig = prefCfg;
+        }
+
+        // ---- Ana sayfa / Gelişmiş ayarlar geçişi (aynı fragment, iki PreferenceScreen) ----
+
+        private PreferenceScreen mainScreen;
+        private boolean openAdvanced;
+        private final androidx.activity.OnBackPressedCallback backToMain = new androidx.activity.OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                closeAdvanced();
+            }
+        };
+
+        @Override
+        public void onCreate(Bundle savedInstanceState) {
+            super.onCreate(savedInstanceState);
+            requireActivity().getOnBackPressedDispatcher().addCallback(this, backToMain);
+        }
+
+        @Override
+        public void onViewCreated(@NonNull View view, Bundle savedInstanceState) {
+            super.onViewCreated(view, savedInstanceState);
+            setDivider(null);
+            androidx.recyclerview.widget.RecyclerView list = getListView();
+            list.addItemDecoration(new CardGroupDecoration(requireContext()));
+            // Kartlar kenardan 16dp içeride; geniş ekranda okunur genişlikte ortalanır
+            list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                float d = getResources().getDisplayMetrics().density;
+                int side = Math.max(Math.round(16 * d), Math.round((r - l - 760 * d) / 2));
+                if (v.getPaddingLeft() != side) v.post(() -> v.setPadding(side, v.getPaddingTop(), side, v.getPaddingBottom()));
+            });
+            list.setClipToPadding(false);
+            list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
+        }
+
+        @Override
+        public void onNavigateToScreen(@NonNull PreferenceScreen screen) {
+            if (mainScreen == null) mainScreen = getPreferenceScreen();
+            setPreferenceScreen(screen);
+            backToMain.setEnabled(true);
+            onScreenChanged(screen.getTitle());
+        }
+
+        public boolean isAdvancedOpen() {
+            return backToMain.isEnabled();
+        }
+
+        /** Yeniden yüklemede (ör. özel çözünürlük kaydı) kullanıcı bulunduğu sayfada kalsın. */
+        public void setOpenAdvanced(boolean open) {
+            openAdvanced = open;
+        }
+
+        /** @return Gelişmiş sayfa açıktıysa true: geri tuşu tüketildi, ana sayfaya dönüldü. */
+        public boolean closeAdvanced() {
+            if (!isAdvancedOpen()) return false;
+            setPreferenceScreen(mainScreen);
+            backToMain.setEnabled(false);
+            onScreenChanged(getString(R.string.myg_settings));
+            return true;
+        }
+
+        protected void onScreenChanged(CharSequence title) {
+            if (getActivity() instanceof StreamSettings) ((StreamSettings) getActivity()).setHeaderTitle(title);
+        }
+
+        private void removePref(String key) {
+            Preference p = findPreference(key);
+            if (p != null && p.getParent() != null) p.getParent().removePreference(p);
         }
 
         protected SharedPreferences getPrefs() {
@@ -292,7 +368,7 @@ public class StreamSettings extends AppCompatActivity {
                 outIndex++;
             }
 
-            if (pref.getValue().equalsIgnoreCase(value)) {
+            if (value.equalsIgnoreCase(pref.getValue())) {
                 onMatched.run();
             }
 
@@ -330,6 +406,8 @@ public class StreamSettings extends AppCompatActivity {
         @Override
         public void onCreatePreferences(Bundle bundle, String s) {
             initializePreferences();
+            PreferenceScreen advanced = findPreference("screen_advanced");
+            if (openAdvanced && advanced != null) onNavigateToScreen(advanced);
         }
 
         public void initializePreferences() {
@@ -339,92 +417,30 @@ public class StreamSettings extends AppCompatActivity {
             AppCompatActivity activity = (AppCompatActivity) requireActivity();
             PackageManager pm = activity.getPackageManager();
 
-            // hide on-screen controls category on non touch screen devices
+            // Cihazda karşılığı olmayan tercihleri gizle
             if (!pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
-                PreferenceCategory category = findPreference("category_onscreen_controls");
-                if (category != null) {
-                    screen.removePreference(category);
-                }
-                category = findPreference("category_special_key_layout");
-                if (category != null) {
-                    screen.removePreference(category);
-                }
+                removePref("category_special_key_layout");
             }
-
-            // Hide remote desktop mouse mode on pre-Oreo (which doesn't have pointer capture)
-            // and NVIDIA SHIELD devices (which support raw mouse input in pointer capture mode)
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-                    getActivity().getPackageManager().hasSystemFeature("com.nvidia.feature.shield")) {
-                PreferenceCategory category =
-                        (PreferenceCategory) findPreference("category_input_settings");
-                category.removePreference(findPreference("checkbox_absolute_mouse_mode"));
+            // Göreli fare modu Android 8 öncesinde ve NVIDIA SHIELD'da gerekmez
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || pm.hasSystemFeature("com.nvidia.feature.shield")) {
+                removePref("checkbox_absolute_mouse_mode");
             }
-
-            // Hide gamepad motion sensor option when running on OSes before Android 12.
-            // Support for motion, LED, battery, and other extensions were introduced in S.
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                PreferenceCategory category =
-                        (PreferenceCategory) findPreference("category_gamepad_settings");
-                category.removePreference(findPreference("checkbox_gamepad_motion_sensors"));
-            }
-
-            // Hide gamepad motion sensor fallback option if the device has no gyro or accelerometer
-            if (!pm.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER) &&
-                    !activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_SENSOR_GYROSCOPE)) {
-                PreferenceCategory category =
-                        (PreferenceCategory) findPreference("category_gamepad_settings");
-                category.removePreference(findPreference("checkbox_force_device_motion"));
-                category.removePreference(findPreference("checkbox_gamepad_motion_fallback"));
-            }
-
-            // Hide USB driver options on devices without USB host support
-            if (!pm.hasSystemFeature(PackageManager.FEATURE_USB_HOST)) {
-                PreferenceCategory category =
-                        (PreferenceCategory) findPreference("category_gamepad_settings");
-                category.removePreference(findPreference("checkbox_usb_bind_all"));
-                category.removePreference(findPreference("checkbox_usb_driver"));
-            }
-
-            // Remove PiP mode on devices pre-Oreo, where the feature is not available (some low RAM devices),
-            // and on Fire OS where it violates the Amazon App Store guidelines for some reason.
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
                     !pm.hasSystemFeature("android.software.picture_in_picture") ||
                     pm.hasSystemFeature("com.amazon.software.fireos")) {
-                PreferenceCategory category =
-                        (PreferenceCategory) findPreference("category_ui_settings");
-                category.removePreference(findPreference("checkbox_enable_pip"));
+                removePref("checkbox_enable_pip");
+            }
+            if (!((Vibrator) activity.getSystemService(Context.VIBRATOR_SERVICE)).hasVibrator()) {
+                removePref("checkbox_vibrate_keyboard");
             }
 
-            // Fire TV apps are not allowed to use WebViews or browsers, so hide the Help category
-            /*if (getActivity().getPackageManager().hasSystemFeature("amazon.hardware.fire_tv")) {
-                PreferenceCategory category =
-                        (PreferenceCategory) findPreference("category_help");
-                screen.removePreference(category);
-            }*/
-            PreferenceCategory category_gamepad_settings =
-                    (PreferenceCategory) findPreference("category_gamepad_settings");
-            // Remove the vibration options if the device can't vibrate
-            if (!((Vibrator)getActivity().getSystemService(Context.VIBRATOR_SERVICE)).hasVibrator()) {
-                category_gamepad_settings.removePreference(findPreference("checkbox_vibrate_fallback"));
-                category_gamepad_settings.removePreference(findPreference("seekbar_vibrate_fallback_strength"));
-                // The entire OSC category may have already been removed by the touchscreen check above
-                PreferenceCategory category = findPreference("category_onscreen_controls");
-                if (category != null) {
-                    category.removePreference(findPreference("checkbox_vibrate_osc"));
-                }
-                category = findPreference("category_special_key_layout");
-                if (category != null) {
-                    category.removePreference(findPreference("checkbox_vibrate_keyboard"));
-                }
-                category = findPreference("category_gamepad_settings");
-                if (category != null) {
-                    category.removePreference(findPreference("checkbox_enable_device_rumble"));
-                }
-            }
-            else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-                    !((Vibrator)getActivity().getSystemService(Context.VIBRATOR_SERVICE)).hasAmplitudeControl()) {
-                // Remove the vibration strength selector of the device doesn't have amplitude control
-                category_gamepad_settings.removePreference(findPreference("seekbar_vibrate_fallback_strength"));
+            // Hiç seçilmemişse gerçek varsayılanı yaz; satırda "Ayarlanmadı" yerine kullanılan değer görünsün
+            ListPreference resPref = findPreference(PreferenceConfiguration.RESOLUTION_PREF_STRING);
+            if (resPref.getValue() == null) {
+                String res = PreferenceConfiguration.getDefaultResolution(activity);
+                String[] wh = res.split("x");
+                addNativeResolutionEntry(Integer.parseInt(wh[0]), Integer.parseInt(wh[1]), false, false, false);
+                resPref.setValue(res);
             }
 
             // Check custom resolution
@@ -632,9 +648,7 @@ public class StreamSettings extends AppCompatActivity {
             // Remove HDR preference for devices below Nougat
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
                 LimeLog.info("Excluding HDR toggle based on OS");
-                PreferenceCategory category =
-                        (PreferenceCategory) findPreference("category_video_settings");
-                category.removePreference(findPreference("checkbox_enable_hdr"));
+                removePref("checkbox_enable_hdr");
             }
             else {
                 Display.HdrCapabilities hdrCaps = display.getHdrCapabilities();
@@ -653,15 +667,11 @@ public class StreamSettings extends AppCompatActivity {
 
                 if (!foundHdr10) {
                     LimeLog.info("Excluding HDR toggle based on display capabilities");
-                    PreferenceCategory category =
-                            (PreferenceCategory) findPreference("category_video_settings");
-                    category.removePreference(findPreference("checkbox_enable_hdr"));
+                    removePref("checkbox_enable_hdr");
                 }
                 else if (PreferenceConfiguration.isShieldAtvFirmwareWithBrokenHdr()) {
                     LimeLog.info("Disabling HDR toggle on old broken SHIELD TV firmware");
-                    PreferenceCategory category =
-                            (PreferenceCategory) findPreference("category_video_settings");
-                    CheckBoxPreference hdrPref = (CheckBoxPreference) category.findPreference("checkbox_enable_hdr");
+                    androidx.preference.TwoStatePreference hdrPref = findPreference("checkbox_enable_hdr");
                     hdrPref.setEnabled(false);
                     hdrPref.setChecked(false);
                     hdrPref.setSummary("Update the firmware on your NVIDIA SHIELD Android TV to enable HDR");
@@ -725,20 +735,6 @@ public class StreamSettings extends AppCompatActivity {
                 }
             });
 
-            findPreference("checkbox_enable_perf_logging").setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
-                @Override
-                public boolean onPreferenceChange(Preference preference, Object newValue) {
-                    Boolean loggingEnabled = (Boolean) newValue;
-
-                    if(!loggingEnabled) {
-                        new PerformanceDataTracker().clearLogs(preference.getContext());
-                    }
-
-                    // Allow the original preference change to take place
-                    return true;
-                }
-            });
-
             Preference _pref;
             _pref = findPreference("import_keyboard_file");
             if (_pref != null) {
@@ -768,54 +764,11 @@ public class StreamSettings extends AppCompatActivity {
                 });
             }
 
-            _pref = findPreference("share_performance_logs");
+            _pref = findPreference("open_profiles");
             if (_pref != null) {
-                _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
-                    @Override
-                    public boolean onPreferenceClick(Preference preference) {
-                        Context context = preference.getContext();
-                        PerformanceDataTracker tracker = new PerformanceDataTracker();
-                        String logs = tracker.getLog(context);
-
-                        if (logs == null || logs.trim().isEmpty()) {
-                            Toast.makeText(context, context.getString(R.string.toast_no_logs), Toast.LENGTH_SHORT).show();
-                            return false;
-                        }
-
-                        String prefixMessage = context.getString(R.string.email_prefix_message);
-                        String emailRecipient = context.getString(R.string.email_recipient);
-                        String emailSubject = context.getString(R.string.email_subject);
-                        String chooserTitle = context.getString(R.string.email_chooser_title);
-                        String noEmailClientsMsg = context.getString(R.string.toast_no_email_clients);
-
-                        try {
-                            File cacheDir = context.getCacheDir();
-                            File logFile = new File(cacheDir, "artemistics_logs.txt");
-                            try (FileOutputStream fos = new FileOutputStream(logFile)) {
-                                fos.write(logs.getBytes(StandardCharsets.UTF_8));
-                            }
-
-                            Uri logFileUri = FileProvider.getUriForFile(context,
-                                    context.getPackageName() + ".fileprovider",
-                                    logFile);
-
-                            Intent emailIntent = new Intent(Intent.ACTION_SEND);
-                            emailIntent.setType("text/plain");
-                            emailIntent.putExtra(Intent.EXTRA_EMAIL, new String[]{emailRecipient});
-                            emailIntent.putExtra(Intent.EXTRA_SUBJECT, emailSubject);
-                            emailIntent.putExtra(Intent.EXTRA_TEXT, prefixMessage);
-                            emailIntent.putExtra(Intent.EXTRA_STREAM, logFileUri);
-
-                            emailIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-
-                            context.startActivity(Intent.createChooser(emailIntent, chooserTitle));
-                        } catch (IOException e) {
-                            Log.d("PerformanceDataTracker", "Error creating log file");
-                        } catch (android.content.ActivityNotFoundException ex) {
-                            Toast.makeText(context, noEmailClientsMsg, Toast.LENGTH_SHORT).show();
-                        }
-                        return false;
-                    }
+                _pref.setOnPreferenceClickListener(p -> {
+                    startActivity(new Intent(requireActivity(), com.limelight.ProfilesActivity.class));
+                    return true;
                 });
             }
 
