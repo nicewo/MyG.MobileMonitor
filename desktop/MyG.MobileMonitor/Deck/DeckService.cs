@@ -30,6 +30,7 @@ public sealed class DeckService : IAsyncDisposable
     TelemetryCollector? _telemetry;
 
     public DeckProfileStore Profiles { get; } = new(DeckProfileStore.DefaultPath);
+    public DeckShortcutStore Shortcuts { get; } = new(DeckShortcutStore.DefaultPath);
     public string Status { get; private set; } = "Deck kapalı";
     public bool IsRunning => _host is not null;
     public IReadOnlyCollection<string> ConnectedDevices => _host?.ConnectedDevices ?? [];
@@ -69,7 +70,7 @@ public sealed class DeckService : IAsyncDisposable
         {
             _cert = DeckServerCertificate.Load(CertFile, KeyFile);
             _telemetry = new TelemetryCollector(WindowsTelemetrySources.Create());   // yalnız abone varken örnekler
-            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry);
+            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts));
             host.ConnectionsChanged += () => Changed?.Invoke();
             host.Start();
             _host = host;

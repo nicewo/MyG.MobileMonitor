@@ -42,14 +42,16 @@ public sealed class DeckApiHost : IAsyncDisposable
     readonly TimeProvider _time;
     readonly Action<string> _log;
     readonly TelemetryCollector? _telemetry;
+    readonly Commands.IDeckCommandExecutor? _commands;
     readonly ConcurrentDictionary<DeckConnection, byte> _connections = new();
     readonly CancellationTokenSource _stop = new();
     TcpListener? _listener;
     Task? _acceptLoop;
 
     public DeckApiHost(DeckHostOptions options, X509Certificate2 serverCert, DeckDeviceAuthorizer auth, DeckProfileStore profiles,
-        TimeProvider? time = null, Action<string>? log = null, TelemetryCollector? telemetry = null)
+        TimeProvider? time = null, Action<string>? log = null, TelemetryCollector? telemetry = null, Commands.IDeckCommandExecutor? commands = null)
     {
+        _commands = commands;
         _telemetry = telemetry;
         if (_telemetry is not null) _telemetry.Sampled += OnSampled;
         _opt = options;
@@ -138,7 +140,7 @@ public sealed class DeckApiHost : IAsyncDisposable
                                   $"Sec-WebSocket-Accept: {AcceptKey(key)}\r\n\r\n", hs.Token);
 
             var ws = WebSocket.CreateFromStream(ssl, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) });
-            var conn = new DeckConnection(ws, principal, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log, _telemetry);
+            var conn = new DeckConnection(ws, principal, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log, _telemetry, _commands);
             _connections[conn] = 0;
             handedOver = true;
             ConnectionsChanged?.Invoke();

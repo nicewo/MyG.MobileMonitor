@@ -31,6 +31,15 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         public IEnumerable<MetricSample> Sample() => [MetricSample.Ok(TelemetryMetrics.CpuUsage, Value)];
         public void Reset() { }
     }
+    readonly CommandStub _commands = new();
+
+    sealed class CommandStub : MyG.MobileMonitor.Deck.Commands.IDeckCommandExecutor
+    {
+        public readonly List<MyG.MobileMonitor.Deck.Commands.DeckCommand> Ran = new();
+        public string? Fail;
+        public void Execute(MyG.MobileMonitor.Deck.Commands.DeckCommand c) { if (Fail is { } f) throw new InvalidOperationException(f); Ran.Add(c); }
+        public IReadOnlyList<DeckShortcut> Shortcuts { get; } = [new() { Id = "s1", Title = "Proje", Kind = DeckShortcutKind.Folder, Target = @"C:\gizli\yol", Icon = "aWNvbg==" }];
+    }
     static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     static X509Certificate2 NewCert(string cn)
@@ -49,11 +58,11 @@ public sealed class DeckApiHostTests : IAsyncLifetime
             new { uuid = "V", cert = _viewer.ExportCertificatePem() },
             new { uuid = "M", cert = _monitor.ExportCertificatePem() } } } }));
         _devices = new DeviceProfileStore(_dir.File("devices.json"));
-        _devices.Upsert(new DeviceProfile { DeviceId = "D", DisplayName = "Telefon", PreferredMode = DeviceMode.Deck, CanEditDeck = true });
+        _devices.Upsert(new DeviceProfile { DeviceId = "D", DisplayName = "Telefon", PreferredMode = DeviceMode.Deck, CanEditDeck = true, CanControlPc = true });
         _devices.Upsert(new DeviceProfile { DeviceId = "V", DisplayName = "İzleyici", PreferredMode = DeviceMode.Deck });
         _devices.Upsert(new DeviceProfile { DeviceId = "M", DisplayName = "Tablet", PreferredMode = DeviceMode.Monitor });
         _profiles = new DeckProfileStore(_dir.File("deck-profiles.json"));
-        _host = new DeckApiHost(new DeckHostOptions { BindAddress = IPAddress.Loopback, Port = 0 }, _server, new DeckDeviceAuthorizer(state, _devices), _profiles, telemetry: _telemetry);
+        _host = new DeckApiHost(new DeckHostOptions { BindAddress = IPAddress.Loopback, Port = 0 }, _server, new DeckDeviceAuthorizer(state, _devices), _profiles, telemetry: _telemetry, commands: _commands);
         _host.Start();
         return ValueTask.CompletedTask;
     }
@@ -206,6 +215,66 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         await Send(ws, "telemetry.subscribe", new { metrics = Array.Empty<string>() });
         await Recv(ws);
         Assert.False(_telemetry.IsRunning);           // abone kalmadı → toplama durdu
+    }
+
+    [Fact]
+    public async Task Command_runs_only_the_action_stored_on_the_pc()
+    {
+        using var ws = await Connect(_deck);
+        await Hello(ws);
+        var ready = await Recv(ws);
+        Assert.True(ready.GetProperty("payload").GetProperty("canControlPc").GetBoolean());
+        string Id(string type, string? action = null) => _profiles.Get("default")!.Content.Pages.SelectMany(p => p.Widgets).First(w => w.Type == type && (action is null || w.Action == action)).Id;
+        async Task<(string Type, string? Code)> Cmd(object payload)
+        {
+            var id = await Send(ws, "widget.command", payload);
+            var r = await Recv(ws);
+            Assert.Equal(id, r.GetProperty("replyTo").GetString());
+            return (r.GetProperty("type").GetString()!, r.GetProperty("payload").TryGetProperty("code", out var c) ? c.GetString() : null);
+        }
+
+        Assert.Equal(("widget.command.result", null), await Cmd(new { widgetId = Id("action", "win.desktop"), command = "run" }));
+        Assert.Equal(("widget.command.result", null), await Cmd(new { widgetId = Id("volume"), command = "set", value = 140 }));
+        Assert.Equal(new("win.desktop"), _commands.Ran[0]);
+        Assert.Equal(new("volume.set", 100), _commands.Ran[1]);                       // düzey 0-100'e sıkıştırılır
+
+        Assert.Equal(("error", "invalid"), await Cmd(new { widgetId = Id("cpu"), command = "run" }));
+        Assert.Equal(("error", "invalid"), await Cmd(new { widgetId = Id("media"), command = "power.shutdown" }));   // eylem istemciden seçilemez
+        Assert.Equal(("error", "not_found"), await Cmd(new { widgetId = "yok", command = "run" }));
+        Assert.Equal(("error", "confirm_required"), await Cmd(new { widgetId = Id("action", "power.shutdown"), command = "run" }));
+        Assert.Equal(2, _commands.Ran.Count);
+        Assert.Equal(("widget.command.result", null), await Cmd(new { widgetId = Id("action", "power.shutdown"), command = "run", confirmed = true }));
+
+        _commands.Fail = "olmadı";
+        Assert.Equal(("error", "command_failed"), await Cmd(new { widgetId = Id("mic"), command = "toggle" }));
+    }
+
+    [Fact]
+    public async Task Device_without_control_permission_cannot_run_commands_but_stays_connected()
+    {
+        using var ws = await Connect(_viewer);
+        await Hello(ws);
+        Assert.False((await Recv(ws)).GetProperty("payload").GetProperty("canControlPc").GetBoolean());
+        var id = _profiles.Get("default")!.Content.Pages[0].Widgets.First(w => w.Type == "action").Id;
+        for (int i = 0; i < 12; i++)
+        {
+            await Send(ws, "widget.command", new { widgetId = id, command = "run" });
+            Assert.Equal("forbidden", (await Recv(ws)).GetProperty("payload").GetProperty("code").GetString());
+        }
+        Assert.Empty(_commands.Ran);
+    }
+
+    [Fact]
+    public async Task Shortcut_list_does_not_reveal_targets()
+    {
+        using var ws = await Connect(_deck);
+        await Hello(ws);
+        await Recv(ws);
+        await Send(ws, "shortcut.list", new { });
+        var s = (await Recv(ws)).GetProperty("payload").GetProperty("shortcuts")[0];
+        Assert.Equal("Proje", s.GetProperty("title").GetString());
+        Assert.Equal("folder", s.GetProperty("kind").GetString());
+        Assert.DoesNotContain("gizli", s.GetRawText());
     }
 
     [Theory]

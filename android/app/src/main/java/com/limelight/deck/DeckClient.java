@@ -56,6 +56,7 @@ public final class DeckClient {
         void onError(String code, String message);
         void onTelemetrySnapshot(JSONObject payload);
         void onTelemetryDelta(JSONObject payload);
+        void onShortcuts(JSONObject payload);
     }
 
     private final OkHttpClient http;
@@ -210,6 +211,9 @@ public final class DeckClient {
                 case "telemetry.delta":
                     if (payload != null) listener.onTelemetryDelta(payload);
                     break;
+                case "shortcut.list.result":
+                    if (payload != null) listener.onShortcuts(payload);
+                    break;
                 case "error":
                     if (payload != null) listener.onError(payload.optString("code"), payload.optString("message"));
                     break;
@@ -225,6 +229,20 @@ public final class DeckClient {
     public void subscribe(java.util.List<String> metrics) {
         send("telemetry.subscribe", object("metrics", new org.json.JSONArray(metrics)));
     }
+
+    /** Widget'ın düğmesine basıldı. Ne çalışacağına PC, profildeki kayda bakarak karar verir. */
+    public void command(String widgetId, String command, Double value, boolean confirmed) {
+        JSONObject p = new JSONObject();
+        try {
+            p.put("widgetId", widgetId);
+            p.put("command", command);
+            if (value != null) p.put("value", value.doubleValue());
+            p.put("confirmed", confirmed);
+        } catch (JSONException ignored) { }
+        send("widget.command", p);
+    }
+
+    public void requestShortcuts() { send("shortcut.list", new JSONObject()); }
 
     private void send(String type, JSONObject payload) {
         if (socket == null) return;

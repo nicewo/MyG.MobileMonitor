@@ -1,12 +1,23 @@
 package com.limelight.deck;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Base64;
 import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -41,7 +52,7 @@ import java.util.Set;
  * Widget'lar profildeki ekran sınıfı yerleşimine göre ızgaraya dizilir (yerleşim yoksa sırayla otomatik), değerler
  * PC'deki tek toplayıcıdan abonelikle gelir. Bağlantı yokken ya da PC'de kaynak yokken "veri yok" yazılır.
  */
-public class DeckActivity extends Activity implements DeckClient.Listener {
+public class DeckActivity extends Activity implements DeckClient.Listener, DeckTile.Host {
     public static final String EXTRA_UUID = "uuid", EXTRA_NAME = "name", EXTRA_ADDRESS = "address", EXTRA_CERT = "serverCert";
 
     private DeckClient client;
@@ -49,7 +60,21 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
     private LinearLayout content;
     private String uuid;
     private final DeckTelemetry telemetry = new DeckTelemetry();
-    private final List<DeckWidgetView> widgetViews = new ArrayList<>();
+    private final List<View> widgetViews = new ArrayList<>();
+    private final DeckShortcuts shortcuts = new DeckShortcuts();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private String pageId;
+    private boolean connected, canControl;
+    private long errorUntil;
+    /** Saat, geri sayım ve kronometre PC'den bağımsız ilerler. */
+    private final Runnable ticker = new Runnable() {
+        @Override public void run() {
+            if (DeckTimerView.takeFinished()) alarm();
+            for (View v : widgetViews) if (v instanceof DeckTimerView || v instanceof DeckClockView) v.invalidate();
+            if (errorUntil != 0 && SystemClock.uptimeMillis() > errorUntil) { errorUntil = 0; showStatus(); }
+            handler.postDelayed(this, 250);
+        }
+    };
     private JSONObject currentProfile;
     private boolean currentFromCache;
 
@@ -61,21 +86,25 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         uuid = getIntent().getStringExtra(EXTRA_UUID);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(color(R.color.myg_bg));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(18);
+        int pad = dp(12);
         root.setPadding(pad, pad, pad, pad);
         scroll.addView(root);
 
-        TextView title = text(getIntent().getStringExtra(EXTRA_NAME) + " · Deck", 20, R.color.myg_text);
+        TextView title = text(getIntent().getStringExtra(EXTRA_NAME) + " · Deck", 16, R.color.myg_text);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(title);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(title);
+        root.addView(head);
         status = text("Hazırlanıyor…", 13, R.color.myg_subtext);
-        status.setPadding(0, dp(4), 0, dp(12));
-        root.addView(status);
+        status.setPadding(dp(12), 0, 0, 0);
+        head.addView(status, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content);
@@ -94,27 +123,84 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
         }
     }
 
-    @Override protected void onStart() { super.onStart(); if (client != null) client.start(); }
-    @Override protected void onStop() { if (client != null) client.stop(); super.onStop(); }
+    @Override protected void onStart() { super.onStart(); if (client != null) client.start(); handler.post(ticker); }
+    @Override protected void onStop() { if (client != null) client.stop(); handler.removeCallbacks(ticker); super.onStop(); }
 
-    @Override public void onStatus(String s, boolean connected) {
-        if (!connected) { telemetry.markOffline(); redrawWidgets(); }
-        status.setText(connected ? "● " + s : s);
-        status.setTextColor(color(connected ? R.color.myg_blue : R.color.myg_subtext));
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
-    @Override public void onReady(JSONObject ready) { }
+    @Override public void onStatus(String s, boolean nowConnected) {
+        connected = nowConnected;
+        errorUntil = 0;
+        if (connected) { showStatus(); return; }
+        telemetry.markOffline();
+        redrawWidgets();
+        status.setText(s);
+        status.setTextColor(color(R.color.myg_subtext));
+    }
+
+    @Override public void onReady(JSONObject ready) {
+        canControl = ready != null && ready.optBoolean("canControlPc");
+        showStatus();
+    }
+
+    private void showStatus() {
+        if (!connected) return;
+        status.setText(canControl ? "● Bağlı" : "● Bağlı · yalnız izleme");
+        status.setTextColor(color(R.color.myg_green));
+    }
+
+    private void showError(String message) {
+        status.setText(message);
+        status.setTextColor(color(R.color.myg_orange));
+        errorUntil = SystemClock.uptimeMillis() + 5_000;
+    }
+
+    @Override public void command(String widgetId, String command, Double value) { sendCommand(widgetId, command, value, false); }
+
+    @Override public void confirmCommand(String widgetId, String command, String title) {
+        if (!mayControl()) return;
+        new AlertDialog.Builder(this).setTitle(title).setMessage("Bu işlem PC'de çalıştırılsın mı?")
+                .setPositiveButton("Evet", (d, w) -> sendCommand(widgetId, command, null, true))
+                .setNegativeButton("Vazgeç", null).show();
+    }
+
+    private boolean mayControl() {
+        if (!connected) { showError("PC'ye bağlı değil"); return false; }
+        if (!canControl) { showError("Düğmeler kapalı. PC'de cihaz ayarlarından \"PC'yi kontrol edebilir\" iznini aç."); return false; }
+        return true;
+    }
+
+    private void sendCommand(String widgetId, String command, Double value, boolean confirmed) {
+        if (mayControl()) client.command(widgetId, command, value, confirmed);
+    }
+
+    private void alarm() {
+        try {
+            ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_ALARM, 90);
+            tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 1_500);
+            handler.postDelayed(tone::release, 1_700);
+        } catch (RuntimeException ignored) { }   // ses aygıtı meşgulse yalnız görsel uyarı kalır
+    }
+
+    @Override public void onShortcuts(JSONObject payload) {
+        shortcuts.apply(payload);
+        if (currentProfile != null) render(currentProfile, currentFromCache);
+    }
 
     @Override public void onProfile(JSONObject profile) {
         writeCache(profile);
         render(profile, false);
-        if (client != null) client.subscribe(DeckTelemetry.metricsForProfile(profile));
+        if (client != null && DeckShortcuts.usedIn(profile)) client.requestShortcuts();
     }
 
     @Override public void onTelemetrySnapshot(JSONObject payload) { telemetry.applySnapshot(payload); redrawWidgets(); }
     @Override public void onTelemetryDelta(JSONObject payload) { telemetry.applyDelta(payload); redrawWidgets(); }
 
-    private void redrawWidgets() { for (DeckWidgetView v : widgetViews) v.invalidate(); }
+    private void redrawWidgets() { for (View v : widgetViews) v.invalidate(); }
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
@@ -122,7 +208,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
     }
 
     @Override public void onError(String code, String message) {
-        status.setText("PC: " + message);
+        showError(message);
     }
 
     private void render(JSONObject profile, boolean fromCache) {
@@ -132,24 +218,46 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
         widgetViews.clear();
         JSONObject c = profile.optJSONObject("content");
         if (c == null) return;
-        TextView name = text(c.optString("name") + "  ·  r" + profile.optLong("revision"), 15, R.color.myg_text);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
-        content.addView(name);
-        if (fromCache) content.addView(text("Son alınan profil · çevrimdışı, salt okunur", 12, R.color.myg_subtext));
         JSONArray pages = c.optJSONArray("pages");
-        for (int i = 0; pages != null && i < pages.length(); i++) {
+        if (pages == null || pages.length() == 0) return;
+        JSONObject page = pages.optJSONObject(0);
+        for (int i = 1; i < pages.length(); i++) if (pages.optJSONObject(i).optString("id").equals(pageId)) page = pages.optJSONObject(i);
+        pageId = page.optString("id");
+
+        if (pages.length() > 1) content.addView(tabs(pages));
+        if (fromCache && !connected) content.addView(text("Çevrimdışı: son alınan panel gösteriliyor", 12, R.color.myg_subtext));
+        JSONArray widgets = page.optJSONArray("widgets");
+        if (widgets == null || widgets.length() == 0)
+            content.addView(text("Bu sayfa boş. PC'de \"Deck panelini düzenle\" ile widget ekleyebilirsin.", 13, R.color.myg_subtext));
+        else content.addView(grid(page, widgets));
+        if (client != null && !fromCache) client.subscribe(DeckTelemetry.metricsForPage(page));   // yalnız görünen sayfa
+    }
+
+    private View tabs(JSONArray pages) {
+        LinearLayout row = new LinearLayout(this);
+        for (int i = 0; i < pages.length(); i++) {
             JSONObject p = pages.optJSONObject(i);
-            if (p == null) continue;
-            TextView pt = text(p.optString("title"), 13, R.color.myg_subtext);
-            pt.setPadding(0, dp(16), 0, dp(6));
-            content.addView(pt);
-            JSONArray widgets = p.optJSONArray("widgets");
-            if (widgets == null || widgets.length() == 0) {
-                content.addView(text("Bu sayfada widget yok. PC'den ya da düzenleme izni olan cihazdan eklenebilir.", 12, R.color.myg_subtext));
-                continue;
-            }
-            content.addView(grid(p, widgets));
+            String id = p.optString("id");
+            boolean on = id.equals(pageId);
+            TextView t = text(p.optString("title"), 14, on ? R.color.myg_text : R.color.myg_subtext);
+            if (on) t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setGravity(Gravity.CENTER);
+            t.setMinHeight(dp(44));
+            t.setPadding(dp(18), 0, dp(18), 0);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(10));
+            bg.setColor(color(on ? R.color.myg_blue_pressed : R.color.myg_card));
+            t.setBackground(bg);
+            t.setOnClickListener(v -> { pageId = id; render(currentProfile, currentFromCache); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(8));
+            row.addView(t, lp);
         }
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setPadding(0, dp(10), 0, dp(10));
+        hs.addView(row);
+        return hs;
     }
 
     /** Sayfanın ızgarası: önce profildeki bu ekran sınıfının yerleşimi, yerleşimde olmayan widget'lar altına sırayla. */
@@ -157,6 +265,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
         String sc = DeckClient.screenClassOf(getResources().getConfiguration());
         int cols = "phonePortrait".equals(sc) ? 4 : 8;
         DeckGridLayout grid = new DeckGridLayout(this, cols);
+        grid.setTargetHeight(dp(getResources().getConfiguration().screenHeightDp - 112));   // başlık + sekmeler
         Map<String, JSONObject> byId = new LinkedHashMap<>();
         for (int j = 0; j < widgets.length(); j++) {
             JSONObject w = widgets.optJSONObject(j);
@@ -176,9 +285,10 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
             placed.add(w.optString("id"));
             nextRow = Math.max(nextRow, row + rs);
         }
-        int span = 2, col = 0;   // otomatik: dikey telefonda 2, geniş ekranda 4 widget yan yana
+        int col = 0;   // otomatik: sırayla, sığmayan alta geçer (PC'deki önizlemeyle aynı kural)
         for (JSONObject w : byId.values()) {
             if (placed.contains(w.optString("id"))) continue;
+            int span = Math.min(cols, Math.max(1, w.optInt("span", defaultSpan(w.optString("type")))));
             if (col + span > cols) { col = 0; nextRow++; }
             addWidget(grid, w, col, nextRow, span, 1);
             col += span;
@@ -187,10 +297,36 @@ public class DeckActivity extends Activity implements DeckClient.Listener {
     }
 
     private void addWidget(DeckGridLayout grid, JSONObject w, int col, int row, int cs, int rs) {
-        DeckWidgetView v = new DeckWidgetView(this, w.optString("type"), w.optString("title", ""), telemetry);
+        View v = create(w);
         v.setLayoutParams(new DeckGridLayout.Params(col, row, cs, rs));
         grid.addView(v);
         widgetViews.add(v);
+    }
+
+    /** PC'deki DeckWidgetTypes.DefaultSpan ile aynı. */
+    static int defaultSpan(String type) {
+        switch (type) {
+            case "action": case "mic": return 1;
+            case "media": case "volume": case "brightness": return 4;
+            default: return 2;
+        }
+    }
+
+    private View create(JSONObject w) {
+        String id = w.optString("id"), type = w.optString("type"), title = w.isNull("title") ? "" : w.optString("title");
+        switch (type) {
+            case "action": {
+                String action = w.optString("action");
+                return new DeckButtonView(this, id, action, title, shortcuts.find(action), telemetry, this);
+            }
+            case "mic": return new DeckButtonView(this, id, null, title, null, telemetry, this);
+            case "media": return new DeckMediaView(this, id, telemetry, this);
+            case "volume": case "brightness": return new DeckSliderView(this, id, type, title, telemetry, this);
+            case "timer": return new DeckTimerView(this, uuid, id, title, w.optInt("minutes", 25), this);
+            case "stopwatch": return new DeckTimerView(this, uuid, id, title, 0, this);
+            case "clock": return new DeckClockView(this, id, this);
+            default: return new DeckWidgetView(this, type, title, telemetry);
+        }
     }
 
     private File cacheFile() { return new File(new File(getFilesDir(), "deck"), uuid + ".json"); }

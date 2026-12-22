@@ -7,7 +7,8 @@ namespace MyG.MobileMonitor.Deck.Telemetry;
 public static class WindowsTelemetrySources
 {
     public static IReadOnlyList<ITelemetrySource> Create() =>
-        [new CpuSource(), new MemorySource(), new NetworkSource(), PdhSource.Create(), new FixedUnavailableSource(TelemetryMetrics.CpuTemperature, TelemetryMetrics.GpuTemperature)];
+        [new CpuSource(), new MemorySource(), new NetworkSource(), PdhSource.Create(),
+         new AudioSource(), new SystemStateSource(), new BrightnessSource(), new TopProcessSource(), new MediaSource(), new FixedUnavailableSource(TelemetryMetrics.CpuTemperature, TelemetryMetrics.GpuTemperature)];
 }
 
 /// <summary>CPU kullanımı: GetSystemTimes farkı (Görev Yöneticisi ile aynı temel).</summary>

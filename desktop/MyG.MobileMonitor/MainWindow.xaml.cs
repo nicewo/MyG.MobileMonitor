@@ -261,7 +261,7 @@ public partial class MainWindow : Window
         if ((sender as Button)?.Tag is not DeviceEntry d || d.Mode == mode) return;
         var (title, text) = mode == DeviceMode.Monitor
             ? ("Monitör olarak kullan", $"'{d.Name}' ek monitör olarak kullanılsın mı?\n\nBu cihaza dokunma, kalem, fare, klavye ve pano izni verilir; her bağlantıda sanal ekran açılır.")
-            : ("Deck olarak kullan", $"'{d.Name}' Deck (kontrol paneli) olarak kullanılsın mı?\n\nAçık yayın oturumu kapatılır ve monitör izinleri kaldırılır; eşleşme korunur, istediğinizde Monitör'e dönebilirsiniz.");
+            : ("Deck olarak kullan", $"'{d.Name}' Deck (kontrol paneli) olarak kullanılsın mı?\n\nPaneldeki düğmeler bu PC'de tuş gönderebilir, sesi ayarlayabilir, uygulama açabilir (izni cihaz ayarlarından kapatabilirsiniz). Açık yayın oturumu kapatılır ve monitör izinleri kaldırılır; eşleşme korunur, istediğinizde Monitör'e dönebilirsiniz.");
         if (MessageBox.Show(this, text, title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try { await _c.ChangeDeviceModeAsync(d, mode); }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Mod değiştirilemedi", MessageBoxButton.OK, MessageBoxImage.Warning); }
@@ -279,6 +279,8 @@ public partial class MainWindow : Window
         }
         _c.ConnectDiscovered(d);
     }
+
+    void EditDeck_Click(object sender, RoutedEventArgs e) => new DeckEditorWindow(this, _c.Deck.Profiles, _c.Deck.Shortcuts).ShowDialog();
 
     async void Refresh_Click(object sender, RoutedEventArgs e)
     {

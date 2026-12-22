@@ -20,6 +20,8 @@ public final class DeckTelemetry {
         public String status = "pending";
         public Double value;
         public String unit = "";
+        /** Metin ölçümleri (parça adı, program adı); yoksa boş. */
+        public String text = "";
         public final ArrayDeque<Double> history = new ArrayDeque<>();
 
         public boolean ok() { return "ok".equals(status) && value != null; }
@@ -42,7 +44,7 @@ public final class DeckTelemetry {
 
     /** Bağlantı koptu: son değerler güncel değildir, "veri yok" gösterilir (geçmiş grafiği korunur). */
     public void markOffline() {
-        for (Metric m : metrics.values()) { m.status = "unavailable"; m.value = null; }
+        for (Metric m : metrics.values()) { m.status = "unavailable"; m.value = null; m.text = ""; }
     }
 
     public void applySnapshot(JSONObject payload) {
@@ -54,6 +56,7 @@ public final class DeckTelemetry {
             m.status = o.optString("status", "pending");
             m.unit = o.optString("unit", "");
             m.value = o.isNull("value") ? null : o.optDouble("value");
+            m.text = o.isNull("text") ? "" : o.optString("text");
             m.history.clear();
             JSONArray h = o.optJSONArray("history");
             for (int j = 0; h != null && j < h.length(); j++) m.push(h.isNull(j) ? null : h.optDouble(j));
@@ -68,6 +71,7 @@ public final class DeckTelemetry {
             Metric m = get(o.optString("id"));
             m.status = o.optString("status", "pending");
             m.value = o.isNull("value") ? null : o.optDouble("value");
+            m.text = o.isNull("text") ? "" : o.optString("text");
             m.push(m.ok() ? m.value : null);
         }
     }
@@ -82,23 +86,26 @@ public final class DeckTelemetry {
             case "disk": l.add("disk.activity"); l.add("disk.read"); l.add("disk.write"); break;
             case "network": l.add("net.down"); l.add("net.up"); break;
             case "temperature": l.add("cpu.temperature"); l.add("gpu.temperature"); break;
+            case "storage": l.add("storage.used"); l.add("storage.free"); break;
+            case "battery": l.add("battery.level"); l.add("battery.charging"); break;
+            case "uptime": l.add("system.uptime"); break;
+            case "process": l.add("process.top"); break;
+            case "volume": l.add("audio.volume"); l.add("audio.muted"); break;
+            case "mic": l.add("mic.muted"); break;
+            case "brightness": l.add("display.brightness"); break;
+            case "media": l.add("media.playing"); l.add("media.title"); l.add("media.artist"); l.add("media.position"); l.add("media.duration"); break;
             default: break;
         }
         return l;
     }
 
-    /** Profildeki tüm widget'ların ölçümleri (en çok 32, PC sınırı). */
-    public static List<String> metricsForProfile(JSONObject profile) {
+    /** Açık sayfadaki widget'ların ölçümleri (en çok 32, PC sınırı). */
+    public static List<String> metricsForPage(JSONObject page) {
         Set<String> ids = new LinkedHashSet<>();
-        JSONObject c = profile.optJSONObject("content");
-        JSONArray pages = c == null ? null : c.optJSONArray("pages");
-        for (int i = 0; pages != null && i < pages.length(); i++) {
-            JSONObject p = pages.optJSONObject(i);
-            JSONArray ws = p == null ? null : p.optJSONArray("widgets");
-            for (int j = 0; ws != null && j < ws.length(); j++) {
-                JSONObject w = ws.optJSONObject(j);
-                if (w != null) ids.addAll(metricsFor(w.optString("type")));
-            }
+        JSONArray ws = page.optJSONArray("widgets");
+        for (int j = 0; ws != null && j < ws.length(); j++) {
+            JSONObject w = ws.optJSONObject(j);
+            if (w != null) ids.addAll(metricsFor(w.optString("type")));
         }
         List<String> l = new ArrayList<>(ids);
         return l.size() > 32 ? l.subList(0, 32) : l;
@@ -111,5 +118,5 @@ public final class DeckTelemetry {
         return String.format(Locale.getDefault(), i == 0 ? "%.0f %s" : "%.1f %s", b, u[i]);
     }
 
-    public static String percent(double v) { return String.format(Locale.getDefault(), "%.0f%%", v); }
+    public static String percent(double v) { return String.format(Locale.getDefault(), "%%%.0f", v); }
 }

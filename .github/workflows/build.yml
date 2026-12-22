@@ -255,7 +255,16 @@ jobs:
         run: dotnet build desktop/MyG.MobileMonitor.slnx -c Release -p:Version=${{ env.VERSION }}
 
       - name: Test (cihaz yönetimi)
-        run: desktop/MyG.MobileMonitor.Tests/bin/Release/net10.0-windows/MyG.MobileMonitor.Tests.exe
+        env:
+          MYG_SCREENSHOT_DIR: ${{ github.workspace }}/ekranlar
+        run: desktop/MyG.MobileMonitor.Tests/bin/Release/net10.0-windows10.0.17763.0/MyG.MobileMonitor.Tests.exe
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ekranlar
+          path: ekranlar
+          if-no-files-found: ignore
 
       - name: Release gerekli mi? (PC uygulaması dosyaları değişti mi)
         id: changes

@@ -10,7 +10,7 @@ namespace MyG.MobileMonitor;
 public sealed class DeviceDetailWindow : Window
 {
     readonly RadioButton _monitor, _deck, _none, _tAuto, _tUsb, _tWifi;
-    readonly CheckBox _autoStart, _autoReconnect, _unlinkUsb, _canEditDeck;
+    readonly CheckBox _autoStart, _autoReconnect, _unlinkUsb, _canEditDeck, _canControlPc;
     readonly ComboBox _deckProfile;
 
     public DeviceSettings Result { get; private set; }
@@ -62,10 +62,12 @@ public sealed class DeviceDetailWindow : Window
         }
         if (_deckProfile.SelectedItem is null && _deckProfile.Items.Count > 0) _deckProfile.SelectedIndex = 0;   // silinmiş profil → varsayılan
         panel.Children.Add(_deckProfile);
+        _canControlPc = Check("Bu cihaz PC'yi kontrol edebilir (düğmeler, ses, uygulama açma)", s.CanControlPc);
+        _canControlPc.Margin = new Thickness(0, 8, 0, 0);
+        panel.Children.Add(_canControlPc);
         _canEditDeck = Check("Bu cihaz Deck yerleşimini düzenleyebilir", s.CanEditDeck);
-        _canEditDeck.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(_canEditDeck);
-        panel.Children.Add(Hint("Düzenleme izni yalnız buradan verilir. Telefon, widget ve sayfa ekleyebilir; komutlar yalnız PC'deki izinli listeden seçilir.", sub));
+        panel.Children.Add(Hint("İzinler yalnız buradan verilir. Düğmeler PC'deki hazır listeden ya da senin eklediğin kısayollardan çalışır.", sub));
 
         panel.Children.Add(Section("BAĞLANTI", sub));
         _autoStart = Check("USB'de takılınca otomatik başlat", s.AutoStartWhenDiscovered);
@@ -95,6 +97,7 @@ public sealed class DeviceDetailWindow : Window
         void Sync()
         {
             _autoStart.IsEnabled = _monitor.IsChecked == true;
+            _canControlPc.IsEnabled = _deck.IsChecked == true;
             _canEditDeck.IsEnabled = _deck.IsChecked == true;
             _deckProfile.IsEnabled = _deck.IsChecked == true;
         }
@@ -113,7 +116,8 @@ public sealed class DeviceDetailWindow : Window
             var transport = _tUsb.IsChecked == true ? DeviceTransport.Usb : _tWifi.IsChecked == true ? DeviceTransport.Wifi : DeviceTransport.Auto;
             Result = new DeviceSettings(mode, _autoStart.IsChecked == true, _autoReconnect.IsChecked == true, transport,
                 _canEditDeck.IsChecked == true,
-                (_deckProfile.SelectedItem as ComboBoxItem)?.Tag is string id && id != DeckProfileStore.DefaultProfileId ? id : null);
+                (_deckProfile.SelectedItem as ComboBoxItem)?.Tag is string id && id != DeckProfileStore.DefaultProfileId ? id : null,
+                _canControlPc.IsChecked == true);
             DialogResult = true;
         };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };

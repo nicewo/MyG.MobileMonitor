@@ -216,6 +216,7 @@ public sealed class DeviceSettingsTests : IDisposable
         Assert.Equal(new[] { "revoke:A" }, _engine.Calls);
         Assert.Equal(DeviceMode.Deck, p.PreferredMode);
         Assert.False(p.AutoStartWhenDiscovered);
+        Assert.True(p.CanControlPc);                                    // kart onayında kabul edilir
     }
 
     [Fact]

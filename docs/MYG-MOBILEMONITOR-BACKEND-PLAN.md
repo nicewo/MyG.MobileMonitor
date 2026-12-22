@@ -23,7 +23,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | **PC tamamlandı** |
 | 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Devam ediyor** (5.0–5.7 kod tamam; 5.7 APK CI doğrulaması ve cihazla uçtan uca deneme bekliyor) |
 | 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | **Kod tamam** (Android CI + cihaz denemesi bekliyor) |
-| 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları | Bekliyor |
+| 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları, PC panel düzenleyici | **Tamam** (aşağıda) |
 | 8 | USB aksesuar bağlantısı (AOA): hata ayıklama ve tethering olmadan kablo; aşağıdaki tasarım | Bekliyor |
 
 ## Faz 1 davranış değişiklikleri
@@ -143,6 +143,17 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - `DeckTelemetry`: snapshot + delta durumu. `ok` dışında değer gösterilmez: `pending` "…", `unavailable` ve bağlantı yokken "veri yok".
 - Abonelik: profil her alındığında (bağlanınca ve `profile.changed`'de) profildeki widget'ların ölçümlerine abone olunur; ekran kapanınca (onStop) bağlantı kapanır ve PC toplamayı durdurur.
 
+## Faz 7 — Kontrol ve panel düzenleyici
+
+- Widget'lar: eylem düğmesi, çalan medya, ses düzeyi, mikrofon, parlaklık, saat, geri sayım, kronometre, boş alan, pil, açık kalma süresi, en çok CPU kullanan program (Faz 6'dakilere ek).
+- `Deck/DeckCatalog.cs`: hazır eylemler (allowlist). Android'deki `DeckCatalog.java` yalnız görünümü taşır; kimlikler aynı olmalı.
+- `Deck/DeckShortcutStore.cs` (`deck-shortcuts.json`): PC'de tanımlanan uygulama, klasör, web adresi ve tuş kısayolları. Hedef istemciye gönderilmez.
+- Protokol: `widget.command {widgetId, command, value?, confirmed?}` → `widget.command.result` ya da `error`. İstemci eylem kimliği göndermez; PC, profildeki widget'tan okur (`DeckCommand.Resolve`). Kapatma, uyku, yeniden başlatma onaysız `confirm_required` döner. `shortcut.list` → ad, tür, simge.
+- İzin: `DeviceProfile.CanControlPc`, her komutta kayıttan yeniden okunur. Kartta Deck'e geçerken onayla açılır, daha önce Deck olan cihazlarda kapalıdır; cihaz ayarlarından değişir.
+- Programlar Gezgin üzerinden açılır: uygulama yönetici çalıştığı için doğrudan başlatılan program da yönetici olurdu.
+- `DeckEditorWindow`: sayfalar, sürükleyerek sıralama, galeri, kısayol oluşturma. Kaydet, bağlı tabletlere hemen gider ve sabit yerleşimleri temizler (sıra esas alınır).
+- Hiç düzenlenmemiş boş varsayılan profil `DeckTemplates.Default` ile değiştirilir.
+
 ## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
 
 **Neden:** adb'li yol güvenlik açısından varsayılan kapalı; adb'siz yol kullanıcının tethering'i açmasını istiyor. AOA'da kullanıcı yalnızca kabloyu takar ve telefonda bir kez "MyG açılsın mı? [Her zaman]" der. Hata ayıklama, tethering, IP ağı gerekmez.
@@ -170,6 +181,6 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 
 ## Test
 
-`desktop/MyG.MobileMonitor.Tests` (xUnit v3, Microsoft.Testing.Platform). Yerelde: derle, sonra `desktop\MyG.MobileMonitor.Tests\bin\Debug\net10.0-windows\MyG.MobileMonitor.Tests.exe`. CI'da Build adımından sonra çalışır.
+`desktop/MyG.MobileMonitor.Tests` (xUnit v3, Microsoft.Testing.Platform). Yerelde: derle, sonra `desktop\MyG.MobileMonitor.Tests\bin\Debug\net10.0-windows10.0.17763.0\MyG.MobileMonitor.Tests.exe`. CI'da Build adımından sonra çalışır.
 
 Manuel regresyon (cihazla): paylaşım başlat/durdur, PIN ile eşleştir → otomatik monitör, QR ile ekle → otomatik monitör, USB'de yeni cihaz → onay düğmesi, eski tablet → bağlanmaya devam, ad değiştir → bağlantı ve dokunma çalışıyor, kaldır → profil siliniyor, tepsi/güncelleme.

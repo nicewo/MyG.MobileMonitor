@@ -72,7 +72,7 @@ public sealed class DeckProtocolTests
         string Title(int i) => new string('ş', DeckProfileValidator.MaxTitle);
         var pages = Enumerable.Range(0, DeckProfileValidator.MaxPages).Select(p =>
         {
-            var widgets = Enumerable.Range(0, DeckProfileValidator.MaxWidgetsPerPage).Select(i => new DeckWidget { Id = Id($"w{p}_", i), Type = DeckWidgetTypes.Temperature, Title = Title(i) }).ToList();
+            var widgets = Enumerable.Range(0, DeckProfileValidator.MaxWidgetsPerPage).Select(i => new DeckWidget { Id = Id($"w{p}_", i), Type = DeckWidgetTypes.Action, Action = "shortcut:" + Id("s", i), Span = 1, Title = Title(i) }).ToList();
             List<DeckPlacement> Grid(int cols) => widgets.Select((w, i) => new DeckPlacement(w.Id, i % cols, i / cols)).ToList();
             return new DeckPage { Id = Id("p", p), Title = Title(p), Widgets = widgets, Layouts = new DeckLayouts { PhonePortrait = Grid(4), PhoneLandscape = Grid(8), Tablet = Grid(8) } };
         }).ToList();

@@ -24,10 +24,12 @@ public static class DeckMessageTypes
     public const string ProfileGet = "profile.get", ProfileUpdate = "profile.update";
     public const string ProfileSnapshot = "profile.snapshot", ProfileChanged = "profile.changed";
     public const string TelemetrySubscribe = "telemetry.subscribe", TelemetrySnapshot = "telemetry.snapshot", TelemetryDelta = "telemetry.delta";
+    public const string WidgetCommand = "widget.command", WidgetCommandResult = "widget.command.result";
+    public const string ShortcutList = "shortcut.list", ShortcutListResult = "shortcut.list.result";
 
     /// <summary>İstemcinin gönderebileceği tipler; diğerleri <see cref="DeckErrorCodes.UnknownType"/> ile reddedilir.</summary>
     public static readonly IReadOnlySet<string> FromClient = new HashSet<string>(StringComparer.Ordinal)
-        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe };
+        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe, WidgetCommand, ShortcutList };
 }
 
 public static class DeckErrorCodes
@@ -35,6 +37,7 @@ public static class DeckErrorCodes
     public const string BadRequest = "bad_request", UnsupportedVersion = "unsupported_version", UnknownType = "unknown_type";
     public const string TooLarge = "too_large", RateLimited = "rate_limited", Replay = "replay", Forbidden = "forbidden";
     public const string Conflict = "conflict", NotFound = "not_found", Invalid = "invalid", Internal = "internal";
+    public const string ConfirmRequired = "confirm_required", CommandFailed = "command_failed";
 }
 
 // ---- Oturum ----
@@ -42,7 +45,7 @@ public static class DeckErrorCodes
 public sealed record SessionHello(int ProtocolVersion, string AppVersion, DeckScreenClass ScreenClass);
 
 /// <summary>Kimlik doğrulandıktan sonra sunucunun yanıtı. Kimlik ve yetkiler PC'deki kayıttan gelir.</summary>
-public sealed record SessionReady(int ProtocolVersion, string DeviceId, string DeviceName, bool CanEditDeck, string ProfileId, long ProfileRevision);
+public sealed record SessionReady(int ProtocolVersion, string DeviceId, string DeviceName, bool CanEditDeck, string ProfileId, long ProfileRevision, bool CanControlPc = false);
 
 public sealed record SessionClose(string Reason);
 
@@ -63,12 +66,24 @@ public sealed record ProfileChanged(DeckProfile Profile);
 // ---- Telemetri ----
 /// <summary>Abone olunan ölçümlerin tamamı (öncekinin yerine geçer). Boş liste aboneliği bitirir. İstemci yalnız görünür widget'larınkini ister.</summary>
 public sealed record TelemetrySubscribe(List<string> Metrics);
-public sealed record TelemetryMetricState(string Id, string Unit, string Status, double? Value, List<double?> History);
+public sealed record TelemetryMetricState(string Id, string Unit, string Status, double? Value, List<double?> History, string? Text = null);
 /// <summary>Abonelik yanıtı: güncel durum + sınırlı geçmiş (eskiden yeniye, örnek aralığı <see cref="IntervalMs"/>).</summary>
 public sealed record TelemetrySnapshot(int IntervalMs, List<TelemetryMetricState> Metrics);
-public sealed record TelemetryValue(string Id, string Status, double? Value);
+public sealed record TelemetryValue(string Id, string Status, double? Value, string? Text = null);
 /// <summary>Yalnız değişen değerler.</summary>
 public sealed record TelemetryDelta(List<TelemetryValue> Values);
+
+// ---- Komut ----
+/// <summary>
+/// Dokunulan widget ve düğmesi (<c>run</c>, <c>playPause</c>, <c>set</c>…). Ne çalışacağı PC'deki profilden okunur.
+/// <see cref="Confirmed"/>: kullanıcı tablette onayladı (yalnız onay isteyen eylemlerde aranır).
+/// </summary>
+public sealed record WidgetCommand(string WidgetId, string Command, double? Value = null, bool Confirmed = false);
+public sealed record WidgetCommandResult(string WidgetId);
+
+/// <summary>Kısayolların görünümü. Hedef (dosya yolu, adres, tuşlar) istemciye gönderilmez.</summary>
+public sealed record ShortcutSummary(string Id, string Title, DeckShortcutKind Kind, string? Icon);
+public sealed record ShortcutListResult(List<ShortcutSummary> Shortcuts);
 
 /// <summary>Hata. <c>conflict</c>'te <see cref="Current"/> PC'deki güncel profildir; <c>invalid</c>'de <see cref="Details"/> doğrulama hatalarıdır.</summary>
 public sealed record DeckError(string Code, string Message, List<string>? Details = null, DeckProfile? Current = null);

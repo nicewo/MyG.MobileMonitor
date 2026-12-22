@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using System.Security.Cryptography.X509Certificates;
+using MyG.MobileMonitor.Deck.Commands;
 using MyG.MobileMonitor.Deck.Protocol;
 using MyG.MobileMonitor.Deck.Telemetry;
 
@@ -25,9 +26,10 @@ public sealed class DeckConnection : IDisposable
     readonly DeckRateLimiter _rate;
     readonly SemaphoreSlim _send = new(1, 1);
     readonly TelemetryCollector? _telemetry;
+    readonly IDeckCommandExecutor? _commands;
     readonly object _subGate = new();
     readonly HashSet<string> _subs = new(StringComparer.Ordinal);
-    readonly Dictionary<string, (string Status, double? Value)> _lastSent = new(StringComparer.Ordinal);
+    readonly Dictionary<string, (string Status, double? Value, string? Text)> _lastSent = new(StringComparer.Ordinal);
     bool _demand;
     bool _ready;
     int _errors;
@@ -37,8 +39,9 @@ public sealed class DeckConnection : IDisposable
     public DeckScreenClass ScreenClass { get; private set; }
 
     public DeckConnection(WebSocket ws, DeckPrincipal principal, X509Certificate cert, DeckDeviceAuthorizer auth, DeckProfileStore profiles,
-        TimeProvider time, TimeSpan idleTimeout, Action<string> log, TelemetryCollector? telemetry = null)
+        TimeProvider time, TimeSpan idleTimeout, Action<string> log, TelemetryCollector? telemetry = null, IDeckCommandExecutor? commands = null)
     {
+        _commands = commands;
         _telemetry = telemetry;
         _ws = ws; Principal = principal; _cert = cert; _auth = auth; _profiles = profiles; _time = time; _idle = idleTimeout; _log = log;
         _replay = new ReplayGuard(time);
@@ -121,7 +124,7 @@ public sealed class DeckConnection : IDisposable
                 _ready = true;
                 var p = _profiles.Resolve(Principal.DeckProfileId);
                 await SendAsync(DeckMessageTypes.SessionReady,
-                    new SessionReady(DeckCodec.CurrentVersion, Principal.DeviceId, Principal.DeviceName, Principal.CanEditDeck, p.Id, p.Revision), e.MessageId);
+                    new SessionReady(DeckCodec.CurrentVersion, Principal.DeviceId, Principal.DeviceName, Principal.CanEditDeck, p.Id, p.Revision, Principal.CanControlPc), e.MessageId);
                 break;
             }
             case DeckMessageTypes.SessionClose:
@@ -147,6 +150,13 @@ public sealed class DeckConnection : IDisposable
                 break;
             case DeckMessageTypes.TelemetrySubscribe:
                 await SubscribeAsync(e);
+                break;
+            case DeckMessageTypes.WidgetCommand:
+                await CommandAsync(e);
+                break;
+            case DeckMessageTypes.ShortcutList:
+                await SendAsync(DeckMessageTypes.ShortcutListResult,
+                    new ShortcutListResult((_commands?.Shortcuts ?? []).Select(s => new ShortcutSummary(s.Id, s.Title, s.Kind, s.Icon)).ToList()), e.MessageId);
                 break;
             default:
                 throw new DeckProtocolException(DeckErrorCodes.UnknownType, $"Desteklenmeyen tip: '{e.Type}'.", e.MessageId);
@@ -181,6 +191,36 @@ public sealed class DeckConnection : IDisposable
         }
     }
 
+    /// <summary>
+    /// Kontrol izni her komutta PC kaydından yeniden okunur. Reddedilen dokunuşlar yanıtla bildirilir; bağlantıyı
+    /// kapatan "art arda hatalı istek" sayacına girmez (kullanıcı izinsiz düğmeye tekrar tekrar dokunabilir).
+    /// </summary>
+    async Task CommandAsync(DeckEnvelope e)
+    {
+        var c = DeckCodec.ReadPayload<WidgetCommand>(e);
+        var fresh = _auth.Authorize(_cert, out var reason);
+        if (fresh is null) throw new DeckCloseException(WebSocketCloseStatus.PolicyViolation, reason);
+        Principal = fresh;
+
+        Task Reject(string code, string message) => SendAsync(DeckMessageTypes.Error, new DeckError(code, message), e.MessageId);
+        if (!fresh.CanControlPc || _commands is null) { await Reject(DeckErrorCodes.Forbidden, "Bu cihazın PC'yi kontrol izni yok. İzin PC'deki cihaz ayarlarından verilir."); return; }
+
+        var w = _profiles.Resolve(fresh.DeckProfileId).Content.Pages.SelectMany(p => p.Widgets).FirstOrDefault(x => x.Id == c.WidgetId);
+        if (w is null) { await Reject(DeckErrorCodes.NotFound, "Bu widget artık panelde yok."); return; }
+        if (DeckCommand.Resolve(w, c.Command, c.Value) is not { } cmd) { await Reject(DeckErrorCodes.Invalid, "Bu widget bu komutu desteklemiyor."); return; }
+        if (cmd.NeedsConfirm && !c.Confirmed) { await Reject(DeckErrorCodes.ConfirmRequired, "Bu eylem onay ister."); return; }
+
+        try { _commands.Execute(cmd); }
+        catch (InvalidOperationException ex)
+        {
+            _log($"Deck: '{fresh.DeviceName}' {cmd.Action} başarısız: {ex.Message}");
+            await Reject(DeckErrorCodes.CommandFailed, ex.Message);
+            return;
+        }
+        if (cmd.Value is null) _log($"Deck: '{fresh.DeviceName}' {cmd.Action}");   // kaydırma sırasındaki düzey komutları günlüğü doldurmasın
+        await SendAsync(DeckMessageTypes.WidgetCommandResult, new WidgetCommandResult(c.WidgetId), e.MessageId);
+    }
+
     async Task SubscribeAsync(DeckEnvelope e)
     {
         var ids = DeckCodec.ReadPayload<TelemetrySubscribe>(e).Metrics;
@@ -199,10 +239,10 @@ public sealed class DeckConnection : IDisposable
             var states = _telemetry is null
                 ? _subs.Select(id => (MetricSample.Unavailable(id), (IReadOnlyList<double?>)[])).ToList()
                 : _telemetry.Snapshot(_subs);
-            foreach (var (cur, _) in states) _lastSent[cur.Id] = (cur.Status, cur.Value);
+            foreach (var (cur, _) in states) _lastSent[cur.Id] = (cur.Status, cur.Value, cur.Text);
             snap = new TelemetrySnapshot(
                 _telemetry is null || _telemetry.Interval == Timeout.InfiniteTimeSpan ? 0 : (int)_telemetry.Interval.TotalMilliseconds,
-                states.Select(s => new TelemetryMetricState(s.Item1.Id, TelemetryMetrics.UnitOf(s.Item1.Id), s.Item1.Status, s.Item1.Value, s.Item2.ToList())).ToList());
+                states.Select(s => new TelemetryMetricState(s.Item1.Id, TelemetryMetrics.UnitOf(s.Item1.Id), s.Item1.Status, s.Item1.Value, s.Item2.ToList(), s.Item1.Text)).ToList());
         }
         await SendAsync(DeckMessageTypes.TelemetrySnapshot, snap, e.MessageId);
     }
@@ -225,9 +265,9 @@ public sealed class DeckConnection : IDisposable
             foreach (var m in samples)
             {
                 if (!_subs.Contains(m.Id)) continue;
-                if (_lastSent.TryGetValue(m.Id, out var last) && last.Status == m.Status && last.Value == m.Value) continue;
-                _lastSent[m.Id] = (m.Status, m.Value);
-                changed.Add(new TelemetryValue(m.Id, m.Status, m.Value));
+                if (_lastSent.TryGetValue(m.Id, out var last) && last.Status == m.Status && last.Value == m.Value && last.Text == m.Text) continue;
+                _lastSent[m.Id] = (m.Status, m.Value, m.Text);
+                changed.Add(new TelemetryValue(m.Id, m.Status, m.Value, m.Text));
             }
         }
         return changed.Count == 0 ? Task.CompletedTask : SafeSendAsync(DeckMessageTypes.TelemetryDelta, new TelemetryDelta(changed));

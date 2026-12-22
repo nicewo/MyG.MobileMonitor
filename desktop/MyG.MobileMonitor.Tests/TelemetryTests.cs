@@ -74,7 +74,7 @@ public sealed class TelemetryTests
         foreach (var t in DeckWidgetTypes.All)
         {
             var ids = TelemetryMetrics.ForWidget(t);
-            Assert.NotEmpty(ids);
+            Assert.Equal(DeckWidgetTypes.Local.Contains(t), ids.Count == 0);
             Assert.All(ids, id => Assert.True(TelemetryMetrics.IsKnown(id)));
         }
     }

@@ -46,7 +46,7 @@ public static class PairedClientCertificates
 }
 
 /// <summary>Doğrulanmış Deck oturumu sahibi. Kimlik ve yetkiler PC'deki kayıtlardan gelir, istemcinin beyanından değil.</summary>
-public sealed record DeckPrincipal(string DeviceId, string DeviceName, bool CanEditDeck, string? DeckProfileId, string CertificateFingerprint);
+public sealed record DeckPrincipal(string DeviceId, string DeviceName, bool CanEditDeck, string? DeckProfileId, string CertificateFingerprint, bool CanControlPc = false);
 
 /// <summary>
 /// Bağlantı kabul kararı: sertifika motorda eşleşmiş bir cihaza ait olmalı ve cihazın profili Deck modunda olmalı.
@@ -62,7 +62,7 @@ public sealed class DeckDeviceAuthorizer(string engineStateFile, DeviceProfileSt
         if (profiles.Get(uuid) is not { } p) { reason = "Cihazın profili yok."; return null; }
         if (p.PreferredMode != DeviceMode.Deck) { reason = "Cihaz Deck modunda değil."; return null; }
         reason = "";
-        return new DeckPrincipal(uuid, p.DisplayName, p.CanEditDeck, p.DeckProfileId, fp);
+        return new DeckPrincipal(uuid, p.DisplayName, p.CanEditDeck, p.DeckProfileId, fp, p.CanControlPc);
     }
 }
 

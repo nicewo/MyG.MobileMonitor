@@ -44,7 +44,7 @@ public final class DeckWidgetView extends View {
         subP.setColor(ContextCompat.getColor(c, R.color.myg_subtext));
         subP.setTextSize(11 * d);
         int blue = ContextCompat.getColor(c, R.color.myg_blue);
-        line.setColor(blue);
+        line.setColor(blue & 0x00FFFFFF | 0x66000000);
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeWidth(2 * d);
         setContentDescription(this.title);
@@ -58,6 +58,10 @@ public final class DeckWidgetView extends View {
             case "temperature": return "Sıcaklık";
             case "disk": return "Disk";
             case "network": return "Ağ";
+            case "storage": return "Boş alan (C:)";
+            case "battery": return "PC pili";
+            case "uptime": return "Açık kalma";
+            case "process": return "En çok CPU";
             default: return type;
         }
     }
@@ -71,6 +75,10 @@ public final class DeckWidgetView extends View {
             case "disk": return "disk.activity";
             case "network": return "net.down";
             case "temperature": return "cpu.temperature";
+            case "storage": return "storage.used";
+            case "battery": return "battery.level";
+            case "uptime": return "system.uptime";
+            case "process": return "process.top";
             default: return null;
         }
     }
@@ -88,8 +96,26 @@ public final class DeckWidgetView extends View {
         }
     }
 
+    private String value(String id) {
+        DeckTelemetry.Metric m = data.get(id);
+        if (!m.ok()) return format(id);
+        switch (type) {
+            case "network": return "↓ " + format(id);
+            case "storage": return format("storage.free");
+            case "process": return m.text.isEmpty() ? "…" : m.text;
+            case "uptime": {
+                long min = Math.round(m.value) / 60, h = min / 60;
+                return h >= 24 ? h / 24 + " gün " + h % 24 + " sa" : h > 0 ? h + " sa " + min % 60 + " dk" : min + " dk";
+            }
+            default: return format(id);
+        }
+    }
+
     private String sub() {
         switch (type) {
+            case "storage": return format("storage.used") + " dolu";
+            case "battery": { DeckTelemetry.Metric m = data.get("battery.charging"); return !m.ok() ? "" : m.value > 0 ? "Prize takılı" : "Pilden çalışıyor"; }
+            case "process": return data.get("process.top").ok() ? "CPU " + format("process.top") : "";
             case "ram": return format("ram.used") + " / " + format("ram.total");
             case "gpu": return "Bellek " + format("gpu.memoryUsed");
             case "disk": return "O " + format("disk.read") + " · Y " + format("disk.write");
@@ -106,10 +132,10 @@ public final class DeckWidgetView extends View {
         c.drawRoundRect(rect, 10 * d, 10 * d, border);
 
         String id = mainId();
-        if (id != null) drawSpark(c, data.get(id), pad, h * 0.45f, w - pad, h - pad);
+        if (id != null && !type.equals("uptime") && !type.equals("process") && !type.equals("storage")) drawSpark(c, data.get(id), pad, h * 0.45f, w - pad, sub().isEmpty() ? h - pad : h - pad - 15 * d);
 
         c.drawText(ellipsize(title, titleP, w - 2 * pad), pad, pad + titleP.getTextSize(), titleP);
-        String value = id == null ? "" : (type.equals("network") ? "↓ " : "") + format(id);
+        String value = id == null ? "" : value(id);
         valueP.setTextSize(Math.min(26 * d, h * 0.28f));
         c.drawText(ellipsize(value, valueP, w - 2 * pad), pad, pad + titleP.getTextSize() + 6 * d + valueP.getTextSize(), valueP);
         String s = sub();
@@ -131,10 +157,10 @@ public final class DeckWidgetView extends View {
             float y = (float) (b - (b - t) * Math.min(1, v / max));
             if (open) path.lineTo(x, y); else { path.moveTo(x, y); open = true; }
         }
-        c.drawPath(path, line);
+        c.drawPath(path, line);   // metnin arkasında kalır; yarı saydam olduğu için yazı okunur
     }
 
-    private static String ellipsize(String s, Paint p, float max) {
+    static String ellipsize(String s, Paint p, float max) {
         if (p.measureText(s) <= max) return s;
         while (s.length() > 1 && p.measureText(s + "…") > max) s = s.substring(0, s.length() - 1);
         return s + "…";

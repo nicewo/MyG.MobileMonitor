@@ -19,7 +19,7 @@ public sealed record PairingSetupResult(PairedDevice Device, string? Error);
 
 /// <summary>Cihaz detay panelinde kullanıcının seçtiği tercihler.</summary>
 public sealed record DeviceSettings(DeviceMode Mode, bool AutoStartWhenDiscovered, bool AutoReconnect, DeviceTransport PreferredTransport,
-    bool CanEditDeck = false, string? DeckProfileId = null);
+    bool CanEditDeck = false, string? DeckProfileId = null, bool CanControlPc = false);
 
 /// <summary>
 /// Eşleşmiş cihaz envanteri. Okuma yolu motorda hiçbir ayarı değiştirmez; yapılandırma yalnızca
@@ -143,7 +143,7 @@ public sealed class DeviceInventory(DeviceProfileStore store)
     }
 
     public static DeviceSettings SettingsOf(DeviceEntry e) => e.Profile is { } p
-        ? new(p.PreferredMode, p.AutoStartWhenDiscovered, p.AutoReconnect, p.PreferredTransport, p.CanEditDeck, p.DeckProfileId)
+        ? new(p.PreferredMode, p.AutoStartWhenDiscovered, p.AutoReconnect, p.PreferredTransport, p.CanEditDeck, p.DeckProfileId, p.CanControlPc)
         : new(DeviceMode.None, false, false, DeviceTransport.Auto);
 
     /// <summary>
@@ -161,6 +161,7 @@ public sealed class DeviceInventory(DeviceProfileStore store)
         p.AutoReconnect = s.AutoReconnect;
         p.PreferredTransport = s.PreferredTransport;
         p.CanEditDeck = s.CanEditDeck;
+        p.CanControlPc = s.CanControlPc;
         p.DeckProfileId = string.IsNullOrWhiteSpace(s.DeckProfileId) ? null : s.DeckProfileId;
         if (unlinkUsb) p.UsbSerial = null;
         Store.Upsert(p);
@@ -176,9 +177,11 @@ public sealed class DeviceInventory(DeviceProfileStore store)
         var current = Store.Get(d.Uuid);
         var s = current is null
             ? new DeviceSettings(mode, false, false, DeviceTransport.Auto)
-            : new DeviceSettings(mode, current.AutoStartWhenDiscovered, current.AutoReconnect, current.PreferredTransport, current.CanEditDeck, current.DeckProfileId);
+            : new DeviceSettings(mode, current.AutoStartWhenDiscovered, current.AutoReconnect, current.PreferredTransport, current.CanEditDeck, current.DeckProfileId, current.CanControlPc);
         if (mode == DeviceMode.Monitor && current?.PreferredMode != DeviceMode.Monitor)
             s = s with { AutoStartWhenDiscovered = true, AutoReconnect = true };
+        if (mode == DeviceMode.Deck && current?.PreferredMode != DeviceMode.Deck)
+            s = s with { CanControlPc = true };   // kullanıcı kart onayında kabul eder; cihaz ayarlarından kapatılabilir
         return ApplySettingsAsync(engine, d, s, false, ct);
     }
 

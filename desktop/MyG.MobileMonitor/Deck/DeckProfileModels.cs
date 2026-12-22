@@ -6,13 +6,32 @@ namespace MyG.MobileMonitor.Deck;
 public enum DeckScreenClass { PhonePortrait, PhoneLandscape, Tablet }
 
 /// <summary>
-/// Kabul edilen widget tipleri. Listede olmayan tip profilde saklanamaz. Komut widget'ları PC'deki
-/// allowlist komut servisiyle (Faz 7) eklenecek; istemci komut metni veya betik tanımlayamaz.
+/// Kabul edilen widget tipleri. Listede olmayan tip profilde saklanamaz. Dokunmatik widget'lar yalnız
+/// <see cref="DeckCatalog"/> eylemlerini ve PC'de tanımlı kısayolları çalıştırır; istemci komut metni veya betik tanımlayamaz.
 /// </summary>
 public static class DeckWidgetTypes
 {
     public const string Cpu = "cpu", Gpu = "gpu", Ram = "ram", Temperature = "temperature", Disk = "disk", Network = "network";
-    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Cpu, Gpu, Ram, Temperature, Disk, Network };
+    public const string Storage = "storage", Battery = "battery", Uptime = "uptime", Process = "process";
+    /// <summary>Kontroller: eylem düğmesi, çalan medya, ses düzeyi, mikrofon, parlaklık.</summary>
+    public const string Action = "action", Media = "media", Volume = "volume", Mic = "mic", Brightness = "brightness";
+    /// <summary>Yalnız tablette çalışanlar; PC'den veri istemez.</summary>
+    public const string Clock = "clock", Timer = "timer", Stopwatch = "stopwatch";
+
+    public static readonly IReadOnlySet<string> Local = new HashSet<string>(StringComparer.Ordinal) { Action, Clock, Timer, Stopwatch };
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
+        { Cpu, Gpu, Ram, Temperature, Disk, Network, Storage, Battery, Uptime, Process, Action, Media, Volume, Mic, Brightness, Clock, Timer, Stopwatch };
+
+    /// <summary>Elle genişlik verilmemişse kaplanan sütun sayısı (Android'deki DeckActivity.defaultSpan ile aynı).</summary>
+    public static int DefaultSpan(string type) => type switch { Action or Mic => 1, Media or Volume or Brightness => 4, _ => 2 };
+
+    public static string Label(string type) => type switch
+    {
+        Cpu => "CPU", Gpu => "GPU", Ram => "RAM", Temperature => "Sıcaklık", Disk => "Disk hızı", Network => "Ağ hızı",
+        Storage => "Boş alan (C:)", Battery => "Pil", Uptime => "Açık kalma süresi", Process => "En çok CPU kullanan",
+        Action => "Düğme", Media => "Çalan medya", Volume => "Ses düzeyi", Mic => "Mikrofon", Brightness => "Ekran parlaklığı",
+        Clock => "Saat", Timer => "Geri sayım", Stopwatch => "Kronometre", _ => type,
+    };
 }
 
 public sealed record DeckWidget
@@ -20,6 +39,14 @@ public sealed record DeckWidget
     public required string Id { get; init; }
     public required string Type { get; init; }
     public string? Title { get; init; }
+    /// <summary>Yalnız <see cref="DeckWidgetTypes.Action"/>: <see cref="DeckCatalog"/> kimliği ya da <c>shortcut:&lt;kimlik&gt;</c>.</summary>
+    public string? Action { get; init; }
+    /// <summary>Genişlik (1, 2, 4 sütun); null = tipin varsayılanı.</summary>
+    public int? Span { get; init; }
+    /// <summary>Yalnız <see cref="DeckWidgetTypes.Timer"/>: geri sayım dakikası; null = 25.</summary>
+    public int? Minutes { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore] public int EffectiveSpan => Span ?? DeckWidgetTypes.DefaultSpan(Type);
 }
 
 /// <summary>Widget'ın ızgaradaki yeri. Sütun/satır 0'dan başlar.</summary>
@@ -78,6 +105,10 @@ public static partial class DeckProfileValidator
 
     public static bool IsValidId(string? id) => id is not null && IdPattern().IsMatch(id);
 
+    /// <summary>Hazır eylem ya da biçimi doğru kısayol kimliği. Silinmiş kısayol profili bozmaz; dokununca hata gösterilir.</summary>
+    static bool IsValidAction(string? a) => DeckCatalog.Find(a) is not null
+        || a is not null && a.StartsWith(DeckShortcutStore.ActionPrefix, StringComparison.Ordinal) && IsValidId(a[DeckShortcutStore.ActionPrefix.Length..]);
+
     public static IReadOnlyList<string> Validate(DeckProfileContent? c)
     {
         var e = new List<string>();
@@ -105,6 +136,9 @@ public static partial class DeckProfileValidator
                 else if (!widgetIds.Add(w.Id)) Err($"Widget kimliği tekrarlanıyor: '{w.Id}'.");
                 else onPage.Add(w.Id);
                 if (w.Type is null || !DeckWidgetTypes.All.Contains(w.Type)) Err($"Desteklenmeyen widget tipi: '{w.Type}'.");
+                if (w.Type == DeckWidgetTypes.Action ? !IsValidAction(w.Action) : w.Action is not null) Err($"'{w.Id}' için geçersiz eylem: '{w.Action}'.");
+                if (w.Span is not (null or 1 or 2 or 4)) Err($"'{w.Id}' genişliği 1, 2 ya da 4 olmalı.");
+                if (w.Minutes is { } min && (w.Type != DeckWidgetTypes.Timer || min is < 1 or > 600)) Err($"'{w.Id}' süresi 1-600 dakika olmalı.");
                 if (w.Title is { Length: > MaxTitle }) Err($"'{w.Id}' başlığı en çok {MaxTitle} karakter olabilir.");
             }
             foreach (var sc in Enum.GetValues<DeckScreenClass>())

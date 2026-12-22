@@ -18,6 +18,10 @@ public static class TelemetryMetrics
     public const string GpuUsage = "gpu.usage", GpuMemoryUsed = "gpu.memoryUsed", GpuTemperature = "gpu.temperature";
     public const string DiskActivity = "disk.activity", DiskRead = "disk.read", DiskWrite = "disk.write";
     public const string NetDown = "net.down", NetUp = "net.up";
+    public const string Volume = "audio.volume", VolumeMuted = "audio.muted", MicMuted = "mic.muted", Brightness = "display.brightness";
+    public const string BatteryLevel = "battery.level", BatteryCharging = "battery.charging", Uptime = "system.uptime";
+    public const string StorageUsed = "storage.used", StorageFree = "storage.free", TopProcess = "process.top";
+    public const string MediaPlaying = "media.playing", MediaTitle = "media.title", MediaArtist = "media.artist", MediaPosition = "media.position", MediaDuration = "media.duration";
 
     static readonly Dictionary<string, string> Units = new(StringComparer.Ordinal)
     {
@@ -26,6 +30,9 @@ public static class TelemetryMetrics
         [GpuUsage] = "%", [GpuMemoryUsed] = "B", [GpuTemperature] = "°C",
         [DiskActivity] = "%", [DiskRead] = "B/s", [DiskWrite] = "B/s",
         [NetDown] = "B/s", [NetUp] = "B/s",
+        [Volume] = "%", [VolumeMuted] = "", [MicMuted] = "", [Brightness] = "%",
+        [BatteryLevel] = "%", [BatteryCharging] = "", [Uptime] = "s", [StorageUsed] = "%", [StorageFree] = "B", [TopProcess] = "%",
+        [MediaPlaying] = "", [MediaTitle] = "", [MediaArtist] = "", [MediaPosition] = "s", [MediaDuration] = "s",
     };
 
     public static IReadOnlyCollection<string> All => Units.Keys;
@@ -41,13 +48,21 @@ public static class TelemetryMetrics
         DeckWidgetTypes.Disk => [DiskActivity, DiskRead, DiskWrite],
         DeckWidgetTypes.Network => [NetDown, NetUp],
         DeckWidgetTypes.Temperature => [CpuTemperature, GpuTemperature],
+        DeckWidgetTypes.Storage => [StorageUsed, StorageFree],
+        DeckWidgetTypes.Battery => [BatteryLevel, BatteryCharging],
+        DeckWidgetTypes.Uptime => [Uptime],
+        DeckWidgetTypes.Process => [TopProcess],
+        DeckWidgetTypes.Volume => [Volume, VolumeMuted],
+        DeckWidgetTypes.Mic => [MicMuted],
+        DeckWidgetTypes.Brightness => [Brightness],
+        DeckWidgetTypes.Media => [MediaPlaying, MediaTitle, MediaArtist, MediaPosition, MediaDuration],
         _ => [],
     };
 }
 
-public sealed record MetricSample(string Id, string Status, double? Value)
+public sealed record MetricSample(string Id, string Status, double? Value, string? Text = null)
 {
-    public static MetricSample Ok(string id, double value) => new(id, TelemetryStatus.Ok, value);
+    public static MetricSample Ok(string id, double value, string? text = null) => new(id, TelemetryStatus.Ok, value, text);
     public static MetricSample Pending(string id) => new(id, TelemetryStatus.Pending, null);
     public static MetricSample Unavailable(string id) => new(id, TelemetryStatus.Unavailable, null);
 }

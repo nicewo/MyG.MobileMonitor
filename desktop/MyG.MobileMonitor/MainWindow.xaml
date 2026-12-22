@@ -157,7 +157,10 @@
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <Grid>
                                 <StackPanel><TextBlock Text="Cihazların" FontSize="19" FontWeight="SemiBold"/><TextBlock Text="Keşfedilen ve eşleştirilmiş cihazların, bağlantı durumları" Style="{StaticResource Hint}" Margin="0,4,0,0"/></StackPanel>
-                                <Button x:Name="RefreshButton" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SoftButton}" Content="Yenile" ToolTip="Eşleşmiş ve USB'de keşfedilen cihazları hemen yeniden oku" Click="Refresh_Click"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Button Style="{StaticResource SoftButton}" Margin="0,0,8,0" Content="Deck panelini düzenle" ToolTip="Deck düğmeleri, widget'lar, sayfalar ve kendi kısayolların" Click="EditDeck_Click"/>
+                                <Button x:Name="RefreshButton" Style="{StaticResource SoftButton}" Content="Yenile" ToolTip="Eşleşmiş ve USB'de keşfedilen cihazları hemen yeniden oku" Click="Refresh_Click"/>
+                                </StackPanel>
                             </Grid>
                             <StackPanel Grid.Row="1" Margin="0,15,0,12">
                                 <DockPanel Margin="0,0,0,8">

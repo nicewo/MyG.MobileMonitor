@@ -53,12 +53,14 @@ public sealed class DeckProfileStore
         _path = path;
         _time = time ?? TimeProvider.System;
         bool fileOk = Load();
-        if (!_profiles.ContainsKey(DefaultProfileId))
+        // İlk sürümler varsayılan profili boş oluşturuyordu; hiç düzenlenmemişse hazır panelle değiştirilir
+        bool untouched = _profiles.TryGetValue(DefaultProfileId, out var def) && def is { Revision: 1 } && def.Content.Pages.All(p => p.Widgets.Count == 0);
+        if (def is null || untouched)
         {
             _profiles[DefaultProfileId] = new DeckProfile
             {
-                Id = DefaultProfileId, Revision = 1, UpdatedUtc = _time.GetUtcNow(),
-                Content = new DeckProfileContent { Name = "Varsayılan", Pages = [new DeckPage { Id = "main", Title = "Ana sayfa" }] },
+                Id = DefaultProfileId, Revision = untouched ? 2 : 1, UpdatedUtc = _time.GetUtcNow(),
+                Content = DeckTemplates.Default(),
             };
             if (fileOk)
                 try { lock (_gate) SaveLocked(); } catch (IOException) { /* bir sonraki yazmada kaydedilir */ }

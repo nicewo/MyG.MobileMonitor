@@ -39,6 +39,9 @@ public sealed class DeviceProfile
     /// <summary>Bu cihaz Deck profilini telefondan düzenleyebilir mi. Varsayılan kapalı; yalnız PC'den açılır.</summary>
     public bool CanEditDeck { get; set; }
 
+    /// <summary>Bu cihaz Deck düğmeleriyle PC'yi kontrol edebilir mi (tuşlar, ses, uygulama açma, güç). Yalnız PC'den açılır.</summary>
+    public bool CanControlPc { get; set; }
+
     public DeviceProfileOrigin Origin { get; init; }
     public DateTimeOffset CreatedUtc { get; init; } = DateTimeOffset.UtcNow;
     public int ProfileVersion { get; set; } = CurrentVersion;

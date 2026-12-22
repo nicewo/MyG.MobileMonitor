@@ -20,6 +20,7 @@ public final class DeckGridLayout extends ViewGroup {
     private final int columns;
     private final int gap;
     private final int minRowHeight;
+    private int targetHeight;
 
     public DeckGridLayout(Context c, int columns) {
         super(c);
@@ -30,7 +31,19 @@ public final class DeckGridLayout extends ViewGroup {
     }
 
     private int cell(int width) { return (width - gap * (columns - 1)) / columns; }
-    private int rowHeight(int width) { return Math.max(minRowHeight, Math.round(cell(width) * (columns == 4 ? 0.9f : 0.75f))); }
+    /** Az satırlı sayfada karolar ekranı doldurmak için kareye kadar büyür; parmakla basması kolaylaşır. */
+    private int rowHeight(int width) {
+        int base = Math.max(minRowHeight, Math.round(cell(width) * (columns == 4 ? 0.9f : 0.75f))), rows = 0;
+        for (int i = 0; i < getChildCount(); i++) {
+            Params p = (Params) getChildAt(i).getLayoutParams();
+            rows = Math.max(rows, p.row + p.rowSpan);
+        }
+        if (rows == 0 || targetHeight <= 0) return base;
+        return Math.max(base, Math.min(Math.max(base, cell(width)), (targetHeight - gap * (rows - 1)) / rows));
+    }
+
+    /** Sayfanın kaplaması istenen yükseklik (px); 0 ise doğal satır yüksekliği. */
+    public void setTargetHeight(int px) { targetHeight = px; requestLayout(); }
 
     @Override protected void onMeasure(int wSpec, int hSpec) {
         int width = MeasureSpec.getSize(wSpec);
