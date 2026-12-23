@@ -59,7 +59,15 @@ public sealed class Controller
     public string MachineName => Environment.MachineName;
     public string? LocalIp => EngineHost.GetLocalIp();
 
-    public async Task InitializeAsync()
+    /// <summary>
+    /// Güncelleme kimseyi bölmeden kurulabilir mi: yayın yok, uygulaması açık tablet yok. Deck'i hep açık tutan sabit
+    /// tablet için gece (03-06) yalnız Deck bağlıyken de kurulur; tablet birkaç saniyede kendisi yeniden bağlanır.
+    /// </summary>
+    public bool CanUpdateQuietly(DateTime now) => CanUpdateQuietly(_lastEntries.Any(e => e.Device.Connected), Deck.HasClients, now.Hour is >= 3 and < 6);
+    public static bool CanUpdateQuietly(bool streaming, bool tabletOpen, bool night) => !streaming && (!tabletOpen || night);
+
+    /// <param name="resumeSharing">Sessiz güncellemeden önce paylaşım açıktı; ayar kapalı olsa da yeniden başlat.</param>
+    public async Task InitializeAsync(bool resumeSharing = false)
     {
         if (Inventory.Store.LoadWarning is { } profileWarning) SetWarning(profileWarning, WarningAction.None);
         else if (Deck.Profiles.LoadWarning is { } deckWarning) SetWarning(deckWarning, WarningAction.None);
@@ -70,7 +78,7 @@ public sealed class Controller
             Set(EngineState.Error, "Motor yok");
             return;
         }
-        if (Settings.StartSharingOnLaunch) await StartAsync();
+        if (Settings.StartSharingOnLaunch || resumeSharing) await StartAsync();
     }
 
     public Task ToggleAsync() => State == EngineState.Running ? StopAsync() : StartAsync();

@@ -58,9 +58,9 @@ public sealed class UpdateService
         }
     }
 
-    public void ApplyAndRestart()
+    public void ApplyAndRestart(params string[] args)
     {
-        if (_pending is not null) _manager.ApplyUpdatesAndRestart(_pending);
+        if (_pending is not null) _manager.ApplyUpdatesAndRestart(_pending, args);
     }
 
     /// <summary>Program kapanınca indirilen sürümü sessizce kurar (yeniden başlatmadan).</summary>

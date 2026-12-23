@@ -230,6 +230,8 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
         // Assume we're in the foreground when created to avoid a race
         // between binding to CMS and onResume()
         inForeground = true;
+        if (savedInstanceState != null) autoConnectDone = true;   // yeni açılış değil
+        autoConnectUntil = android.os.SystemClock.elapsedRealtime() + 20_000;
 
         // Create a GLSurfaceView to fetch GLRenderer unless we have
         // a cached result already.
@@ -719,6 +721,7 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
     }
 
     private void doAppList(ComputerDetails computer, boolean newlyPaired) {
+        autoConnectDone = true;   // kullanıcı kendisi seçti
         if (computer.state == ComputerDetails.State.OFFLINE) {
             Toast.makeText(PcView.this, getResources().getString(R.string.error_pc_offline), Toast.LENGTH_SHORT).show();
             return;
@@ -836,9 +839,29 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
         }
     }
 
+    /** Uygulama her açıldığında en çok bir kez; geri dönünce yeniden bağlanmaz. */
+    private static boolean autoConnectDone;
+    private long autoConnectUntil;
+
+    static boolean shouldAutoConnect(boolean enabled, boolean done, boolean inTime, String lastPc, ComputerDetails d) {
+        return enabled && !done && inTime && lastPc != null && lastPc.equalsIgnoreCase(d.uuid)
+                && d.state == ComputerDetails.State.ONLINE && d.pairState == PairState.PAIRED;
+    }
+
+    private boolean autoConnect(ComputerDetails details) {
+        android.content.SharedPreferences p = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this);
+        if (!inForeground || managerBinder == null || !shouldAutoConnect(p.getBoolean(AppView.PREF_AUTO_CONNECT, true), autoConnectDone,
+                android.os.SystemClock.elapsedRealtime() < autoConnectUntil, p.getString(AppView.PREF_LAST_PC, null), details)) return false;
+        autoConnectDone = true;
+        startActivity(new Intent(this, AppView.class).putExtra(AppView.NAME_EXTRA, details.name)
+                .putExtra(AppView.UUID_EXTRA, details.uuid).putExtra(AppView.AUTO_OPEN_EXTRA, true));
+        return true;
+    }
+
     private void updateComputer(ComputerDetails details) {
+        boolean opened = autoConnect(details);
         // PC'deki MyG MobileMonitor daha yeni APK taşıyorsa güncellemeyi öner (10 dk'da bir, arka planda)
-        if (details.state == ComputerDetails.State.ONLINE && details.activeAddress != null) {
+        if (!opened && details.state == ComputerDetails.State.ONLINE && details.activeAddress != null) {
             ApkUpdater.check(this, details.activeAddress.address);
         }
 

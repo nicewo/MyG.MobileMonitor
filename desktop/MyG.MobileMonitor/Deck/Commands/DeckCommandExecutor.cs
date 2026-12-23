@@ -10,12 +10,14 @@ public interface IDeckCommandExecutor
     /// <summary>Komutu çalıştırır; başarısızsa kullanıcıya gösterilecek mesajla <see cref="InvalidOperationException"/> atar.</summary>
     void Execute(DeckCommand command);
     IReadOnlyList<DeckShortcut> Shortcuts { get; }
+    /// <summary>null: bu ortamda pano yok (testler).</summary>
+    IClipboardHistory? Clipboard => null;
 }
 
-/// <summary>Doğrulanmış komut: hazır eylem ya da kısayol kimliği; <see cref="Value"/> yalnız düzey ayarlarında (0-100).</summary>
+/// <summary>Doğrulanmış komut: hazır eylem ya da kısayol kimliği; <see cref="Value"/> düzey (0-100) ya da pano kaydının kimliği.</summary>
 public sealed record DeckCommand(string Action, double? Value = null)
 {
-    public const string SetVolume = "volume.set", ToggleMic = "mic.toggle", SetBrightness = "brightness.set";
+    public const string SetVolume = "volume.set", ToggleMic = "mic.toggle", SetBrightness = "brightness.set", PasteClip = "clipboard.paste";
 
     /// <summary>Tablette onay istenmesi gereken eylem (kapatma, uyku…).</summary>
     public bool NeedsConfirm => DeckCatalog.Find(Action)?.Confirm == true;
@@ -35,14 +37,16 @@ public sealed record DeckCommand(string Action, double? Value = null)
             (DeckWidgetTypes.Volume, "mute") => new("volume.mute"),
             (DeckWidgetTypes.Mic, "toggle") => new(ToggleMic),
             (DeckWidgetTypes.Brightness, "set") when level is not null => new(SetBrightness, level),
+            (DeckWidgetTypes.Clipboard, "paste") when value is >= 0 and < long.MaxValue => new(PasteClip, value),
             _ => null,
         };
     }
 }
 
-public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts) : IDeckCommandExecutor
+public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts, IClipboardHistory? clipboard = null) : IDeckCommandExecutor
 {
     public IReadOnlyList<DeckShortcut> Shortcuts => shortcuts.GetAll();
+    public IClipboardHistory? Clipboard => clipboard;
 
     public void Execute(DeckCommand c)
     {
@@ -75,6 +79,7 @@ public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts) : IDeckComm
             case DeckCommand.SetBrightness:
                 if (!DisplayBrightness.Set((int)(c.Value ?? 0))) throw new InvalidOperationException("Bu ekranın parlaklığı Windows'tan ayarlanamıyor.");
                 break;
+            case DeckCommand.PasteClip: (clipboard ?? throw new InvalidOperationException("Pano hazır değil.")).Paste((long)(c.Value ?? 0)); break;
             case "screen.off": PostMessage(0xFFFF, 0x0112, 0xF170, 2); break;
             case "app.browser": Open("https://www.google.com/"); break;
             case "app.calculator": Open(Path.Combine(sys, "calc.exe")); break;

@@ -256,15 +256,17 @@ public sealed class DeckEditorWindow : Window
     }
 
     /// <summary>Widget'ları sırayla satırlara dizer (Android'deki otomatik yerleşimle aynı kural).</summary>
-    public static List<(DeckWidget Widget, int Column, int Row)> Pack(IEnumerable<DeckWidget> widgets, int columns)
+    public static List<(DeckWidget Widget, int Column, int Row, int Rows)> Pack(IEnumerable<DeckWidget> widgets, int columns)
     {
-        var r = new List<(DeckWidget, int, int)>();
-        int col = 0, row = 0;
+        var r = new List<(DeckWidget, int, int, int)>();
+        int col = 0, row = 0, line = 1;
         foreach (var w in widgets)
         {
             int span = Math.Min(w.EffectiveSpan, columns);
-            if (col + span > columns) { col = 0; row++; }
-            r.Add((w, col, row));
+            if (col + span > columns) { col = 0; row += line; line = 1; }
+            int rows = DeckWidgetTypes.Rows(w.Type, columns);
+            line = Math.Max(line, rows);
+            r.Add((w, col, row, rows));
             col += span;
         }
         return r;
@@ -276,7 +278,7 @@ public sealed class DeckEditorWindow : Window
         _preview.RowDefinitions.Clear();
         var widgets = _pages[_page].Widgets;
         var placed = Pack(widgets, Columns);
-        for (int i = 0; i <= (placed.Count == 0 ? 0 : placed[^1].Row); i++) _preview.RowDefinitions.Add(new RowDefinition { Height = new GridLength(74) });
+        for (int i = 0; i < Math.Max(1, placed.Select(p => p.Row + p.Rows).DefaultIfEmpty(1).Max()); i++) _preview.RowDefinitions.Add(new RowDefinition { Height = new GridLength(74) });
         if (widgets.Count == 0)
         {
             var empty = new TextBlock { Text = "Bu sayfa boş. Sağdaki listeden ekle.", Foreground = Res("SubText"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -286,11 +288,12 @@ public sealed class DeckEditorWindow : Window
         }
         for (int i = 0; i < placed.Count; i++)
         {
-            var (w, col, row) = placed[i];
+            var (w, col, row, rows) = placed[i];
             int index = i;
             var tile = Tile(w);
             Grid.SetColumn(tile, col);
             Grid.SetRow(tile, row);
+            Grid.SetRowSpan(tile, rows);
             Grid.SetColumnSpan(tile, w.EffectiveSpan);
             tile.MouseLeftButtonDown += (_, e) =>
             {
@@ -429,7 +432,7 @@ public sealed class DeckEditorWindow : Window
         }
 
         _gallery.Children.Add(Header("WIDGET'LAR"));
-        foreach (var t in new[] { DeckWidgetTypes.Media, DeckWidgetTypes.Volume, DeckWidgetTypes.Mic, DeckWidgetTypes.Brightness, DeckWidgetTypes.Clock, DeckWidgetTypes.Timer, DeckWidgetTypes.Stopwatch,
+        foreach (var t in new[] { DeckWidgetTypes.Clipboard, DeckWidgetTypes.Media, DeckWidgetTypes.Volume, DeckWidgetTypes.Mic, DeckWidgetTypes.Brightness, DeckWidgetTypes.Clock, DeckWidgetTypes.Timer, DeckWidgetTypes.Stopwatch,
                      DeckWidgetTypes.Cpu, DeckWidgetTypes.Gpu, DeckWidgetTypes.Ram, DeckWidgetTypes.Disk, DeckWidgetTypes.Network, DeckWidgetTypes.Storage, DeckWidgetTypes.Process, DeckWidgetTypes.Uptime, DeckWidgetTypes.Battery })
             _gallery.Children.Add(Item(DeckWidgetTypes.Label(t), t == DeckWidgetTypes.Media ? "music" : t, ((SolidColorBrush)Res("Blue")).Color, null, () => AddWidget(new DeckWidget { Id = NewId(), Type = t })));
 

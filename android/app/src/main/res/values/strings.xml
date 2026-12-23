@@ -820,6 +820,26 @@
     <string name="myg_mode_deck">Deck paneli</string>
     <string name="myg_mode_deck_desc">Kısayol düğmeleri, medya, ses ve PC\'nin canlı değerleri.</string>
     <string name="myg_res_native">Bu ekran</string>
+    <string name="myg_cat_app">Açılış ve Deck</string>
+    <string name="myg_auto_connect">Açılışta son PC\'ye bağlan</string>
+    <string name="myg_auto_connect_summary">PC açıksa monitör ya da Deck kendiliğinden açılır.</string>
+    <string name="myg_deck_dim">Deck\'te dokunmayınca ekranı karart</string>
+    <string-array name="myg_deck_dim_names">
+        <item>Kapalı</item>
+        <item>1 dakika</item>
+        <item>2 dakika</item>
+        <item>5 dakika</item>
+        <item>10 dakika</item>
+        <item>30 dakika</item>
+    </string-array>
+    <string-array name="myg_deck_dim_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>5</item>
+        <item>10</item>
+        <item>30</item>
+    </string-array>
     <string name="myg_switching_mode">Mod değiştiriliyor…</string>
     <string name="myg_switch_to_deck">Deck paneline geç</string>
     <string name="myg_open_deck">Deck\'i aç</string>

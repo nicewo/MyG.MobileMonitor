@@ -17,10 +17,14 @@ import android.os.SystemClock;
 import android.util.Base64;
 import android.util.TypedValue;
 import android.view.DisplayCutout;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -71,12 +75,20 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String pageId;
     private View tabRow;
+    private final DeckClipboardView.Items clipboard = new DeckClipboardView.Items();
+    private boolean clipboardWanted;
+    private long lastTouch = SystemClock.uptimeMillis();
+    private long dimAfterMs;
+    private View dimmer;
+    private boolean dimmed, wakingTouch, swipeBlocked;
+    private GestureDetector swipe;
     private boolean connected, canControl;
     private long errorUntil;
     /** Saat, geri sayım ve kronometre PC'den bağımsız ilerler. */
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
-            if (DeckTimerView.takeFinished()) alarm();
+            if (DeckTimerView.takeFinished()) { wake(); alarm(); }
+            if (dimAfterMs > 0 && !dimmed && SystemClock.uptimeMillis() - lastTouch > dimAfterMs) setDimmed(true);
             for (View v : widgetViews) if (v instanceof DeckTimerView || v instanceof DeckClockView) v.invalidate();
             if (errorUntil != 0 && SystemClock.uptimeMillis() > errorUntil) { errorUntil = 0; showStatus(); }
             handler.postDelayed(this, 250);
@@ -134,7 +146,20 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content);
-        setContentView(scroll);
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(scroll);
+        dimmer = new View(this);
+        dimmer.setBackgroundColor(0xB0000000);
+        dimmer.setVisibility(View.GONE);
+        frame.addView(dimmer);
+        setContentView(frame);
+        swipe = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
+                if (a == null || swipeBlocked) return false;
+                float dx = b.getX() - a.getX(), dy = b.getY() - a.getY();
+                return Math.abs(dx) > dp(70) && Math.abs(dx) > 2 * Math.abs(dy) && Math.abs(vx) > dp(200) && turnPage(dx < 0 ? 1 : -1);
+            }
+        });
         // Çentik/kamera deliği: zemin altına kadar uzanır, yalnız içerik kaydırılır
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) scroll.setOnApplyWindowInsetsListener((v, insets) -> {
             DisplayCutout cut = insets.getDisplayCutout();
@@ -157,7 +182,70 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         }
     }
 
-    @Override protected void onStart() { super.onStart(); if (client != null) client.start(); handler.post(ticker); }
+    // ---- Sayfa kaydırma ve ekran karartma ----
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        lastTouch = SystemClock.uptimeMillis();
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            wakingTouch = dimmed;                       // karanlıkta ilk dokunuş yalnız uyandırır, düğmeye basmaz
+            swipeBlocked = touches(e, DeckSliderView.class) || touches(e, HorizontalScrollView.class);
+            if (dimmed) wake();
+        }
+        if (wakingTouch) return true;
+        if (swipe != null && swipe.onTouchEvent(e) && action == MotionEvent.ACTION_UP) e.setAction(MotionEvent.ACTION_CANCEL);   // kaydırma düğmeye basmış sayılmaz
+        return super.dispatchTouchEvent(e);
+    }
+
+    private boolean touches(MotionEvent e, Class<?> type) { return hit(root, type, Math.round(e.getRawX()), Math.round(e.getRawY())); }
+
+    private static boolean hit(View v, Class<?> type, int x, int y) {
+        android.graphics.Rect r = new android.graphics.Rect();
+        int[] at = new int[2];
+        v.getLocationOnScreen(at);
+        r.set(at[0], at[1], at[0] + v.getWidth(), at[1] + v.getHeight());
+        if (!r.contains(x, y)) return false;
+        if (type.isInstance(v)) return true;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) if (hit(((ViewGroup) v).getChildAt(i), type, x, y)) return true;
+        return false;
+    }
+
+    /** @return sayfa değiştiyse true; ilk/son sayfada durur */
+    boolean turnPage(int by) {
+        JSONObject c = currentProfile == null ? null : currentProfile.optJSONObject("content");
+        JSONArray pages = c == null ? null : c.optJSONArray("pages");
+        for (int i = 0; pages != null && i < pages.length(); i++) {
+            if (!pages.optJSONObject(i).optString("id").equals(pageId)) continue;
+            if (i + by < 0 || i + by >= pages.length()) return false;
+            pageId = pages.optJSONObject(i + by).optString("id");
+            render(currentProfile, currentFromCache);
+            content.setTranslationX(by * root.getWidth() / 4f);
+            content.setAlpha(0.3f);
+            content.animate().translationX(0).alpha(1).setDuration(160).start();
+            return true;
+        }
+        return false;
+    }
+
+    private void wake() {
+        lastTouch = SystemClock.uptimeMillis();
+        if (dimmed) setDimmed(false);
+    }
+
+    void setDimmed(boolean on) {
+        dimmed = on;
+        dimmer.setVisibility(on ? View.VISIBLE : View.GONE);
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = on ? 0.01f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        getWindow().setAttributes(lp);
+    }
+
+    private static long dimMinutes(Context c) {
+        try { return Long.parseLong(androidx.preference.PreferenceManager.getDefaultSharedPreferences(c).getString("list_deck_dim", "5")); }
+        catch (NumberFormatException e) { return 5; }
+    }
+
+    @Override protected void onStart() { super.onStart(); dimAfterMs = dimMinutes(this) * 60_000; wake(); if (client != null) client.start(); handler.post(ticker); }
     @Override protected void onStop() { if (client != null) client.stop(); handler.removeCallbacks(ticker); super.onStop(); }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -189,6 +277,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         errorUntil = 0;
         if (connected) { showStatus(); return; }
         telemetry.markOffline();
+        clipboard.clear();
         redrawWidgets();
         status.setText(s);
         status.setTextColor(color(R.color.myg_subtext));
@@ -241,6 +330,8 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         } catch (RuntimeException ignored) { }   // ses aygıtı meşgulse yalnız görsel uyarı kalır
     }
 
+    @Override public void onClipboard(JSONObject payload) { clipboard.apply(payload); redrawWidgets(); }
+
     @Override public void onShortcuts(JSONObject payload) {
         shortcuts.apply(payload);
         if (currentProfile != null) render(currentProfile, currentFromCache);
@@ -271,6 +362,8 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         currentFromCache = fromCache;
         content.removeAllViews();
         grid = null;
+        boolean hadClipboard = clipboardWanted;
+        clipboardWanted = false;
         if (tabRow != null) head.removeView(tabRow);
         tabRow = null;
         widgetViews.clear();
@@ -298,7 +391,10 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             content.addView(grid);
             scroll.post(this::fitGrid);
         }
-        if (client != null && !fromCache) client.subscribe(DeckTelemetry.metricsForPage(page));   // yalnız görünen sayfa
+        if (client != null && !fromCache) {
+            client.subscribe(DeckTelemetry.metricsForPage(page));   // yalnız görünen sayfa
+            if (clipboardWanted || hadClipboard) client.subscribeClipboard(clipboardWanted);
+        }
     }
 
     private View tabs(JSONArray pages, boolean inHeader) {
@@ -352,12 +448,14 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             placed.add(w.optString("id"));
             nextRow = Math.max(nextRow, row + rs);
         }
-        int col = 0;   // otomatik: sırayla, sığmayan alta geçer (PC'deki önizlemeyle aynı kural)
+        int col = 0, line = 1;   // otomatik: sırayla, sığmayan alta geçer (PC'deki önizlemeyle aynı kural)
         for (JSONObject w : byId.values()) {
             if (placed.contains(w.optString("id"))) continue;
             int span = Math.min(cols, Math.max(1, w.optInt("span", defaultSpan(w.optString("type")))));
-            if (col + span > cols) { col = 0; nextRow++; }
-            addWidget(grid, w, col, nextRow, span, 1);
+            if (col + span > cols) { col = 0; nextRow += line; line = 1; }
+            int rows = rowsOf(w.optString("type"), cols);
+            line = Math.max(line, rows);
+            addWidget(grid, w, col, nextRow, span, rows);
             col += span;
         }
         return grid;
@@ -375,9 +473,13 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         switch (type) {
             case "action": case "mic": return 1;
             case "media": case "volume": case "brightness": return 4;
+            case "clipboard": return 8;
             default: return 2;
         }
     }
+
+    /** PC'deki DeckWidgetTypes.Rows ile aynı. */
+    static int rowsOf(String type, int cols) { return "clipboard".equals(type) ? cols == 4 ? 3 : 2 : 1; }
 
     private View create(JSONObject w) {
         String id = w.optString("id"), type = w.optString("type"), title = w.isNull("title") ? "" : w.optString("title");
@@ -391,6 +493,9 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             case "volume": case "brightness": return new DeckSliderView(this, id, type, title, telemetry, this);
             case "timer": return new DeckTimerView(this, uuid, id, title, w.optInt("minutes", 25), this);
             case "stopwatch": return new DeckTimerView(this, uuid, id, title, 0, this);
+            case "clipboard":
+                clipboardWanted = true;
+                return new DeckClipboardView(this, id, title, clipboard, this);
             case "clock": return new DeckClockView(this, id, this);
             default: return new DeckWidgetView(this, type, title, telemetry);
         }

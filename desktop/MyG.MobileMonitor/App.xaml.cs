@@ -59,9 +59,37 @@ public partial class App : System.Windows.Application
         _charge.Updated += list => Dispatcher.BeginInvoke(() => OnChargeReadings(list));
         if (Controller.Settings.ShowChargeOverlay) _charge.Start();
 
-        _ = Controller.InitializeAsync();
+        _ = Controller.InitializeAsync(resumeSharing: e.Args.Contains("--share"));
+        _ = UpdateQuietlyAsync();
         _ = CheckUpdatesAsync();
     }
+
+    /// <summary>
+    /// İndirilen sürümü, pencere kapalıyken, PC'ye 5 dakikadır dokunulmamışken ve bağlı kimse yokken kurup tepside yeniden açar.
+    /// </summary>
+    async Task UpdateQuietlyAsync()
+    {
+        while (!_exiting)
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1));
+            if (_exiting || Updates.PendingVersion is null || _window?.IsVisible != false) continue;
+            if (IdleTime() < TimeSpan.FromMinutes(5) || Controller.State == EngineState.Starting || !Controller.CanUpdateQuietly(DateTime.Now)) continue;
+            _restartArgs = Controller.State == EngineState.Running ? ["--tray", "--share"] : ["--tray"];
+            await ExitAsync(applyUpdateAndRestart: true);
+            return;
+        }
+    }
+
+    string[] _restartArgs = [];
+
+    static TimeSpan IdleTime()
+    {
+        var i = new LastInput { Size = 8 };
+        return GetLastInputInfo(ref i) ? TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - i.Tick)) : TimeSpan.Zero;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct LastInput { public uint Size, Tick; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
 
     async Task CheckUpdatesAsync()
     {
@@ -77,7 +105,7 @@ public partial class App : System.Windows.Application
                 _window?.ShowUpdateStatus(ready, message);
                 if (!ready || Updates.PendingVersion == announced) return;
                 announced = Updates.PendingVersion;
-                _tray?.ShowBalloonTip(8000, "MyG MobileMonitor güncellemesi hazır", $"v{announced} indirildi. Kurmak için programı açıp Yeniden başlat'a basın; tabletler de ardından güncellenir.", Forms.ToolTipIcon.Info);
+                _tray?.ShowBalloonTip(8000, "MyG MobileMonitor güncellemesi hazır", $"v{announced} indirildi. PC boştayken kendiliğinden kurulur; hemen kurmak için tıklayıp Yeniden başlat'a basın.", Forms.ToolTipIcon.Info);
             });
             await Task.Delay(TimeSpan.FromMinutes(30));
         }
@@ -180,7 +208,7 @@ public partial class App : System.Windows.Application
         Cleanup.StopAdb();
         if (_tray is not null) { _tray.Visible = false; _tray.Dispose(); _tray = null; }
 
-        if (applyUpdateAndRestart) Updates.ApplyAndRestart();   // süreç burada sonlanır
+        if (applyUpdateAndRestart) Updates.ApplyAndRestart(_restartArgs);   // süreç burada sonlanır
         else Updates.ApplyOnExit();
 
         _window?.Close();

@@ -5,6 +5,24 @@ public static class DeckTemplates
 {
     public static DeckProfileContent Default()
     {
+        var c = V1();
+        DeckWidget A(string id, string action) => new() { Id = id, Type = DeckWidgetTypes.Action, Action = action };
+        c.Pages.Insert(1, new DeckPage
+        {
+            Id = "clipboard", Title = "Pano",
+            Widgets =
+            [
+                new() { Id = "c1", Type = DeckWidgetTypes.Clipboard },
+                A("c2", "edit.copy"), A("c3", "edit.paste"), A("c4", "edit.cut"), A("c5", "edit.selectAll"),
+                A("c6", "edit.undo"), A("c7", "edit.redo"), A("c8", "edit.save"), A("c9", "win.clipboard"),
+            ],
+        });
+        return c;
+    }
+
+    /// <summary>Önceki sürümlerin hazır paneli. Kayıtlı profil bununla birebir aynıysa kullanıcı düzenlememiştir ve yenisiyle değişir.</summary>
+    public static DeckProfileContent V1()
+    {
         int n = 0;
         DeckWidget W(string type) => new() { Id = $"w{++n}", Type = type };
         DeckWidget A(string action) => new() { Id = $"w{++n}", Type = DeckWidgetTypes.Action, Action = action };

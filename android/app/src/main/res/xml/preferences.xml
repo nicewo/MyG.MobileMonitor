@@ -42,6 +42,24 @@
             app:iconSpaceReserved="false" />
     </PreferenceCategory>
     <PreferenceCategory
+        android:title="@string/myg_cat_app"
+        app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat
+            android:key="checkbox_auto_connect"
+            android:title="@string/myg_auto_connect"
+            android:summary="@string/myg_auto_connect_summary"
+            android:defaultValue="true"
+            app:iconSpaceReserved="false" />
+        <ListPreference
+            android:key="list_deck_dim"
+            android:title="@string/myg_deck_dim"
+            android:defaultValue="5"
+            android:entries="@array/myg_deck_dim_names"
+            android:entryValues="@array/myg_deck_dim_values"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+    <PreferenceCategory
         android:title="@string/myg_cat_touch"
         app:iconSpaceReserved="false">
         <ListPreference

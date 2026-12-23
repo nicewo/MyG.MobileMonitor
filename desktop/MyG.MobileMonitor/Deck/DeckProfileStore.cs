@@ -53,13 +53,15 @@ public sealed class DeckProfileStore
         _path = path;
         _time = time ?? TimeProvider.System;
         bool fileOk = Load();
-        // İlk sürümler varsayılan profili boş oluşturuyordu; hiç düzenlenmemişse hazır panelle değiştirilir
-        bool untouched = _profiles.TryGetValue(DefaultProfileId, out var def) && def is { Revision: 1 } && def.Content.Pages.All(p => p.Widgets.Count == 0);
+        // Hiç düzenlenmemiş varsayılan profil (ilk sürümlerde boştu, sonra V1) güncel hazır panelle değiştirilir
+        _profiles.TryGetValue(DefaultProfileId, out var def);
+        bool untouched = def is not null && (def.Revision == 1 && def.Content.Pages.All(p => p.Widgets.Count == 0)
+            || JsonSerializer.Serialize(def.Content, JsonOptions) == JsonSerializer.Serialize(DeckTemplates.V1(), JsonOptions));
         if (def is null || untouched)
         {
             _profiles[DefaultProfileId] = new DeckProfile
             {
-                Id = DefaultProfileId, Revision = untouched ? 2 : 1, UpdatedUtc = _time.GetUtcNow(),
+                Id = DefaultProfileId, Revision = untouched ? def!.Revision + 1 : 1, UpdatedUtc = _time.GetUtcNow(),
                 Content = DeckTemplates.Default(),
             };
             if (fileOk)

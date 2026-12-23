@@ -161,6 +161,13 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - PC'den değişince tablet yeni modu kendiliğinden açar. Tablette kart seçilince PC değişir, ekranı kullanıcı açar; yayın menüsündeki ve Deck'teki geçiş düğmeleri doğrudan açar.
 - Bu oturumdan profil, telemetri ve komut kullanılamaz. Kullanıcının kapattığı `CanControlPc` izni mod değişimiyle geri açılmaz.
 
+### 7.2 Günlük kullanım
+
+- **Pano:** `clipboard` widget'ı, `clipboard.subscribe {active}` → `clipboard.items`. Yalnız `CanControlPc` olan cihaz görür. Son 12 metin PC'de yalnız bellekte tutulur, diske ve günlüğe yazılmaz; parola yöneticilerinin işaretlediği içerik alınmaz. Panellerde bu widget yoksa pano izlenmez. `widget.command paste` değeri kayıt kimliğidir.
+- **Hazır panel sürümü:** Kayıtlı profil `DeckTemplates.V1` ile birebir aynıysa `Default` ile değişir; düzenlenmiş profil korunur.
+- **Android:** son PC'ye otomatik bağlanma (uygulama açılışında bir kez), sayfaları kaydırarak geçiş, dokunulmayınca karartma (ilk dokunuş yalnız uyandırır).
+- **Sessiz güncelleme:** pencere kapalı, PC'ye 5 dk dokunulmamış, yayın ve açık tablet yokken kurulur; 03-06 arası yalnız Deck bağlıyken de kurulur. Paylaşım açıksa `--share` ile geri açılır.
+
 ## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
 
 **Neden:** adb'li yol güvenlik açısından varsayılan kapalı; adb'siz yol kullanıcının tethering'i açmasını istiyor. AOA'da kullanıcı yalnızca kabloyu takar ve telefonda bir kez "MyG açılsın mı? [Her zaman]" der. Hata ayıklama, tethering, IP ağı gerekmez.

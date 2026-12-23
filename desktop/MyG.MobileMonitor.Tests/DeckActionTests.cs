@@ -75,6 +75,36 @@ public sealed class DeckActionTests : IDisposable
     }
 
     [Fact]
+    public void Unedited_previous_template_gets_the_new_pages_but_edited_one_is_kept()
+    {
+        var f = _dir.File("deck-profiles.json");
+        void Save(DeckProfileContent c) => File.WriteAllText(f, System.Text.Json.JsonSerializer.Serialize(new { schemaVersion = 1, profiles = new[] { new DeckProfile { Id = "default", Revision = 2, Content = c } } }, DeckProfileStore.JsonOptions));
+        Save(DeckTemplates.V1());
+        var p = new DeckProfileStore(f).Get("default")!;
+        Assert.Equal(3, p.Revision);
+        Assert.Contains(p.Content.Pages, x => x.Id == "clipboard");
+        Save(DeckTemplates.V1() with { Name = "Benim" });
+        Assert.DoesNotContain(new DeckProfileStore(f).Get("default")!.Content.Pages, x => x.Id == "clipboard");
+    }
+
+    [Fact]
+    public void Clipboard_history_keeps_recent_unique_texts()
+    {
+        using var h = new ClipboardHistory();
+        for (int i = 0; i < 15; i++) h.Add("m" + i);
+        h.Add("  ");
+        h.Add(new string('x', ClipboardHistory.MaxChars + 1));
+        h.Add("m10");
+        Assert.Equal(ClipboardHistory.MaxItems, h.Items.Count);
+        Assert.Equal(["m10", "m14", "m13"], h.Items.Take(3).Select(x => x.Text));
+        Assert.Throws<InvalidOperationException>(() => h.Paste(99999));
+    }
+
+    [Theory]
+    [InlineData(false, false, false, true)] [InlineData(true, false, true, false)] [InlineData(false, true, false, false)] [InlineData(false, true, true, true)]
+    public void Quiet_update_never_interrupts(bool streaming, bool tabletOpen, bool night, bool ok) => Assert.Equal(ok, Controller.CanUpdateQuietly(streaming, tabletOpen, night));
+
+    [Fact]
     public void Action_widget_requires_known_action()
     {
         static int Errors(DeckWidget w) => DeckProfileValidator.Validate(new DeckProfileContent { Name = "P", Pages = [new DeckPage { Id = "a", Title = "A", Widgets = [w] }] }).Count;
@@ -97,5 +127,7 @@ public sealed class DeckActionTests : IDisposable
         DeckWidget W(string t) => new() { Id = t, Type = t };
         var r = DeckEditorWindow.Pack([W("media"), W("cpu"), W("volume"), W("mic")], 8);
         Assert.Equal([(0, 0), (4, 0), (0, 1), (4, 1)], r.Select(x => (x.Column, x.Row)));
+        Assert.Equal([(0, 0, 2), (0, 2, 1)], DeckEditorWindow.Pack([W("clipboard"), W("cpu")], 8).Select(x => (x.Column, x.Row, x.Rows)));
+        Assert.Equal([(0, 0, 3), (0, 3, 1)], DeckEditorWindow.Pack([W("clipboard"), W("cpu")], 4).Select(x => (x.Column, x.Row, x.Rows)));
     }
 }

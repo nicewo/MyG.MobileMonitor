@@ -67,6 +67,9 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
     public final static String NAME_EXTRA = "Name";
     public final static String UUID_EXTRA = "UUID";
     public final static String NEW_PAIR_EXTRA = "NewPair";
+    /** Açılışta son PC'ye kendiliğinden gelindi: PC'deki mod öğrenilince o modun ekranı açılır. */
+    public final static String AUTO_OPEN_EXTRA = "AutoOpen";
+    public final static String PREF_LAST_PC = "myg_last_pc", PREF_AUTO_CONNECT = "checkbox_auto_connect";
 
     // PreferenceConfiguration / StreamSettings ile aynı anahtarlar
     private static final String PREF_RESOLUTION = "list_resolution";
@@ -99,6 +102,7 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
     private String modeLinkAddress;
     private boolean switching;
     private long autoOpenUntil;   // 0: kendiliğinden açma yok
+    private boolean openOnFirstMode;
     private long settleUntil;     // yeni modun izinleri bu süre içinde gelir
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
@@ -156,6 +160,8 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
         setTitle(computerName);
         ((TextView) findViewById(R.id.appListText)).setText(computerName);
         prefConfig = PreferenceConfiguration.readPreferences(this);
+        openOnFirstMode = savedInstanceState == null && getIntent().getBooleanExtra(AUTO_OPEN_EXTRA, false);
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit().putString(PREF_LAST_PC, uuidString).apply();
 
         findViewById(R.id.mygBack).setOnClickListener(v -> finish());
         findViewById(R.id.mygAllSettings).setOnClickListener(v -> startActivity(new Intent(this, StreamSettings.class)));
@@ -308,6 +314,7 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
     private void pickMode(Mode picked) {
         modePickedByUser = true;
         mode = picked;
+        openOnFirstMode = false;
         autoOpenUntil = 0;
         String target = picked == Mode.DECK ? ModeLink.DECK : ModeLink.MONITOR;
         if (pcMode() != null && !pcMode().equals(target)) modeLink.request(target, false);   // PC'deki kart da değişir
@@ -348,6 +355,7 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
         switching = false;
         modePickedByUser = false;
         settleUntil = SystemClock.elapsedRealtime() + AUTO_OPEN_MS;
+        if (openOnFirstMode && now != null) { openOnFirstMode = false; open = true; }
         autoOpenUntil = open ? SystemClock.elapsedRealtime() + AUTO_OPEN_MS : 0;
         if (poller != null && inForeground) poller.pollNow();   // yeni izinler ve uygulama listesi
         refresh();

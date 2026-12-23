@@ -34,10 +34,22 @@ public sealed class DeckApiHostTests : IAsyncLifetime
     readonly CommandStub _commands = new();
     Func<string, DeviceMode, Task> _changeMode = (_, _) => Task.CompletedTask;
 
+    sealed class ClipStub : MyG.MobileMonitor.Deck.Commands.IClipboardHistory
+    {
+        public List<MyG.MobileMonitor.Deck.Commands.ClipItem> List = [new(7, "merhaba"), new(3, new string('x', 5000))];
+        public IReadOnlyList<MyG.MobileMonitor.Deck.Commands.ClipItem> Items => List;
+        public event Action? Changed;
+        public void Raise() => Changed?.Invoke();
+        public void EnsureStarted() { }
+        public void Paste(long id) { }
+    }
+
     sealed class CommandStub : MyG.MobileMonitor.Deck.Commands.IDeckCommandExecutor
     {
         public readonly List<MyG.MobileMonitor.Deck.Commands.DeckCommand> Ran = new();
         public string? Fail;
+        public readonly ClipStub Clip = new();
+        public MyG.MobileMonitor.Deck.Commands.IClipboardHistory? Clipboard => Clip;
         public void Execute(MyG.MobileMonitor.Deck.Commands.DeckCommand c) { if (Fail is { } f) throw new InvalidOperationException(f); Ran.Add(c); }
         public IReadOnlyList<DeckShortcut> Shortcuts { get; } = [new() { Id = "s1", Title = "Proje", Kind = DeckShortcutKind.Folder, Target = @"C:\gizli\yol", Icon = "aWNvbg==" }];
     }
@@ -263,6 +275,34 @@ public sealed class DeckApiHostTests : IAsyncLifetime
             Assert.Equal("forbidden", (await Recv(ws)).GetProperty("payload").GetProperty("code").GetString());
         }
         Assert.Empty(_commands.Ran);
+    }
+
+    [Fact]
+    public async Task Clipboard_is_only_visible_to_devices_with_control_permission()
+    {
+        using var ws = await Connect(_deck);
+        await Hello(ws);
+        await Recv(ws);
+        await Send(ws, "clipboard.subscribe", new { active = true });
+        var items = (await Recv(ws)).GetProperty("payload").GetProperty("items");
+        Assert.Equal(("merhaba", false), (items[0].GetProperty("text").GetString(), items[0].GetProperty("truncated").GetBoolean()));
+        Assert.Equal((4000, true), (items[1].GetProperty("text").GetString()!.Length, items[1].GetProperty("truncated").GetBoolean()));
+        _commands.Clip.List.Insert(0, new(8, "yeni"));
+        _commands.Clip.Raise();
+        Assert.Equal("yeni", (await Recv(ws)).GetProperty("payload").GetProperty("items")[0].GetProperty("text").GetString());
+        var w = _profiles.Get("default")!.Content.Pages.SelectMany(p => p.Widgets).First(x => x.Type == "clipboard").Id;
+        await Send(ws, "widget.command", new { widgetId = w, command = "paste", value = 807 });
+        Assert.Equal("widget.command.result", (await Recv(ws)).GetProperty("type").GetString());
+        Assert.Equal(new("clipboard.paste", 807), _commands.Ran.Single());      // kimlik 100'e sıkıştırılmaz
+
+        using var viewer = await Connect(_viewer);
+        await Hello(viewer);
+        await Recv(viewer);
+        await Send(viewer, "clipboard.subscribe", new { active = true });
+        Assert.Equal(0, (await Recv(viewer)).GetProperty("payload").GetProperty("items").GetArrayLength());
+        _commands.Clip.Raise();
+        var ping = await Send(viewer, "ping", new { });
+        Assert.Equal(ping, (await Recv(viewer)).GetProperty("replyTo").GetString());   // değişiklik de gelmedi
     }
 
     static (string? Type, string? Mode) ModeOf(JsonElement e) => (e.GetProperty("type").GetString(), e.GetProperty("payload").GetProperty("mode").GetString());

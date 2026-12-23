@@ -27,6 +27,7 @@ public sealed class DeckConnection : IDisposable
     readonly SemaphoreSlim _send = new(1, 1);
     readonly TelemetryCollector? _telemetry;
     readonly IDeckCommandExecutor? _commands;
+    bool _clipboard;
     readonly object _subGate = new();
     readonly HashSet<string> _subs = new(StringComparer.Ordinal);
     readonly Dictionary<string, (string Status, double? Value, string? Text)> _lastSent = new(StringComparer.Ordinal);
@@ -154,6 +155,9 @@ public sealed class DeckConnection : IDisposable
             case DeckMessageTypes.WidgetCommand:
                 await CommandAsync(e);
                 break;
+            case DeckMessageTypes.ClipboardSubscribe:
+                await SubscribeClipboardAsync(e);
+                break;
             case DeckMessageTypes.ShortcutList:
                 await SendAsync(DeckMessageTypes.ShortcutListResult,
                     new ShortcutListResult((_commands?.Shortcuts ?? []).Select(s => new ShortcutSummary(s.Id, s.Title, s.Kind, s.Icon)).ToList()), e.MessageId);
@@ -220,6 +224,26 @@ public sealed class DeckConnection : IDisposable
         if (cmd.Value is null) _log($"Deck: '{fresh.DeviceName}' {cmd.Action}");   // kaydırma sırasındaki düzey komutları günlüğü doldurmasın
         await SendAsync(DeckMessageTypes.WidgetCommandResult, new WidgetCommandResult(c.WidgetId), e.MessageId);
     }
+
+    /// <summary>Pano kişisel içerik taşır: yalnız PC'yi kontrol izni olan cihaz görebilir.</summary>
+    async Task SubscribeClipboardAsync(DeckEnvelope e)
+    {
+        var active = DeckCodec.ReadPayload<ClipboardSubscribe>(e).Active;
+        var fresh = _auth.Authorize(_cert, out var reason);
+        if (fresh is null) throw new DeckCloseException(WebSocketCloseStatus.PolicyViolation, reason);
+        Principal = fresh;
+        _clipboard = active && fresh.CanControlPc && _commands?.Clipboard is not null;
+        if (_clipboard) _commands!.Clipboard!.EnsureStarted();
+        await SendAsync(DeckMessageTypes.ClipboardItems, CurrentClipboard(), e.MessageId);
+    }
+
+    ClipboardItems CurrentClipboard()
+    {
+        const int max = 4000;
+        return new((_clipboard ? _commands!.Clipboard!.Items : []).Select(x => new ClipboardEntry(x.Id, x.Text.Length > max ? x.Text[..max] : x.Text, x.Text.Length > max)).ToList());
+    }
+
+    public Task NotifyClipboardAsync() => _ready && _clipboard ? SafeSendAsync(DeckMessageTypes.ClipboardItems, CurrentClipboard()) : Task.CompletedTask;
 
     async Task SubscribeAsync(DeckEnvelope e)
     {

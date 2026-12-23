@@ -29,10 +29,12 @@ public sealed class DeckService : IAsyncDisposable
     DeckApiHost? _host;
     X509Certificate2? _cert;
     TelemetryCollector? _telemetry;
+    Commands.ClipboardHistory? _clipboard;
 
     public DeckProfileStore Profiles { get; } = new(DeckProfileStore.DefaultPath);
     public DeckShortcutStore Shortcuts { get; } = new(DeckShortcutStore.DefaultPath);
     public string Status { get; private set; } = "Deck kapalı";
+    public bool HasClients => _host?.HasClients == true;
     public bool IsRunning => _host is not null;
     public IReadOnlyCollection<string> ConnectedDevices => _host?.ConnectedDevices ?? [];
 
@@ -76,10 +78,13 @@ public sealed class DeckService : IAsyncDisposable
         {
             _cert = DeckServerCertificate.Load(CertFile, KeyFile);
             _telemetry = new TelemetryCollector(WindowsTelemetrySources.Create());   // yalnız abone varken örnekler
-            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts), changeMode: _changeMode);
+            _clipboard = new Commands.ClipboardHistory();
+            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts, _clipboard), changeMode: _changeMode);
             host.ConnectionsChanged += () => Changed?.Invoke();
             host.Start();
             _host = host;
+            // Panel açılmadan önce kopyalananlar da listede olsun; pano widget'ı kullanılmıyorsa pano hiç izlenmez
+            if (Profiles.GetAll().Any(p => p.Content.Pages.Any(x => x.Widgets.Any(w => w.Type == DeckWidgetTypes.Clipboard)))) _clipboard.EnsureStarted();
             EnsureFirewallRule(host.Port);
             Status = $"Deck açık · port {host.Port} · yalnız yerel ağ";
             Log(Status);
@@ -90,6 +95,8 @@ public sealed class DeckService : IAsyncDisposable
             _cert = null;
             _telemetry?.Dispose();
             _telemetry = null;
+            _clipboard?.Dispose();
+            _clipboard = null;
             _host = null;
             Status = $"Deck başlatılamadı: {ex.Message}";
             Log(Status);
@@ -104,6 +111,8 @@ public sealed class DeckService : IAsyncDisposable
         _cert = null;
         _telemetry?.Dispose();
         _telemetry = null;
+        _clipboard?.Dispose();
+        _clipboard = null;
     }
 
     /// <summary>Cihazın Deck oturumlarını kapatır (mod/izin/profil değişti ya da eşleşme kaldırıldı); istemci güncel yetkiyle yeniden bağlanır.</summary>

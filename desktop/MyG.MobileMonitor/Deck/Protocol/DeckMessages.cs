@@ -26,13 +26,14 @@ public static class DeckMessageTypes
     public const string TelemetrySubscribe = "telemetry.subscribe", TelemetrySnapshot = "telemetry.snapshot", TelemetryDelta = "telemetry.delta";
     public const string WidgetCommand = "widget.command", WidgetCommandResult = "widget.command.result";
     public const string ShortcutList = "shortcut.list", ShortcutListResult = "shortcut.list.result";
+    public const string ClipboardSubscribe = "clipboard.subscribe", ClipboardItems = "clipboard.items";
 
     /// <summary>Yalnız mod oturumunda: istemciden <c>mode.set</c>, PC'den <c>mode.changing</c> ve <c>mode.state</c>.</summary>
     public const string ModeSet = "mode.set", ModeChanging = "mode.changing", ModeState = "mode.state";
 
     /// <summary>İstemcinin gönderebileceği tipler; diğerleri <see cref="DeckErrorCodes.UnknownType"/> ile reddedilir.</summary>
     public static readonly IReadOnlySet<string> FromClient = new HashSet<string>(StringComparer.Ordinal)
-        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe, WidgetCommand, ShortcutList, ModeSet };
+        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe, WidgetCommand, ShortcutList, ModeSet, ClipboardSubscribe };
 }
 
 public static class DeckErrorCodes
@@ -87,6 +88,12 @@ public sealed record ModeState(Devices.DeviceMode Mode);
 /// </summary>
 public sealed record WidgetCommand(string WidgetId, string Command, double? Value = null, bool Confirmed = false);
 public sealed record WidgetCommandResult(string WidgetId);
+
+/// <summary>Pano widget'ı görünürken açık. Kontrol izni ister; yanıt ve sonraki değişiklikler <c>clipboard.items</c> ile gelir.</summary>
+public sealed record ClipboardSubscribe(bool Active);
+/// <summary><see cref="Text"/> en çok <c>4000</c> karakter; daha uzunsa <see cref="Truncated"/>. Yapıştırma kimlikle yapılır, tam metin PC'dedir.</summary>
+public sealed record ClipboardEntry(long Id, string Text, bool Truncated);
+public sealed record ClipboardItems(List<ClipboardEntry> Items);
 
 /// <summary>Kısayolların görünümü. Hedef (dosya yolu, adres, tuşlar) istemciye gönderilmez.</summary>
 public sealed record ShortcutSummary(string Id, string Title, DeckShortcutKind Kind, string? Icon);

@@ -59,6 +59,7 @@ public class DeckScreensTest {
     private static JSONObject profile() throws Exception {
         return new JSONObject().put("id", "default").put("revision", 1).put("content", new JSONObject().put("name", "Varsayılan").put("pages", new JSONArray(Arrays.asList(
                 page("main", "Ana", "media", "volume", "clock", "cpu", "ram", "gpu", "mic", "win.desktop", "screen.snip", "win.explorer", "app.browser", "win.taskView", "win.clipboard", "power.lock"),
+                page("clip", "Pano", "clipboard", "edit.copy", "edit.paste", "edit.cut", "edit.selectAll", "edit.undo", "edit.redo", "edit.save", "win.clipboard"),
                 page("sc", "Kısayollar", "edit.copy", "edit.paste", "edit.cut", "edit.selectAll", "edit.undo", "edit.redo", "edit.save", "edit.find", "win.snapLeft", "win.snapRight", "win.maximize",
                         "win.nextMonitor", "win.switchApp", "win.desktopLeft", "win.desktopRight", "win.closeWindow", "web.back", "web.forward", "web.refresh", "web.newTab", "web.closeTab", "web.reopenTab", "shortcut:s1", "shortcut:yok"),
                 page("system", "Sistem", "cpu", "gpu", "ram", "disk", "network", "storage", "process", "uptime", "battery", "win.taskManager", "win.settings"),
@@ -114,6 +115,10 @@ public class DeckScreensTest {
         DeckActivity a = deck();
         assertEquals(14, all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0).getChildCount());
         shot(a, prefix + "ana");
+        tab(a, "Pano");
+        a.onClipboard(new JSONObject().put("items", new JSONArray(Arrays.asList(clip(4, "192.168.1.36"), clip(3, "git merge --ff-only origin/feature/deck"),
+                clip(2, "Merhaba,\nteklif ekte. Pano ölçülerini yarın netleştirip dönüş yapacağım, iyi çalışmalar."), clip(1, "D2000")))));
+        shot(a, prefix + "pano");
         tab(a, "Kısayollar");
         assertEquals(24, all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0).getChildCount());
         shot(a, prefix + "kisayollar");
@@ -125,6 +130,40 @@ public class DeckScreensTest {
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(65));
         shot(a, prefix + "araclar");
         timer.performLongClick();
+    }
+
+    private static JSONObject clip(int id, String text) throws Exception { return new JSONObject().put("id", id).put("text", text).put("truncated", false); }
+
+    @Test public void swipeTurnsPagesAndStopsAtEnds() throws Exception {
+        DeckActivity a = deck();
+        java.lang.reflect.Method turn = DeckActivity.class.getDeclaredMethod("turnPage", int.class);
+        turn.setAccessible(true);
+        assertEquals(false, turn.invoke(a, -1));
+        for (int i = 0; i < 4; i++) assertEquals(true, turn.invoke(a, 1));
+        assertEquals(false, turn.invoke(a, 1));
+    }
+
+    @Test public void idleScreenDimsAndFirstTouchOnlyWakes() throws Exception {
+        DeckActivity a = deck();
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(6));
+        assertEquals(0.01f, a.getWindow().getAttributes().screenBrightness, 0.001f);
+        long t = android.os.SystemClock.uptimeMillis();
+        assertTrue(a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, 100, 500, 0)));
+        assertEquals(android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE, a.getWindow().getAttributes().screenBrightness, 0.001f);
+        assertTrue(a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 50, android.view.MotionEvent.ACTION_UP, 100, 500, 0)));
+    }
+
+    @Test public void lastPcIsOpenedOnlyOnceWhenOnline() {
+        com.limelight.nvstream.http.ComputerDetails d = new com.limelight.nvstream.http.ComputerDetails();
+        d.uuid = "u"; d.state = com.limelight.nvstream.http.ComputerDetails.State.ONLINE;
+        d.pairState = com.limelight.nvstream.http.PairingManager.PairState.PAIRED;
+        assertTrue(PcView.shouldAutoConnect(true, false, true, "U", d));
+        assertFalse(PcView.shouldAutoConnect(false, false, true, "u", d));
+        assertFalse(PcView.shouldAutoConnect(true, true, true, "u", d));
+        assertFalse(PcView.shouldAutoConnect(true, false, false, "u", d));
+        assertFalse(PcView.shouldAutoConnect(true, false, true, "x", d));
+        d.state = com.limelight.nvstream.http.ComputerDetails.State.OFFLINE;
+        assertFalse(PcView.shouldAutoConnect(true, false, true, "u", d));
     }
 
     @Test public void phonePages() throws Exception { pages("deck-telefon-"); }

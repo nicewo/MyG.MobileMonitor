@@ -58,6 +58,7 @@ public final class DeckClient {
         void onTelemetrySnapshot(JSONObject payload);
         void onTelemetryDelta(JSONObject payload);
         void onShortcuts(JSONObject payload);
+        default void onClipboard(JSONObject payload) { }
         /** Yalnız mod oturumunda. changing: geçiş başladı; değilse PC'deki gerçek mod. */
         default void onMode(String mode, boolean changing) { }
     }
@@ -225,6 +226,9 @@ public final class DeckClient {
                     }
                     listener.onMode(payload.optString("mode"), changing);
                     break;
+                case "clipboard.items":
+                    if (payload != null) listener.onClipboard(payload);
+                    break;
                 case "shortcut.list.result":
                     if (payload != null) listener.onShortcuts(payload);
                     break;
@@ -258,6 +262,9 @@ public final class DeckClient {
     }
 
     public void setMode(String mode) { send("mode.set", object("mode", mode)); }
+
+    /** Pano widget'ı görünürken PC son kopyalananları gönderir. */
+    public void subscribeClipboard(boolean active) { send("clipboard.subscribe", object("active", active)); }
 
     public void requestShortcuts() { send("shortcut.list", new JSONObject()); }
 

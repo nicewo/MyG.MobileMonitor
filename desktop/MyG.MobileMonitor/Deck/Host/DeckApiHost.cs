@@ -58,6 +58,7 @@ public sealed class DeckApiHost : IAsyncDisposable
     {
         _changeMode = changeMode;
         _commands = commands;
+        if (_commands?.Clipboard is { } clip) clip.Changed += OnClipboardChanged;
         _telemetry = telemetry;
         if (_telemetry is not null) _telemetry.Sampled += OnSampled;
         _opt = options;
@@ -74,6 +75,8 @@ public sealed class DeckApiHost : IAsyncDisposable
     public event Action? ConnectionsChanged;
 
     public int Port => (_listener?.LocalEndpoint as IPEndPoint)?.Port ?? 0;
+    /// <summary>Uygulaması açık en az bir tablet var (Deck paneli ya da bağlantı ekranı/yayın).</summary>
+    public bool HasClients => !_connections.IsEmpty || !_links.IsEmpty;
     public int ConnectionCount => _connections.Count;
     public IReadOnlyCollection<string> ConnectedDevices => _connections.Keys.Select(c => c.Principal.DeviceId).Distinct().ToList();
 
@@ -257,6 +260,11 @@ public sealed class DeckApiHost : IAsyncDisposable
         foreach (var c in _connections.Keys) _ = c.NotifyProfileChangedAsync(p);
     }
 
+    void OnClipboardChanged()
+    {
+        foreach (var c in _connections.Keys) _ = c.NotifyClipboardAsync();
+    }
+
     void OnSampled(IReadOnlyList<MetricSample> samples)
     {
         foreach (var c in _connections.Keys) _ = c.OnSampledAsync(samples);
@@ -272,6 +280,7 @@ public sealed class DeckApiHost : IAsyncDisposable
     {
         _profiles.Changed -= OnProfileChanged;
         _profiles.Deleted -= OnProfileDeleted;
+        if (_commands?.Clipboard is { } clip) clip.Changed -= OnClipboardChanged;
         if (_telemetry is not null) _telemetry.Sampled -= OnSampled;
         _stop.Cancel();
         _listener?.Stop();
