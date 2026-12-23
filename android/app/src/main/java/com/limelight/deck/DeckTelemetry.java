@@ -3,10 +3,10 @@ package com.limelight.deck;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,7 +22,8 @@ public final class DeckTelemetry {
         public String unit = "";
         /** Metin ölçümleri (parça adı, program adı); yoksa boş. */
         public String text = "";
-        public final ArrayDeque<Double> history = new ArrayDeque<>();
+        /** null = o anda değer yok. ArrayDeque null kabul etmez (çökme sebebiydi). */
+        public final LinkedList<Double> history = new LinkedList<>();
 
         public boolean ok() { return "ok".equals(status) && value != null; }
 

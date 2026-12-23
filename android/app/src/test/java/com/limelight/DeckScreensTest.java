@@ -140,6 +140,21 @@ public class DeckScreensTest {
         assertTrue(told);
     }
 
+    private static JSONObject empty(String id, String status) throws Exception {
+        return new JSONObject().put("id", id).put("status", status).put("value", JSONObject.NULL).put("text", JSONObject.NULL);
+    }
+
+    /** PC'de medya çalmıyor, pil yok, sayaçlar ilk örnekte: değersiz ölçümler hem anlık hem geçmişte gelir. */
+    @Test public void metricsWithoutValueDoNotCrash() throws Exception {
+        DeckActivity a = deck();
+        a.onTelemetryDelta(new JSONObject().put("values", new JSONArray(Arrays.asList(
+                empty("media.playing", "unavailable"), empty("media.title", "unavailable"), empty("audio.volume", "unavailable"), empty("mic.muted", "unavailable"), empty("cpu.usage", "pending")))));
+        a.onTelemetrySnapshot(new JSONObject().put("metrics", new JSONArray(Arrays.asList(
+                empty("ram.usage", "pending").put("unit", "%").put("history", new JSONArray().put(JSONObject.NULL).put(12.5).put(JSONObject.NULL)),
+                empty("audio.volume", "pending").put("unit", "%").put("history", new JSONArray())))));
+        shot(a, "deck-degersiz");
+    }
+
     @Test public void onlyVisiblePageMetricsAreRequested() throws Exception {
         JSONArray pages = profile().getJSONObject("content").getJSONArray("pages");
         assertTrue(DeckTelemetry.metricsForPage(pages.getJSONObject(0)).contains("media.title"));

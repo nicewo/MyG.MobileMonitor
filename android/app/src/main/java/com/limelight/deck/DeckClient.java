@@ -234,8 +234,9 @@ public final class DeckClient {
                 default:
                     break;   // pong ve bilinmeyen tipler
             }
-        } catch (JSONException ignored) {
-            // PC'den bozuk mesaj gelmez; gelirse yok sayılır
+        } catch (JSONException | RuntimeException e) {
+            // Tek bir mesaj paneli çökertmesin: atlanır, sonraki mesajla devam edilir
+            com.limelight.LimeLog.warning("Deck mesajı işlenemedi: " + e);
         }
     }
 

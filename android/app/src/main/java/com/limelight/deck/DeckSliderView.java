@@ -84,7 +84,7 @@ final class DeckSliderView extends DeckTile {
         int accent = volume ? muted ? red : blue : orange;
         drawIcon(c, volume ? muted ? "volumeOff" : "volume" : "brightness", 31 * d, h / 2, 26 * d, ok ? accent : subtext);
         drawText(c, title, left(), h * 0.36f, 12, subtext, false, Paint.Align.LEFT, getWidth() * 0.5f);
-        String value = !ok ? "desteklenmiyor" : muted ? "Sessiz" : "%" + Math.round(v);
+        String value = !ok ? "unavailable".equals(data.get(metric).status) ? "desteklenmiyor" : "…" : muted ? "Sessiz" : "%" + Math.round(v);
         drawText(c, value, right(), h * 0.36f, 13, ok ? text : subtext, ok, Paint.Align.RIGHT, getWidth() * 0.45f);
         drawBar(c, left(), cy, right(), 10 * d, ok ? v / 100 : 0, muted ? subtext : accent);
         if (ok) {
