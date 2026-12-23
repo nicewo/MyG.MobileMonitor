@@ -27,9 +27,12 @@ public static class DeckMessageTypes
     public const string WidgetCommand = "widget.command", WidgetCommandResult = "widget.command.result";
     public const string ShortcutList = "shortcut.list", ShortcutListResult = "shortcut.list.result";
 
+    /// <summary>Yalnız mod oturumunda: istemciden <c>mode.set</c>, PC'den <c>mode.changing</c> ve <c>mode.state</c>.</summary>
+    public const string ModeSet = "mode.set", ModeChanging = "mode.changing", ModeState = "mode.state";
+
     /// <summary>İstemcinin gönderebileceği tipler; diğerleri <see cref="DeckErrorCodes.UnknownType"/> ile reddedilir.</summary>
     public static readonly IReadOnlySet<string> FromClient = new HashSet<string>(StringComparer.Ordinal)
-        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe, WidgetCommand, ShortcutList };
+        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe, WidgetCommand, ShortcutList, ModeSet };
 }
 
 public static class DeckErrorCodes
@@ -72,6 +75,10 @@ public sealed record TelemetrySnapshot(int IntervalMs, List<TelemetryMetricState
 public sealed record TelemetryValue(string Id, string Status, double? Value, string? Text = null);
 /// <summary>Yalnız değişen değerler.</summary>
 public sealed record TelemetryDelta(List<TelemetryValue> Values);
+
+// ---- Kullanım modu ----
+public sealed record ModeSet(Devices.DeviceMode Mode);
+public sealed record ModeState(Devices.DeviceMode Mode);
 
 // ---- Komut ----
 /// <summary>

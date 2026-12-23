@@ -1,0 +1,138 @@
+using System.Net.WebSockets;
+using System.Security.Cryptography.X509Certificates;
+using MyG.MobileMonitor.Deck.Protocol;
+using MyG.MobileMonitor.Devices;
+
+namespace MyG.MobileMonitor.Deck.Host;
+
+/// <summary>
+/// Kullanım modunu iki yönde eşitleyen hafif oturum (<see cref="DeckHostOptions.ModePath"/>). Tablet uygulaması açıkken,
+/// Monitör ya da Deck modunda olması fark etmeden bağlı kalır. Yalnız mod okunur ve Monitör/Deck arasında değiştirilir;
+/// Deck profili, telemetri ve komutlar bu oturumdan kullanılamaz. "Kullanılmıyor" cihaz bağlanamaz.
+/// </summary>
+public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckDeviceAuthorizer auth, string deviceId, string deviceName,
+    Func<string, DeviceMode, Task>? changeMode, TimeProvider time, TimeSpan idleTimeout, Action<string> log) : IDisposable
+{
+    const int MaxMessageBytes = 4096;
+
+    readonly ReplayGuard _replay = new(time);
+    readonly DeckRateLimiter _rate = new(time);
+    readonly SemaphoreSlim _send = new(1, 1);
+    bool _ready;
+
+    public string DeviceId => deviceId;
+
+    public async Task RunAsync(CancellationToken stop)
+    {
+        var buf = new byte[MaxMessageBytes];
+        try
+        {
+            while (ws.State == WebSocketState.Open)
+            {
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                idle.CancelAfter(idleTimeout);
+                int n = 0;
+                WebSocketReceiveResult r;
+                do
+                {
+                    if (n == buf.Length) { await CloseAsync(WebSocketCloseStatus.MessageTooBig, "Mesaj çok büyük"); return; }
+                    r = await ws.ReceiveAsync(new ArraySegment<byte>(buf, n, buf.Length - n), idle.Token);
+                    if (r.MessageType != WebSocketMessageType.Text) { await CloseAsync(WebSocketCloseStatus.NormalClosure, "Kapatıldı"); return; }
+                    n += r.Count;
+                } while (!r.EndOfMessage);
+
+                try { await HandleAsync(buf.AsMemory(0, n)); }
+                catch (DeckProtocolException ex)
+                {
+                    await SendRawAsync(DeckCodec.EncodeError(ex, time));
+                    if (!_ready || _rate.ShouldDisconnect) { await CloseAsync(WebSocketCloseStatus.PolicyViolation, "Geçersiz istek"); return; }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException) { }
+        finally { if (ws.State is not (WebSocketState.Closed or WebSocketState.Aborted)) ws.Abort(); }
+    }
+
+    async Task HandleAsync(ReadOnlyMemory<byte> raw)
+    {
+        var e = DeckCodec.Decode(raw.Span);
+        if (!_ready)
+        {
+            if (e.Type != DeckMessageTypes.SessionHello) throw new DeckProtocolException(DeckErrorCodes.Forbidden, "Önce session.hello gönderilmeli.", e.MessageId);
+            _replay.Anchor(e.TimestampUtc);
+        }
+        _replay.Check(e);
+        _rate.Take(e);
+        switch (e.Type)
+        {
+            case DeckMessageTypes.SessionHello:
+                _ready = true;
+                await SendAsync(DeckMessageTypes.ModeState, new ModeState(RequireMode(e)), e.MessageId);
+                break;
+            case DeckMessageTypes.Ping: await SendAsync(DeckMessageTypes.Pong, new Empty(), e.MessageId); break;
+            case DeckMessageTypes.Pong: break;
+            case DeckMessageTypes.SessionClose: await CloseAsync(WebSocketCloseStatus.NormalClosure, "İstemci kapattı"); break;
+            case DeckMessageTypes.ModeSet: await SetModeAsync(e); break;
+            default: throw new DeckProtocolException(DeckErrorCodes.UnknownType, $"Bu oturumda desteklenmeyen tip: '{e.Type}'.", e.MessageId);
+        }
+    }
+
+    /// <summary>Güncel mod her seferinde PC kaydından okunur; eşleşme kalktıysa oturum hata alır.</summary>
+    DeviceMode RequireMode(DeckEnvelope e) =>
+        auth.AuthorizeModeLink(cert, out var reason)?.Mode ?? throw new DeckProtocolException(DeckErrorCodes.Forbidden, reason, e.MessageId);
+
+    async Task SetModeAsync(DeckEnvelope e)
+    {
+        var target = DeckCodec.ReadPayload<ModeSet>(e).Mode;
+        if (target is not (DeviceMode.Monitor or DeviceMode.Deck)) throw new DeckProtocolException(DeckErrorCodes.Invalid, "Yalnız Monitör ve Deck seçilebilir.", e.MessageId);
+        if (RequireMode(e) != target)
+        {
+            if (changeMode is null) throw new DeckProtocolException(DeckErrorCodes.CommandFailed, "PC şu an mod değiştiremiyor.", e.MessageId);
+            log($"Mod: '{deviceName}' tabletten {target} istedi.");
+            try { await changeMode(deviceId, target); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log($"Mod: '{deviceName}' değiştirilemedi: {ex.Message}");
+                throw new DeckProtocolException(DeckErrorCodes.CommandFailed, ex is InvalidOperationException ? ex.Message : "PC modu değiştiremedi.", e.MessageId);
+            }
+        }
+        await SendAsync(DeckMessageTypes.ModeState, new ModeState(RequireMode(e)), e.MessageId);
+    }
+
+    /// <summary>Mod değişmek üzere: tablet açık yayını hata göstermeden kendisi kapatır.</summary>
+    public Task NotifyChangingAsync(DeviceMode target) => PushAsync(DeckMessageTypes.ModeChanging, target);
+    public Task NotifyStateAsync(DeviceMode mode) => PushAsync(DeckMessageTypes.ModeState, mode);
+
+    async Task PushAsync(string type, DeviceMode mode)
+    {
+        if (!_ready) return;
+        try { await SendAsync(type, new ModeState(mode), null); }
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    Task SendAsync<T>(string type, T payload, string? replyTo) => SendRawAsync(DeckCodec.Encode(type, payload, time, replyTo));
+
+    async Task SendRawAsync(byte[] bytes)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await _send.WaitAsync(cts.Token);
+        try { await ws.SendAsync(bytes, WebSocketMessageType.Text, true, cts.Token); }
+        finally { _send.Release(); }
+    }
+
+    public async Task CloseAsync(WebSocketCloseStatus status, string reason)
+    {
+        try
+        {
+            if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await ws.CloseOutputAsync(status, reason, cts.Token);
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException) { }
+        finally { if (ws.State != WebSocketState.Closed) ws.Abort(); }
+    }
+
+    public void Dispose() { ws.Dispose(); _send.Dispose(); }
+}

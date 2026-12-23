@@ -1,0 +1,134 @@
+package com.limelight.deck;
+
+import android.app.Activity;
+
+import com.limelight.nvstream.http.LimelightCryptoProvider;
+
+import org.json.JSONObject;
+
+import java.lang.ref.WeakReference;
+import java.security.cert.X509Certificate;
+
+/**
+ * Kullanım modunu (Ek monitör / Deck) PC ile iki yönde eşitler. Bağlantı ekranı ({@link com.limelight.AppView}) sahibidir;
+ * üstünde yayın ya da Deck paneli açıkken de bağlı kalır. PC tarafı desteklemiyorsa (eski sürüm) mod bilinmez ve ekran
+ * eskisi gibi yalnız PC'nin verdiği izne bakar. Tüm çağrılar ana iş parçacığındadır.
+ */
+public final class ModeLink implements DeckClient.Listener {
+    public static final String MONITOR = "monitor", DECK = "deck";
+
+    public interface Listener {
+        /** @param open yeni moda ait ekran kendiliğinden açılmalı mı */
+        void onModeChanged(String mode, boolean open);
+        void onModeSwitching(String target);
+        void onModeError(String message);
+    }
+
+    private static ModeLink current;
+    private static WeakReference<Activity> screen = new WeakReference<>(null);
+    private static volatile boolean leavingMonitor;
+
+    private final Listener listener;
+    private DeckClient client;
+    private boolean connected, openAfter, closedScreen, inTransition;
+    private String mode, requested;
+
+    public ModeLink(Listener listener) { this.listener = listener; }
+
+    public void start(String address, X509Certificate cert, LimelightCryptoProvider crypto, String appVersion) throws Exception {
+        client = new DeckClient(address, cert, crypto, appVersion, "tablet", this, DeckClient.MODE_PATH);
+        current = this;
+        client.start();
+    }
+
+    public void stop() {
+        if (client != null) client.stop();
+        client = null;
+        connected = false;
+        if (current == this) current = null;
+    }
+
+    /** PC'deki mod; bağlı değilken ya da PC desteklemiyorken null. */
+    public String mode() { return connected ? mode : null; }
+
+    /** @param open geçiş bitince o modun ekranı açılsın mı */
+    public void request(String target, boolean open) {
+        if (!connected) return;
+        requested = target;
+        openAfter = open;
+        inTransition = true;
+        if (client != null) client.setMode(target);
+        listener.onModeSwitching(target);
+    }
+
+    // ---- Yayın ve Deck ekranları ----
+
+    /** Yayın ya da Deck ekranı açıldı; mod değişince bu ekran kapatılır. */
+    public static void attach(Activity a) { screen = new WeakReference<>(a); }
+    public static boolean hasScreen() { return alive(screen.get()); }
+    private static boolean alive(Activity a) { return a != null && !a.isFinishing() && !a.isDestroyed(); }
+
+    public static boolean available() { return current != null && current.connected && current.mode != null; }
+    public static void switchTo(String target) { if (current != null) current.request(target, true); }
+
+    /** Yayın mod değişimi yüzünden kapanıyor: "bağlantı koptu" uyarısı gösterilmez. */
+    public static boolean isLeavingMonitor() { return leavingMonitor; }
+    public static void monitorStarted(Activity a) { leavingMonitor = false; attach(a); }
+
+    private void closeScreen() {
+        Activity a = screen.get();
+        if (!alive(a)) return;
+        closedScreen = true;
+        a.finish();
+    }
+
+    // ---- PC'den gelenler ----
+
+    @Override public void onStatus(String status, boolean nowConnected) {
+        if (nowConnected) return;   // mod bilgisi gelince bağlı sayılır
+        boolean was = connected;
+        connected = false;
+        requested = null;
+        inTransition = false;
+        if (was) listener.onModeChanged(null, false);
+    }
+
+    @Override public void onMode(String target, boolean changing) {
+        if (changing) {
+            inTransition = true;
+            if (DECK.equals(target)) { leavingMonitor = true; closeScreen(); }
+            listener.onModeSwitching(target);
+            return;
+        }
+        String before = mode;
+        connected = true;
+        mode = target;
+        boolean own = target.equals(requested), changed = before != null && !before.equals(target);
+        if (before != null && !changed && !inTransition) return;             // bilinen modun tekrarı
+        if (before != null && !changed && requested != null && !own) return;   // istek sürerken gelen eski durum; sonucu yanıt belirler
+        inTransition = false;
+        boolean open = changed ? !own || openAfter : closedScreen;   // geçiş olmadıysa kapattığımız ekranı geri aç
+        requested = null;
+        if (MONITOR.equals(target)) leavingMonitor = false;
+        if (changed) closeScreen();
+        closedScreen = false;
+        listener.onModeChanged(target, open);
+    }
+
+    @Override public void onError(String code, String message) {
+        if (requested == null) return;
+        requested = null;
+        inTransition = false;
+        leavingMonitor = false;
+        boolean reopen = closedScreen;
+        closedScreen = false;
+        listener.onModeError(message);
+        listener.onModeChanged(mode, reopen);
+    }
+
+    @Override public void onReady(JSONObject ready) { }
+    @Override public void onProfile(JSONObject profile) { }
+    @Override public void onTelemetrySnapshot(JSONObject payload) { }
+    @Override public void onTelemetryDelta(JSONObject payload) { }
+    @Override public void onShortcuts(JSONObject payload) { }
+}

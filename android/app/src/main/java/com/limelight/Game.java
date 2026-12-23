@@ -348,6 +348,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         super.onCreate(savedInstanceState);
 
         instance = this;
+        com.limelight.deck.ModeLink.monitorStarted(this);
         timerHandler = new Handler(Looper.getMainLooper());
 
         UiHelper.setLocale(this);
@@ -3595,6 +3596,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public void connectionTerminated(final int errorCode) {
+        if (com.limelight.deck.ModeLink.isLeavingMonitor()) {   // PC bu cihazı Deck'e geçirdi: hata değil
+            runOnUiThread(() -> {
+                displayedFailureDialog = true;
+                stopConnection();
+                finish();
+            });
+            return;
+        }
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portFlags = MoonBridge.getPortFlagsFromTerminationErrorCode(errorCode);

@@ -9,6 +9,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using MyG.MobileMonitor.Deck.Protocol;
 using MyG.MobileMonitor.Deck.Telemetry;
+using MyG.MobileMonitor.Devices;
 
 namespace MyG.MobileMonitor.Deck.Host;
 
@@ -17,6 +18,8 @@ public sealed record DeckHostOptions
     /// <summary>Motor portlarıyla (47984-48010) çakışmaz.</summary>
     public const int DefaultPort = 48020;
     public const string Path = "/deck/v1";
+    /// <summary>Mod eşitleme oturumu; Monitör modundaki cihaz da bağlanır.</summary>
+    public const string ModePath = "/mode/v1";
 
     public IPAddress BindAddress { get; init; } = IPAddress.IPv6Any;
     public int Port { get; init; } = DefaultPort;
@@ -44,13 +47,16 @@ public sealed class DeckApiHost : IAsyncDisposable
     readonly TelemetryCollector? _telemetry;
     readonly Commands.IDeckCommandExecutor? _commands;
     readonly ConcurrentDictionary<DeckConnection, byte> _connections = new();
+    readonly ConcurrentDictionary<ModeLinkConnection, byte> _links = new();
+    readonly Func<string, DeviceMode, Task>? _changeMode;
     readonly CancellationTokenSource _stop = new();
     TcpListener? _listener;
     Task? _acceptLoop;
 
     public DeckApiHost(DeckHostOptions options, X509Certificate2 serverCert, DeckDeviceAuthorizer auth, DeckProfileStore profiles,
-        TimeProvider? time = null, Action<string>? log = null, TelemetryCollector? telemetry = null, Commands.IDeckCommandExecutor? commands = null)
+        TimeProvider? time = null, Action<string>? log = null, TelemetryCollector? telemetry = null, Commands.IDeckCommandExecutor? commands = null, Func<string, DeviceMode, Task>? changeMode = null)
     {
+        _changeMode = changeMode;
         _commands = commands;
         _telemetry = telemetry;
         if (_telemetry is not null) _telemetry.Sampled += OnSampled;
@@ -82,8 +88,16 @@ public sealed class DeckApiHost : IAsyncDisposable
         _log($"Deck sunucusu dinliyor: {_opt.BindAddress}:{Port}");
     }
 
-    /// <summary>Cihazın tüm Deck bağlantılarını kapatır (mod değişti, eşleşme kaldırıldı, profil yetkisi değişti).</summary>
-    public Task CloseDeviceAsync(string deviceId, string reason) =>
+    /// <summary>Cihazın mod oturumu dahil tüm bağlantılarını kapatır (eşleşme kaldırıldı ya da "Kullanılmıyor").</summary>
+    public Task CloseDeviceAsync(string deviceId, string reason) => Task.WhenAll(ClosePanelsAsync(deviceId, reason),
+        Task.WhenAll(LinksOf(deviceId).Select(l => l.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason))));
+
+    IEnumerable<ModeLinkConnection> LinksOf(string deviceId) => _links.Keys.Where(l => l.DeviceId == deviceId);
+    public Task NotifyModeChangingAsync(string deviceId, DeviceMode target) => Task.WhenAll(LinksOf(deviceId).Select(l => l.NotifyChangingAsync(target)));
+    public Task NotifyModeAsync(string deviceId, DeviceMode mode) => Task.WhenAll(LinksOf(deviceId).Select(l => l.NotifyStateAsync(mode)));
+
+    /// <summary>Yalnız açık Deck panellerini kapatır (mod ya da izin değişti); mod oturumu açık kalır.</summary>
+    public Task ClosePanelsAsync(string deviceId, string reason) =>
         Task.WhenAll(_connections.Keys.Where(c => c.Principal.DeviceId == deviceId).Select(c => c.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason)));
 
     async Task AcceptLoopAsync()
@@ -107,7 +121,7 @@ public sealed class DeckApiHost : IAsyncDisposable
         try
         {
             if (remote is null || !IsLanAddress(remote)) { _log($"Deck: yerel ağ dışı bağlantı reddedildi ({remote})."); return; }
-            if (_connections.Count >= _opt.MaxConnections) { _log("Deck: bağlantı sınırı dolu."); return; }
+            if (_connections.Count + _links.Count >= _opt.MaxConnections) { _log("Deck: bağlantı sınırı dolu."); return; }
             tcp.NoDelay = true;
 
             using var hs = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
@@ -123,9 +137,14 @@ public sealed class DeckApiHost : IAsyncDisposable
                 RemoteCertificateValidationCallback = (_, cert, _, _) => cert is not null,
             }, hs.Token);
 
-            var principal = _auth.Authorize(ssl.RemoteCertificate, out var reason);
             var request = await ReadRequestHeadAsync(ssl, hs.Token);
-            if (principal is null)
+            var path = request?.Split(' ', 3) is [_, var target, _] ? target : null;
+            string reason;
+            DeckPrincipal? principal = null;
+            (string DeviceId, string Name, DeviceMode Mode)? link = null;
+            if (path == DeckHostOptions.ModePath) link = _auth.AuthorizeModeLink(ssl.RemoteCertificate, out reason);
+            else principal = _auth.Authorize(ssl.RemoteCertificate, out reason);
+            if (principal is null && link is null)
             {
                 _log($"Deck: bağlantı reddedildi ({remote}): {reason}");
                 await WriteAsync(ssl, "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", hs.Token);
@@ -140,11 +159,20 @@ public sealed class DeckApiHost : IAsyncDisposable
                                   $"Sec-WebSocket-Accept: {AcceptKey(key)}\r\n\r\n", hs.Token);
 
             var ws = WebSocket.CreateFromStream(ssl, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) });
-            var conn = new DeckConnection(ws, principal, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log, _telemetry, _commands);
+            if (link is { } l)
+            {
+                var mode = new ModeLinkConnection(ws, ssl.RemoteCertificate!, _auth, l.DeviceId, l.Name, _changeMode, _time, _opt.IdleTimeout, _log);
+                _links[mode] = 0;
+                handedOver = true;
+                try { await mode.RunAsync(_stop.Token); }
+                finally { _links.TryRemove(mode, out _); mode.Dispose(); }
+                return;
+            }
+            var conn = new DeckConnection(ws, principal!, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log, _telemetry, _commands);
             _connections[conn] = 0;
             handedOver = true;
             ConnectionsChanged?.Invoke();
-            _log($"Deck: '{principal.DeviceName}' bağlandı ({remote}).");
+            _log($"Deck: '{principal!.DeviceName}' bağlandı ({remote}).");
             try { await conn.RunAsync(_stop.Token); }
             finally
             {
@@ -186,7 +214,7 @@ public sealed class DeckApiHost : IAsyncDisposable
         key = "";
         var lines = head.Split("\r\n");
         var first = lines[0].Split(' ');
-        if (first.Length != 3 || first[0] != "GET" || first[1] != DeckHostOptions.Path || first[2] != "HTTP/1.1") return false;
+        if (first.Length != 3 || first[0] != "GET" || first[1] is not (DeckHostOptions.Path or DeckHostOptions.ModePath) || first[2] != "HTTP/1.1") return false;
         var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in lines.Skip(1))
         {
@@ -246,6 +274,7 @@ public sealed class DeckApiHost : IAsyncDisposable
         _stop.Cancel();
         _listener?.Stop();
         await Task.WhenAll(_connections.Keys.Select(c => c.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, "Sunucu kapanıyor")));
+        await Task.WhenAll(_links.Keys.Select(l => l.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, "Sunucu kapanıyor")));
         if (_acceptLoop is not null) await _acceptLoop;
         _stop.Dispose();
     }

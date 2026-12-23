@@ -27,7 +27,7 @@ public sealed class Controller
 
     public Controller()
     {
-        Deck = new DeckService(Inventory.Store);
+        Deck = new DeckService(Inventory.Store, ChangeModeFromDeviceAsync);
         Deck.Changed += () => { _ = RefreshDevicesAsync(); StateChanged?.Invoke(); };
     }
 
@@ -227,7 +227,13 @@ public sealed class Controller
     /// <summary>Ayar/mod değişikliğinden sonra: cihaz Deck'teyse ya da Deck'ten çıktıysa oturumunu kapat, sunucuyu gerekirse aç/kapat.</summary>
     async Task AfterDeviceChangeAsync(string uuid, DeviceMode before)
     {
-        if (before == DeviceMode.Deck) await Deck.CloseDeviceAsync(uuid, "Cihaz ayarları değişti");
+        var now = Inventory.Store.Get(uuid)?.PreferredMode ?? DeviceMode.None;
+        if (now == DeviceMode.None) await Deck.CloseDeviceAsync(uuid, "Cihaz artık kullanılmıyor");
+        else
+        {
+            if (before == DeviceMode.Deck) await Deck.ClosePanelsAsync(uuid, "Cihaz ayarları değişti");
+            await Deck.NotifyModeAsync(uuid, now);   // tablet açıksa kendiliğinden bu moda geçer
+        }
         await Deck.SyncAsync();
     }
 
@@ -298,6 +304,7 @@ public sealed class Controller
     {
         if (_api is not { } api || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalıyken cihaz kurulamaz.");
         await Inventory.SetupAsMonitorAsync(api, d, DeviceProfileOrigin.UserSetup);
+        await AfterDeviceChangeAsync(d.Uuid, DeviceMode.None);
         await RefreshDevicesAsync();
     }
 
@@ -366,23 +373,43 @@ public sealed class Controller
     public async Task ApplyDeviceSettingsAsync(DeviceEntry e, DeviceSettings s, bool unlinkUsb)
     {
         if (_api is not { } api || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalıyken cihaz ayarları değiştirilemez.");
-        var before = e.Mode;
-        await Inventory.ApplySettingsAsync(api, e.Device, s, unlinkUsb);
-        await AfterDeviceChangeAsync(e.Uuid, before);
-        await RefreshDevicesAsync();
-        _usb?.Poke();
+        await WithModeSyncAsync(e.Uuid, s.Mode, () => Inventory.ApplySettingsAsync(api, e.Device, s, unlinkUsb));
     }
 
     /// <summary>Cihaz kartındaki Monitör/Deck seçimini uygular.</summary>
     public async Task ChangeDeviceModeAsync(DeviceEntry e, DeviceMode mode)
     {
         if (_api is not { } api || State != EngineState.Running) throw new InvalidOperationException("Paylaşım kapalıyken kullanım modu değiştirilemez.");
-        var before = e.Mode;
-        await Inventory.ChangeModeAsync(api, e.Device, mode);
-        await AfterDeviceChangeAsync(e.Uuid, before);
+        await WithModeSyncAsync(e.Uuid, mode, () => Inventory.ChangeModeAsync(api, e.Device, mode));
+    }
+
+    readonly SemaphoreSlim _modeGate = new(1, 1);
+
+    /// <summary>
+    /// Modu değiştirir ve tablete bildirir. Önce "değişiyor" gider (tablet yayını hata göstermeden kapatır), sonra gerçek
+    /// durum; değişiklik başarısız olursa tablet eski modda kaldığını öğrenir. PC ve tablet aynı anda isterse sırayla işlenir.
+    /// </summary>
+    async Task WithModeSyncAsync(string uuid, DeviceMode target, Func<Task> change)
+    {
+        await _modeGate.WaitAsync();
+        try
+        {
+            var before = Inventory.Store.Get(uuid)?.PreferredMode ?? DeviceMode.None;
+            if (before != target) await Deck.NotifyModeChangingAsync(uuid, target);
+            try { await change(); }
+            catch { await Deck.NotifyModeAsync(uuid, before); throw; }
+            await AfterDeviceChangeAsync(uuid, before);
+        }
+        finally { _modeGate.Release(); }
         await RefreshDevicesAsync();
         _usb?.Poke();
     }
+
+    /// <summary>Tablette seçilen mod: PC'deki kart da kendiliğinden değişir.</summary>
+    Task ChangeModeFromDeviceAsync(string uuid, DeviceMode mode) =>
+        _lastEntries.FirstOrDefault(e => e.Uuid == uuid) is { } entry
+            ? ChangeDeviceModeAsync(entry, mode)
+            : throw new InvalidOperationException("PC'de paylaşım kapalı ya da cihaz listesi henüz hazır değil.");
 
     /// <summary>
     /// USB hata ayıklama ile otomatik kurulumu açar/kapatır. Açıkken adb ile uygulama kurulur ve USB ağı açılır;

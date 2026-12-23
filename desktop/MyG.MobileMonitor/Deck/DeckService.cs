@@ -10,7 +10,7 @@ using MyG.MobileMonitor.Services;
 namespace MyG.MobileMonitor.Deck;
 
 /// <summary>
-/// Uygulama içindeki Deck yaşam döngüsü. Sunucu yalnız Deck modunda en az bir cihaz varken açıktır (gereksiz açık port yok)
+/// Uygulama içindeki Deck yaşam döngüsü. Sunucu yalnız Monitör ya da Deck olarak kullanılan bir cihaz varken açıktır (Monitör cihazı mod eşitlemesi için bağlanır)
 /// ve yayın motorundan bağımsızdır: motorun sertifika ve eşleşme dosyalarını okur, motorun çalışmasını gerektirmez.
 /// </summary>
 public sealed class DeckService : IAsyncDisposable
@@ -23,6 +23,7 @@ public sealed class DeckService : IAsyncDisposable
     public static string LogFile => Path.Combine(AppSettings.DataDir, "deck.log");
 
     readonly DeviceProfileStore _devices;
+    readonly Func<string, DeviceMode, Task>? _changeMode;
     readonly SemaphoreSlim _gate = new(1, 1);
     readonly object _logGate = new();
     DeckApiHost? _host;
@@ -38,22 +39,27 @@ public sealed class DeckService : IAsyncDisposable
     /// <summary>Sunucu durumu ya da bağlı cihazlar değişti.</summary>
     public event Action? Changed;
 
-    public DeckService(DeviceProfileStore devices) => _devices = devices;
+    /// <param name="changeMode">Tabletten gelen mod isteğini uygular (cihaz kimliği, hedef mod).</param>
+    public DeckService(DeviceProfileStore devices, Func<string, DeviceMode, Task>? changeMode = null)
+    {
+        _devices = devices;
+        _changeMode = changeMode;
+    }
 
-    /// <summary>Deck modundaki cihaz sayısına göre sunucuyu açar ya da kapatır. Mod değişikliklerinden sonra çağrılır.</summary>
+    /// <summary>Kullanılan cihaz olup olmadığına göre sunucuyu açar ya da kapatır. Mod değişikliklerinden sonra çağrılır.</summary>
     public async Task SyncAsync()
     {
         await _gate.WaitAsync();
         try
         {
-            bool needed = _devices.GetAll().Any(p => p.PreferredMode == DeviceMode.Deck);
+            bool needed = _devices.GetAll().Any(p => p.PreferredMode is DeviceMode.Deck or DeviceMode.Monitor);
             if (needed && _host is null) TryStart();
             else if (!needed && _host is not null)
             {
                 await StopLockedAsync();
-                Status = "Deck kapalı (Deck modunda cihaz yok)";
+                Status = "Deck kapalı (kullanılan cihaz yok)";
             }
-            else if (!needed) Status = "Deck kapalı (Deck modunda cihaz yok)";
+            else if (!needed) Status = "Deck kapalı (kullanılan cihaz yok)";
         }
         finally { _gate.Release(); }
         Changed?.Invoke();
@@ -70,7 +76,7 @@ public sealed class DeckService : IAsyncDisposable
         {
             _cert = DeckServerCertificate.Load(CertFile, KeyFile);
             _telemetry = new TelemetryCollector(WindowsTelemetrySources.Create());   // yalnız abone varken örnekler
-            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts));
+            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts), changeMode: _changeMode);
             host.ConnectionsChanged += () => Changed?.Invoke();
             host.Start();
             _host = host;
@@ -102,6 +108,10 @@ public sealed class DeckService : IAsyncDisposable
 
     /// <summary>Cihazın Deck oturumlarını kapatır (mod/izin/profil değişti ya da eşleşme kaldırıldı); istemci güncel yetkiyle yeniden bağlanır.</summary>
     public Task CloseDeviceAsync(string deviceId, string reason) => _host?.CloseDeviceAsync(deviceId, reason) ?? Task.CompletedTask;
+
+    public Task ClosePanelsAsync(string deviceId, string reason) => _host?.ClosePanelsAsync(deviceId, reason) ?? Task.CompletedTask;
+    public Task NotifyModeChangingAsync(string deviceId, DeviceMode target) => _host?.NotifyModeChangingAsync(deviceId, target) ?? Task.CompletedTask;
+    public Task NotifyModeAsync(string deviceId, DeviceMode mode) => _host?.NotifyModeAsync(deviceId, mode) ?? Task.CompletedTask;
 
     /// <summary>Yalnız özel ve etki alanı ağ profillerinde, yalnız bu program ve bu port için gelen bağlantı izni.</summary>
     static void EnsureFirewallRule(int port)

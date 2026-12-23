@@ -154,6 +154,13 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - `DeckEditorWindow`: sayfalar, sürükleyerek sıralama, galeri, kısayol oluşturma. Kaydet, bağlı tabletlere hemen gider ve sabit yerleşimleri temizler (sıra esas alınır).
 - Hiç düzenlenmemiş boş varsayılan profil `DeckTemplates.Default` ile değiştirilir.
 
+### 7.1 Mod eşitleme (PC ↔ tablet)
+
+- Mod PC'deki cihaz profilinde tutulur. Tablet bağlantı ekranı açıkken `wss://<PC>:48020/mode/v1` oturumunu açık tutar; Monitör modundaki cihaz da bağlanır, bu yüzden Deck sunucusu kullanılan herhangi bir cihaz varken açıktır.
+- `mode.set {mode}` (tablet → PC, yalnız monitor/deck), `mode.changing` ve `mode.state` (PC → tablet). `mode.changing` gelince tablet yayını hata göstermeden kapatır; başarısız geçişte `mode.state` eski modu bildirir ve yayın geri açılır.
+- PC'den değişince tablet yeni modu kendiliğinden açar. Tablette kart seçilince PC değişir, ekranı kullanıcı açar; yayın menüsündeki ve Deck'teki geçiş düğmeleri doğrudan açar.
+- Bu oturumdan profil, telemetri ve komut kullanılamaz. Kullanıcının kapattığı `CanControlPc` izni mod değişimiyle geri açılmaz.
+
 ## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
 
 **Neden:** adb'li yol güvenlik açısından varsayılan kapalı; adb'siz yol kullanıcının tethering'i açmasını istiyor. AOA'da kullanıcı yalnızca kabloyu takar ve telefonda bir kez "MyG açılsın mı? [Her zaman]" der. Hata ayıklama, tethering, IP ağı gerekmez.

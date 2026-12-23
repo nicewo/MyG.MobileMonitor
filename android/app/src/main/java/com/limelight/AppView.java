@@ -9,6 +9,7 @@ import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.View;
@@ -23,8 +24,10 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.limelight.binding.crypto.AndroidCryptoProvider;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
+import com.limelight.deck.ModeLink;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.http.NvHTTP;
@@ -56,9 +59,10 @@ import java.util.List;
  *
  * Motorun uygulama listesi ("Masaüstü", "Virtual Display") kullanıcıya gösterilmez: PC, Monitör modundaki cihaza
  * her bağlantıda zaten sanal ekran açar (always_use_virtual_display), yani ikisi aynı sonucu verir.
- * Cihazın modu PC'deki Kontrol Merkezi'nde belirlenir; burada PC'nin verdiği izinden okunur.
+ * Mod PC'de tutulur ve {@link ModeLink} ile iki yönde eşitlenir: burada seçilince PC'deki kart, PC'de seçilince bu ekran
+ * değişir. PC eşitlemeyi desteklemiyorsa mod, PC'nin verdiği izinden okunur.
  */
-public class AppView extends AppCompatActivity {
+public class AppView extends AppCompatActivity implements ModeLink.Listener {
     public final static String NAME_EXTRA = "Name";
     public final static String UUID_EXTRA = "UUID";
     public final static String NEW_PAIR_EXTRA = "NewPair";
@@ -89,6 +93,12 @@ public class AppView extends AppCompatActivity {
 
     private Mode mode = Mode.MONITOR;
     private boolean modePickedByUser;
+    private static final long AUTO_OPEN_MS = 20_000;
+    private ModeLink modeLink;
+    private String modeLinkAddress;
+    private boolean switching;
+    private long autoOpenUntil;   // 0: kendiliğinden açma yok
+    private long settleUntil;     // yeni modun izinleri bu süre içinde gelir
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         public void onServiceConnected(ComponentName className, IBinder binder) {
@@ -175,6 +185,13 @@ public class AppView extends AppCompatActivity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // Üstte yayın ya da Deck varken bağlı kal; uygulama arka plana gittiyse bırak, dönünce yeniden bağlanır
+        if (!ModeLink.hasScreen()) stopModeLink();
+    }
+
+    @Override
     protected void onPause() {
         super.onPause();
         inForeground = false;
@@ -184,6 +201,7 @@ public class AppView extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        stopModeLink();
         SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
         if (managerBinder != null) {
@@ -275,11 +293,13 @@ public class AppView extends AppCompatActivity {
     /** PC bu cihazı Monitör olarak kurmuş mu? İzin bilgisi gelmediyse (-1) engelleme. */
     private boolean monitorAllowed() {
         ComputerDetails c = computer;
+        if (pcMode() != null && !ModeLink.MONITOR.equals(pcMode())) return false;
         return c == null || c.permission == -1 || (c.permission & PERM_LAUNCH) != 0;
     }
 
     /** PC'nin Deck'e izin verip vermediği ancak bağlanınca kesinleşir; Monitör modundaysa Deck kesin kapalıdır. */
     private boolean deckAllowed() {
+        if (pcMode() != null) return ModeLink.DECK.equals(pcMode());
         ComputerDetails c = computer;
         return c == null || c.permission == -1 || (c.permission & PERM_LAUNCH) == 0;
     }
@@ -287,7 +307,60 @@ public class AppView extends AppCompatActivity {
     private void pickMode(Mode picked) {
         modePickedByUser = true;
         mode = picked;
+        autoOpenUntil = 0;
+        String target = picked == Mode.DECK ? ModeLink.DECK : ModeLink.MONITOR;
+        if (pcMode() != null && !pcMode().equals(target)) modeLink.request(target, false);   // PC'deki kart da değişir
         refresh();
+    }
+
+    // ---------------- Mod eşitleme ----------------
+
+    @Nullable private String pcMode() { return modeLink == null ? null : modeLink.mode(); }
+
+    private void ensureModeLink(ComputerDetails c) {
+        if (!inForeground || c == null || c.serverCert == null || c.activeAddress == null) return;
+        if (modeLink != null && c.activeAddress.address.equals(modeLinkAddress)) return;
+        stopModeLink();
+        modeLinkAddress = c.activeAddress.address;
+        modeLink = new ModeLink(this);
+        try {
+            modeLink.start(modeLinkAddress, c.serverCert, new AndroidCryptoProvider(this), BuildConfig.VERSION_NAME);
+        } catch (Exception e) {
+            LimeLog.warning("Mod eşitleme başlatılamadı: " + e.getMessage());
+        }
+    }
+
+    private void stopModeLink() {
+        if (modeLink != null) modeLink.stop();
+        modeLink = null;
+        switching = false;
+    }
+
+    @Override public void onModeSwitching(String target) {
+        switching = true;
+        modePickedByUser = true;
+        mode = ModeLink.DECK.equals(target) ? Mode.DECK : Mode.MONITOR;
+        refresh();
+    }
+
+    @Override public void onModeChanged(@Nullable String now, boolean open) {
+        switching = false;
+        modePickedByUser = false;
+        settleUntil = SystemClock.elapsedRealtime() + AUTO_OPEN_MS;
+        autoOpenUntil = open ? SystemClock.elapsedRealtime() + AUTO_OPEN_MS : 0;
+        if (poller != null && inForeground) poller.pollNow();   // yeni izinler ve uygulama listesi
+        refresh();
+    }
+
+    @Override public void onModeError(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
+
+    /** PC'de mod değişti: yeni modun ekranı hazır olur olmaz açılır. Yayın için PC'nin izni ve listesi beklenir. */
+    private void autoOpen(boolean startReady) {
+        if (autoOpenUntil == 0 || switching) return;
+        if (SystemClock.elapsedRealtime() > autoOpenUntil) { autoOpenUntil = 0; return; }
+        if (mode == Mode.DECK ? !startReady : !startReady || !inForeground) return;
+        autoOpenUntil = 0;
+        if (mode == Mode.DECK) openDeck(); else startMonitor();
     }
 
     /** Ekranın tamamını eldeki gerçek duruma göre çizer. */
@@ -296,7 +369,9 @@ public class AppView extends AppCompatActivity {
         if (monitorCard == null) return;
         ComputerDetails c = computer;
 
-        if (!modePickedByUser) mode = monitorAllowed() ? Mode.MONITOR : Mode.DECK;
+        ensureModeLink(c);
+        String pc = pcMode();
+        if (!modePickedByUser) mode = (pc != null ? ModeLink.MONITOR.equals(pc) : monitorAllowed()) ? Mode.MONITOR : Mode.DECK;
         boolean deck = mode == Mode.DECK;
         View deckCard = findViewById(R.id.mygModeDeck);
         monitorCard.setSelected(!deck);
@@ -313,17 +388,22 @@ public class AppView extends AppCompatActivity {
 
         MaterialButton start = findViewById(R.id.mygStartButton);
         start.setEnabled(allowed && ready);
-        start.setText(deck ? R.string.myg_open_deck
+        // Mod eşitlendiğinde "izin yok" yalnız geçiş anında görülür: PC henüz yeni izinleri vermemiştir
+        boolean waiting = switching || (pc != null && !allowed && SystemClock.elapsedRealtime() < settleUntil);
+        if (switching) start.setEnabled(false);
+        start.setText(waiting ? R.string.myg_switching_mode : deck ? R.string.myg_open_deck
                 : running ? R.string.myg_resume_monitor
                 : ready || !allowed ? R.string.myg_start_monitor : R.string.myg_preparing);
         findViewById(R.id.mygQuitButton).setVisibility(running && allowed ? View.VISIBLE : View.GONE);
 
         int note = 0;
-        if (!allowed) note = deck ? R.string.myg_note_pc_in_monitor : R.string.myg_note_pc_not_monitor;
+        if (waiting) note = 0;
+        else if (!allowed) note = deck ? R.string.myg_note_pc_in_monitor : R.string.myg_note_pc_not_monitor;
         else if (known && !deck && !running && !(c.vDisplaySupported && c.vDisplayDriverReady)) note = R.string.myg_note_driver;
         TextView noteView = findViewById(R.id.mygActionNote);
         noteView.setVisibility(note == 0 ? View.GONE : View.VISIBLE);
         if (note != 0) noteView.setText(note);
+        autoOpen(start.isEnabled());
     }
 
     private void startMonitor() {

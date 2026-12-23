@@ -54,15 +54,31 @@ public sealed record DeckPrincipal(string DeviceId, string DeviceName, bool CanE
 /// </summary>
 public sealed class DeckDeviceAuthorizer(string engineStateFile, DeviceProfileStore profiles)
 {
+    /// <summary>Mod oturumu: eşleşmiş ve Monitör ya da Deck olarak kullanılan cihaz.</summary>
+    public (string DeviceId, string Name, DeviceMode Mode)? AuthorizeModeLink(X509Certificate? clientCert, out string reason)
+    {
+        if (FindProfile(clientCert, out _, out reason) is not { } p) return null;
+        if (p.PreferredMode is not (DeviceMode.Monitor or DeviceMode.Deck)) { reason = "Cihaz PC'de kullanılmıyor olarak ayarlı."; return null; }
+        return (p.DeviceId, p.DisplayName, p.PreferredMode);
+    }
+
+    DeviceProfile? FindProfile(X509Certificate? clientCert, out string fp, out string reason)
+    {
+        fp = reason = "";
+        if (clientCert is null) { reason = "İstemci sertifikası yok."; return null; }
+        fp = PairedClientCertificates.Fingerprint(clientCert);
+        if (!PairedClientCertificates.Load(engineStateFile).TryGetValue(fp, out var uuid)) { reason = "Sertifika eşleşmiş bir cihaza ait değil."; return null; }
+        var p = profiles.Get(uuid);
+        if (p is null) reason = "Cihazın profili yok.";
+        return p;
+    }
+
     public DeckPrincipal? Authorize(X509Certificate? clientCert, out string reason)
     {
-        if (clientCert is null) { reason = "İstemci sertifikası yok."; return null; }
-        var fp = PairedClientCertificates.Fingerprint(clientCert);
-        if (!PairedClientCertificates.Load(engineStateFile).TryGetValue(fp, out var uuid)) { reason = "Sertifika eşleşmiş bir cihaza ait değil."; return null; }
-        if (profiles.Get(uuid) is not { } p) { reason = "Cihazın profili yok."; return null; }
+        if (FindProfile(clientCert, out var fp, out reason) is not { } p) return null;
         if (p.PreferredMode != DeviceMode.Deck) { reason = "Cihaz Deck modunda değil."; return null; }
         reason = "";
-        return new DeckPrincipal(uuid, p.DisplayName, p.CanEditDeck, p.DeckProfileId, fp, p.CanControlPc);
+        return new DeckPrincipal(p.DeviceId, p.DisplayName, p.CanEditDeck, p.DeckProfileId, fp, p.CanControlPc == true);
     }
 }
 

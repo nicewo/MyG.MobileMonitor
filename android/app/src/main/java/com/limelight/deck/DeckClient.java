@@ -46,6 +46,7 @@ import okhttp3.WebSocketListener;
 public final class DeckClient {
     public static final int PORT = 48020;
     public static final int PROTOCOL_VERSION = 1;
+    public static final String DECK_PATH = "/deck/v1", MODE_PATH = "/mode/v1";
     private static final long PING_MS = 30_000;
     private static final long[] BACKOFF_MS = {2_000, 5_000, 10_000, 30_000};
 
@@ -57,6 +58,8 @@ public final class DeckClient {
         void onTelemetrySnapshot(JSONObject payload);
         void onTelemetryDelta(JSONObject payload);
         void onShortcuts(JSONObject payload);
+        /** Yalnız mod oturumunda. changing: geçiş başladı; değilse PC'deki gerçek mod. */
+        default void onMode(String mode, boolean changing) { }
     }
 
     private final OkHttpClient http;
@@ -79,9 +82,9 @@ public final class DeckClient {
     private final Runnable reconnect = this::open;
 
     public DeckClient(String address, X509Certificate pinnedServerCert, LimelightCryptoProvider crypto,
-                      String appVersion, String screenClass, Listener listener) throws Exception {
+                      String appVersion, String screenClass, Listener listener, String path) throws Exception {
         String host = address.contains(":") && !address.startsWith("[") ? "[" + address + "]" : address;
-        this.url = "wss://" + host + ":" + PORT + "/deck/v1";
+        this.url = "wss://" + host + ":" + PORT + path;
         this.appVersion = appVersion;
         this.screenClass = screenClass;
         this.listener = listener;
@@ -211,6 +214,17 @@ public final class DeckClient {
                 case "telemetry.delta":
                     if (payload != null) listener.onTelemetryDelta(payload);
                     break;
+                case "mode.state":
+                case "mode.changing":
+                    if (payload == null) break;
+                    boolean changing = "mode.changing".equals(e.optString("type"));
+                    if (!changing) {
+                        attempt = 0;
+                        main.removeCallbacks(pinger);
+                        main.postDelayed(pinger, PING_MS);
+                    }
+                    listener.onMode(payload.optString("mode"), changing);
+                    break;
                 case "shortcut.list.result":
                     if (payload != null) listener.onShortcuts(payload);
                     break;
@@ -241,6 +255,8 @@ public final class DeckClient {
         } catch (JSONException ignored) { }
         send("widget.command", p);
     }
+
+    public void setMode(String mode) { send("mode.set", object("mode", mode)); }
 
     public void requestShortcuts() { send("shortcut.list", new JSONObject()); }
 

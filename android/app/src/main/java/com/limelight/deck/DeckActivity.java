@@ -102,9 +102,26 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(title);
         root.addView(head);
+        ModeLink.attach(this);
         status = text("Hazırlanıyor…", 13, R.color.myg_subtext);
         status.setPadding(dp(12), 0, 0, 0);
         head.addView(status, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        if (ModeLink.available()) {
+            TextView toMonitor = text("Monitöre geç", 13, R.color.myg_text);
+            toMonitor.setGravity(Gravity.CENTER);
+            toMonitor.setMinHeight(dp(40));
+            toMonitor.setPadding(dp(14), 0, dp(14), 0);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setCornerRadius(dp(10));
+            bg.setColor(color(R.color.myg_surface_elevated));
+            toMonitor.setBackground(bg);
+            toMonitor.setOnClickListener(v -> {
+                if (ModeLink.available()) { ModeLink.switchTo(ModeLink.MONITOR); toMonitor.setText("Geçiliyor…"); toMonitor.setEnabled(false); }
+                else showError("PC'ye bağlı değil");
+                handler.postDelayed(() -> { toMonitor.setText("Monitöre geç"); toMonitor.setEnabled(true); }, 10_000);
+            });
+            head.addView(toMonitor);
+        }
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content);
@@ -117,7 +134,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             byte[] der = Base64.decode(getIntent().getStringExtra(EXTRA_CERT), Base64.NO_WRAP);
             X509Certificate cert = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(der));
             client = new DeckClient(getIntent().getStringExtra(EXTRA_ADDRESS), cert, new AndroidCryptoProvider(this),
-                    BuildConfig.VERSION_NAME, DeckClient.screenClassOf(getResources().getConfiguration()), this);
+                    BuildConfig.VERSION_NAME, DeckClient.screenClassOf(getResources().getConfiguration()), this, DeckClient.DECK_PATH);
         } catch (Exception e) {
             status.setText("Deck başlatılamadı: PC bilgisi eksik. PC ile yeniden eşleştirin.");
         }

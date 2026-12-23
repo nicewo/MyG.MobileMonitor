@@ -199,6 +199,14 @@ public sealed class DeviceSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task Mode_change_does_not_reenable_revoked_pc_control()
+    {
+        _engine.Devices.Add(Monitor("A", connected: false));
+        _inv.Store.Upsert(new DeviceProfile { DeviceId = "A", DisplayName = "T", PreferredMode = DeviceMode.Monitor, CanControlPc = false });
+        Assert.False((await _inv.ChangeModeAsync(_engine, _engine.Devices[0], DeviceMode.Deck)).CanControlPc);
+    }
+
+    [Fact]
     public async Task Card_mode_change_keeps_other_preferences()
     {
         _engine.Devices.Add(Unconfigured("A"));

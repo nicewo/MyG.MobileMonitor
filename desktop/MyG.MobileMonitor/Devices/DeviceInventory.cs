@@ -19,7 +19,7 @@ public sealed record PairingSetupResult(PairedDevice Device, string? Error);
 
 /// <summary>Cihaz detay panelinde kullanıcının seçtiği tercihler.</summary>
 public sealed record DeviceSettings(DeviceMode Mode, bool AutoStartWhenDiscovered, bool AutoReconnect, DeviceTransport PreferredTransport,
-    bool CanEditDeck = false, string? DeckProfileId = null, bool CanControlPc = false);
+    bool CanEditDeck = false, string? DeckProfileId = null, bool? CanControlPc = null);
 
 /// <summary>
 /// Eşleşmiş cihaz envanteri. Okuma yolu motorda hiçbir ayarı değiştirmez; yapılandırma yalnızca
@@ -161,7 +161,7 @@ public sealed class DeviceInventory(DeviceProfileStore store)
         p.AutoReconnect = s.AutoReconnect;
         p.PreferredTransport = s.PreferredTransport;
         p.CanEditDeck = s.CanEditDeck;
-        p.CanControlPc = s.CanControlPc;
+        if (s.CanControlPc is { } control) p.CanControlPc = control;   // null: karar değişmedi
         p.DeckProfileId = string.IsNullOrWhiteSpace(s.DeckProfileId) ? null : s.DeckProfileId;
         if (unlinkUsb) p.UsbSerial = null;
         Store.Upsert(p);
@@ -181,7 +181,7 @@ public sealed class DeviceInventory(DeviceProfileStore store)
         if (mode == DeviceMode.Monitor && current?.PreferredMode != DeviceMode.Monitor)
             s = s with { AutoStartWhenDiscovered = true, AutoReconnect = true };
         if (mode == DeviceMode.Deck && current?.PreferredMode != DeviceMode.Deck)
-            s = s with { CanControlPc = true };   // kullanıcı kart onayında kabul eder; cihaz ayarlarından kapatılabilir
+            s = s with { CanControlPc = current?.CanControlPc ?? true };   // Monitör zaten fare/klavye izni taşır; kapatılmış izin geri açılmaz
         return ApplySettingsAsync(engine, d, s, false, ct);
     }
 

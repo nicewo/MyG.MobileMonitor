@@ -32,6 +32,7 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         public void Reset() { }
     }
     readonly CommandStub _commands = new();
+    Func<string, DeviceMode, Task> _changeMode = (_, _) => Task.CompletedTask;
 
     sealed class CommandStub : MyG.MobileMonitor.Deck.Commands.IDeckCommandExecutor
     {
@@ -62,7 +63,7 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         _devices.Upsert(new DeviceProfile { DeviceId = "V", DisplayName = "İzleyici", PreferredMode = DeviceMode.Deck });
         _devices.Upsert(new DeviceProfile { DeviceId = "M", DisplayName = "Tablet", PreferredMode = DeviceMode.Monitor });
         _profiles = new DeckProfileStore(_dir.File("deck-profiles.json"));
-        _host = new DeckApiHost(new DeckHostOptions { BindAddress = IPAddress.Loopback, Port = 0 }, _server, new DeckDeviceAuthorizer(state, _devices), _profiles, telemetry: _telemetry, commands: _commands);
+        _host = new DeckApiHost(new DeckHostOptions { BindAddress = IPAddress.Loopback, Port = 0 }, _server, new DeckDeviceAuthorizer(state, _devices), _profiles, telemetry: _telemetry, commands: _commands, changeMode: (id, m) => _changeMode(id, m));
         _host.Start();
         return ValueTask.CompletedTask;
     }
@@ -75,13 +76,13 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         _dir.Dispose();
     }
 
-    async Task<ClientWebSocket> Connect(X509Certificate2 clientCert)
+    async Task<ClientWebSocket> Connect(X509Certificate2 clientCert, string path = DeckHostOptions.Path)
     {
         var ws = new ClientWebSocket();
         ws.Options.ClientCertificates = new X509CertificateCollection { clientCert };
         // Android'deki gibi: PC sertifikası parmak iziyle pinlenir
         ws.Options.RemoteCertificateValidationCallback = (_, cert, _, _) => cert is not null && cert.GetCertHashString() == _server.GetCertHashString();
-        await ws.ConnectAsync(new Uri($"wss://127.0.0.1:{_host.Port}{DeckHostOptions.Path}"), Ct);
+        await ws.ConnectAsync(new Uri($"wss://127.0.0.1:{_host.Port}{path}"), Ct);
         return ws;
     }
 
@@ -262,6 +263,65 @@ public sealed class DeckApiHostTests : IAsyncLifetime
             Assert.Equal("forbidden", (await Recv(ws)).GetProperty("payload").GetProperty("code").GetString());
         }
         Assert.Empty(_commands.Ran);
+    }
+
+    static (string? Type, string? Mode) ModeOf(JsonElement e) => (e.GetProperty("type").GetString(), e.GetProperty("payload").GetProperty("mode").GetString());
+
+    [Fact]
+    public async Task Monitor_device_can_switch_itself_to_deck_over_the_mode_link()
+    {
+        _changeMode = async (id, m) =>
+        {
+            await _host.NotifyModeChangingAsync(id, m);
+            var p = _devices.Get(id)!;
+            p.PreferredMode = m;
+            _devices.Upsert(p);
+            await _host.NotifyModeAsync(id, m);
+        };
+        using var ws = await Connect(_monitor, DeckHostOptions.ModePath);
+        await Hello(ws);
+        Assert.Equal(("mode.state", "monitor"), ModeOf(await Recv(ws)));
+
+        var id = await Send(ws, "mode.set", new { mode = "deck" });
+        Assert.Equal(("mode.changing", "deck"), ModeOf(await Recv(ws)));
+        Assert.Equal(("mode.state", "deck"), ModeOf(await Recv(ws)));
+        var reply = await Recv(ws);
+        Assert.Equal(("mode.state", "deck"), ModeOf(reply));
+        Assert.Equal(id, reply.GetProperty("replyTo").GetString());
+        using var panel = await Connect(_monitor);          // artık Deck paneli de açılır
+    }
+
+    [Fact]
+    public async Task Pc_side_mode_change_is_pushed_and_link_survives_panel_close()
+    {
+        using var ws = await Connect(_deck, DeckHostOptions.ModePath);
+        await Hello(ws);
+        await Recv(ws);
+        Assert.Empty(_host.ConnectedDevices);               // mod oturumu "Deck olarak bağlı" sayılmaz
+        await _host.ClosePanelsAsync("D", "Mod değişti");
+        await _host.NotifyModeAsync("D", DeviceMode.Monitor);
+        Assert.Equal(("mode.state", "monitor"), ModeOf(await Recv(ws)));
+        await _host.CloseDeviceAsync("D", "Eşleşme kaldırıldı");
+        await Assert.ThrowsAnyAsync<Exception>(() => Recv(ws));
+    }
+
+    [Fact]
+    public async Task Mode_link_only_changes_mode()
+    {
+        _changeMode = (_, _) => throw new InvalidOperationException("Paylaşım kapalı");
+        using var ws = await Connect(_monitor, DeckHostOptions.ModePath);
+        await Hello(ws);
+        await Recv(ws);
+        async Task<string?> Code(string type, object payload)
+        {
+            await Send(ws, type, payload);
+            return (await Recv(ws)).GetProperty("payload").GetProperty("code").GetString();
+        }
+        Assert.Equal("command_failed", await Code("mode.set", new { mode = "deck" }));
+        Assert.Equal("invalid", await Code("mode.set", new { mode = "none" }));     // tablet kendini listeden çıkaramaz
+        Assert.Equal("unknown_type", await Code("profile.get", new { profileId = (string?)null }));
+        Assert.Equal("unknown_type", await Code("widget.command", new { widgetId = "w1", command = "run" }));
+        await Assert.ThrowsAnyAsync<Exception>(() => Connect(_stranger, DeckHostOptions.ModePath));
     }
 
     [Fact]

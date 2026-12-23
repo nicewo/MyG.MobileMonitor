@@ -816,13 +816,15 @@
     <string name="myg_mode_monitor">Ek monitör</string>
     <string name="myg_mode_monitor_desc">PC\'ye yeni bir ekran ekler. Pencereleri buraya sürüklersin.</string>
     <string name="myg_mode_deck">Deck paneli</string>
-    <string name="myg_mode_deck_desc">CPU, GPU, RAM, disk ve ağı canlı gösterir.</string>
+    <string name="myg_mode_deck_desc">Kısayol düğmeleri, medya, ses ve PC\'nin canlı değerleri.</string>
     <string name="myg_res_native">Bu ekran</string>
+    <string name="myg_switching_mode">Mod değiştiriliyor…</string>
+    <string name="myg_switch_to_deck">Deck paneline geç</string>
     <string name="myg_open_deck">Deck\'i aç</string>
     <string name="myg_quit_session">Oturumu kapat</string>
     <string name="myg_preparing">Hazırlanıyor…</string>
     <string name="myg_deck_info_title">Deck hakkında</string>
-    <string name="myg_deck_info">Ekran yayını yapılmaz, PC\'nin değerleri doğrudan bu cihazda gösterilir. Paneldeki kutular PC\'deki Deck profilinden gelir.</string>
+    <string name="myg_deck_info">Ekran yayını yapılmaz. Düğmeler PC\'de çalışır, değerler canlı gelir. Paneli PC\'de “Deck panelini düzenle” ile değiştirirsin.</string>
     <string name="myg_note_pc_in_monitor">Bu cihaz PC\'de Monitör modunda. Deck için PC\'deki Kontrol Merkezi\'nde bu cihazda Deck\'i seç.</string>
     <string name="myg_note_pc_not_monitor">Bu cihaz PC\'de Monitör olarak ayarlı değil. PC\'deki Kontrol Merkezi\'nde bu cihazda Monitör\'ü seç.</string>
     <string name="myg_note_driver">PC\'de sanal ekran sürücüsü hazır değil. MyG MobileMonitor\'u PC\'de açıp sürücüyü kur.</string>

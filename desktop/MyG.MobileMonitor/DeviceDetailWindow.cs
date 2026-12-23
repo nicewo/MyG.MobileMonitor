@@ -62,7 +62,7 @@ public sealed class DeviceDetailWindow : Window
         }
         if (_deckProfile.SelectedItem is null && _deckProfile.Items.Count > 0) _deckProfile.SelectedIndex = 0;   // silinmiş profil → varsayılan
         panel.Children.Add(_deckProfile);
-        _canControlPc = Check("Bu cihaz PC'yi kontrol edebilir (düğmeler, ses, uygulama açma)", s.CanControlPc);
+        _canControlPc = Check("Bu cihaz PC'yi kontrol edebilir (düğmeler, ses, uygulama açma)", s.CanControlPc == true);
         _canControlPc.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(_canControlPc);
         _canEditDeck = Check("Bu cihaz Deck yerleşimini düzenleyebilir", s.CanEditDeck);
@@ -117,7 +117,7 @@ public sealed class DeviceDetailWindow : Window
             Result = new DeviceSettings(mode, _autoStart.IsChecked == true, _autoReconnect.IsChecked == true, transport,
                 _canEditDeck.IsChecked == true,
                 (_deckProfile.SelectedItem as ComboBoxItem)?.Tag is string id && id != DeckProfileStore.DefaultProfileId ? id : null,
-                _canControlPc.IsChecked == true);
+                _deck.IsChecked == true || s.CanControlPc is not null ? _canControlPc.IsChecked == true : null);
             DialogResult = true;
         };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
