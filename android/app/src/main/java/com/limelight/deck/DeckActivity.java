@@ -5,17 +5,21 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Base64;
 import android.util.TypedValue;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -57,13 +61,16 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
 
     private DeckClient client;
     private TextView status;
-    private LinearLayout content;
+    private LinearLayout content, root, head;
+    private ScrollView scroll;
+    private DeckGridLayout grid;
     private String uuid;
     private final DeckTelemetry telemetry = new DeckTelemetry();
     private final List<View> widgetViews = new ArrayList<>();
     private final DeckShortcuts shortcuts = new DeckShortcuts();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String pageId;
+    private View tabRow;
     private boolean connected, canControl;
     private long errorUntil;
     /** Saat, geri sayım ve kronometre PC'den bağımsız ilerler. */
@@ -88,9 +95,11 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         uuid = getIntent().getStringExtra(EXTRA_UUID);
-        ScrollView scroll = new ScrollView(this);
+        fullScreen();
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         scroll.setBackgroundColor(color(R.color.myg_bg));
-        LinearLayout root = new LinearLayout(this);
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(12);
         root.setPadding(pad, pad, pad, pad);
@@ -98,7 +107,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
 
         TextView title = text(getIntent().getStringExtra(EXTRA_NAME) + " · Deck", 16, R.color.myg_text);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout head = new LinearLayout(this);
+        head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(title);
         root.addView(head);
@@ -126,6 +135,14 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content);
         setContentView(scroll);
+        // Çentik/kamera deliği: zemin altına kadar uzanır, yalnız içerik kaydırılır
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            DisplayCutout cut = insets.getDisplayCutout();
+            if (cut == null) root.setPadding(pad, pad, pad, pad);
+            else root.setPadding(pad + cut.getSafeInsetLeft(), Math.max(pad, cut.getSafeInsetTop() + dp(4)), pad + cut.getSafeInsetRight(), pad + cut.getSafeInsetBottom());
+            return insets;
+        });
+        scroll.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> { if (bt - t != ob - ot || r - l != or - ol) scroll.post(this::fitGrid); });
 
         JSONObject cached = readCache();
         if (cached != null) render(cached, true);
@@ -145,8 +162,26 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        if (focused) fullScreen();
+    }
+
+    /** Sistem çubukları gizlenir ve yerleri panele verilir; LAYOUT_* bayrakları olmazsa kenarlarda boş şerit kalır. */
+    private void fullScreen() {
+        Window w = getWindow();
+        w.setBackgroundDrawable(new ColorDrawable(color(R.color.myg_bg)));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(lp);
+        }
+        w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    /** Karolar, başlık ve sekmelerden kalan gerçek yüksekliği doldurur. */
+    private void fitGrid() {
+        if (grid == null || grid.getParent() == null || scroll.getHeight() == 0) return;
+        grid.setTargetHeight(scroll.getHeight() - root.getPaddingBottom() - content.getTop() - grid.getTop());
     }
 
     @Override public void onStatus(String s, boolean nowConnected) {
@@ -235,6 +270,9 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         currentProfile = profile;
         currentFromCache = fromCache;
         content.removeAllViews();
+        grid = null;
+        if (tabRow != null) head.removeView(tabRow);
+        tabRow = null;
         widgetViews.clear();
         JSONObject c = profile.optJSONObject("content");
         if (c == null) return;
@@ -244,16 +282,26 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         for (int i = 1; i < pages.length(); i++) if (pages.optJSONObject(i).optString("id").equals(pageId)) page = pages.optJSONObject(i);
         pageId = page.optString("id");
 
-        if (pages.length() > 1) content.addView(tabs(pages));
+        // Yatay telefonda yükseklik az: sekmeler başlıkla aynı satırda durur
+        boolean low = getResources().getConfiguration().screenHeightDp < 480;
+        head.setPadding(0, 0, 0, low ? dp(10) : 0);
+        if (pages.length() > 1) {
+            View t = tabs(pages, low);
+            if (low) { tabRow = t; head.addView(t, 1); } else content.addView(t);
+        }
         if (fromCache && !connected) content.addView(text("Çevrimdışı: son alınan panel gösteriliyor", 12, R.color.myg_subtext));
         JSONArray widgets = page.optJSONArray("widgets");
         if (widgets == null || widgets.length() == 0)
             content.addView(text("Bu sayfa boş. PC'de \"Deck panelini düzenle\" ile widget ekleyebilirsin.", 13, R.color.myg_subtext));
-        else content.addView(grid(page, widgets));
+        else {
+            grid = grid(page, widgets);
+            content.addView(grid);
+            scroll.post(this::fitGrid);
+        }
         if (client != null && !fromCache) client.subscribe(DeckTelemetry.metricsForPage(page));   // yalnız görünen sayfa
     }
 
-    private View tabs(JSONArray pages) {
+    private View tabs(JSONArray pages, boolean inHeader) {
         LinearLayout row = new LinearLayout(this);
         for (int i = 0; i < pages.length(); i++) {
             JSONObject p = pages.optJSONObject(i);
@@ -275,7 +323,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         }
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
-        hs.setPadding(0, dp(10), 0, dp(10));
+        if (inHeader) hs.setPadding(dp(14), 0, 0, 0); else hs.setPadding(0, dp(10), 0, dp(10));
         hs.addView(row);
         return hs;
     }
@@ -285,7 +333,6 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         String sc = DeckClient.screenClassOf(getResources().getConfiguration());
         int cols = "phonePortrait".equals(sc) ? 4 : 8;
         DeckGridLayout grid = new DeckGridLayout(this, cols);
-        grid.setTargetHeight(dp(getResources().getConfiguration().screenHeightDp - 112));   // başlık + sekmeler
         Map<String, JSONObject> byId = new LinkedHashMap<>();
         for (int j = 0; j < widgets.length(); j++) {
             JSONObject w = widgets.optJSONObject(j);

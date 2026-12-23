@@ -131,6 +131,30 @@ public class DeckScreensTest {
 
     @Test @Config(qualifiers = TABLET) public void tabletPages() throws Exception { pages("deck-tablet-"); }
 
+    /** Yatay telefonda panel kaydırmadan sığar, dikeyde alt boşluk kalmaz. */
+    @Test @Config(qualifiers = "w900dp-h411dp-land-420dpi") public void landscapePhoneFits() throws Exception {
+        DeckActivity a = deck();
+        shot(a, "deck-yatay-ana");
+        assertFits(a, 0.95f);
+    }
+
+    @Test @Config(qualifiers = "w411dp-h900dp-port-420dpi") public void portraitPhoneFills() throws Exception {
+        DeckActivity a = deck();
+        shot(a, "deck-dikey-ana");
+        assertFits(a, 0.95f);
+    }
+
+    private static void assertFits(DeckActivity a, float minFill) {
+        android.widget.ScrollView s = all(a.getWindow().getDecorView(), android.widget.ScrollView.class).get(0);
+        int h = a.getWindow().getDecorView().getHeight();
+        assertEquals(h, s.getHeight());                       // sistem çubuklarına yer ayrılmaz
+        assertTrue(s.getChildAt(0).getHeight() <= h);         // kaydırma gerekmez
+        int[] at = new int[2];
+        View grid = all(s, DeckGridLayout.class).get(0);
+        grid.getLocationInWindow(at);
+        assertTrue("doluluk " + (at[1] + grid.getHeight()) + "/" + h, at[1] + grid.getHeight() >= h * minFill);
+    }
+
     @Test public void pressingWithoutPermissionExplainsWhy() throws Exception {
         DeckActivity a = deck();
         a.onReady(new JSONObject().put("canControlPc", false));
