@@ -65,9 +65,22 @@ public partial class App : System.Windows.Application
 
     async Task CheckUpdatesAsync()
     {
+        // Program günlerce tepside açık kalabilir: yalnız açılışta değil, düzenli denetlenir
         await Task.Delay(TimeSpan.FromSeconds(5));
-        var (ready, message) = await Task.Run(() => Updates.CheckAndDownloadAsync());
-        Dispatcher.Invoke(() => _window?.ShowUpdateStatus(ready, message));
+        string? announced = null;
+        while (!_exiting)
+        {
+            var (ready, message) = await Task.Run(() => Updates.CheckAndDownloadAsync());
+            if (_exiting) return;
+            Dispatcher.Invoke(() =>
+            {
+                _window?.ShowUpdateStatus(ready, message);
+                if (!ready || Updates.PendingVersion == announced) return;
+                announced = Updates.PendingVersion;
+                _tray?.ShowBalloonTip(8000, "MyG MobileMonitor güncellemesi hazır", $"v{announced} indirildi. Kurmak için programı açıp Yeniden başlat'a basın; tabletler de ardından güncellenir.", Forms.ToolTipIcon.Info);
+            });
+            await Task.Delay(TimeSpan.FromMinutes(30));
+        }
     }
 
     public void ShowMainWindow()
@@ -128,6 +141,7 @@ public partial class App : System.Windows.Application
             ContextMenuStrip = menu,
             Visible = true,
         };
+        _tray.BalloonTipClicked += (_, _) => ShowMainWindow();
         _tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) ShowMainWindow(); };
         UpdateTray();
     }

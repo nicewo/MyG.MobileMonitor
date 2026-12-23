@@ -109,6 +109,7 @@ public sealed class DeckService : IAsyncDisposable
     /// <summary>Cihazın Deck oturumlarını kapatır (mod/izin/profil değişti ya da eşleşme kaldırıldı); istemci güncel yetkiyle yeniden bağlanır.</summary>
     public Task CloseDeviceAsync(string deviceId, string reason) => _host?.CloseDeviceAsync(deviceId, reason) ?? Task.CompletedTask;
 
+    public string? AppVersionOf(string deviceId) => _host?.AppVersionOf(deviceId);
     public Task ClosePanelsAsync(string deviceId, string reason) => _host?.ClosePanelsAsync(deviceId, reason) ?? Task.CompletedTask;
     public Task NotifyModeChangingAsync(string deviceId, DeviceMode target) => _host?.NotifyModeChangingAsync(deviceId, target) ?? Task.CompletedTask;
     public Task NotifyModeAsync(string deviceId, DeviceMode mode) => _host?.NotifyModeAsync(deviceId, mode) ?? Task.CompletedTask;

@@ -32,22 +32,48 @@ import java.util.Map;
  * PC uygulaması kendi paketindeki APK'yı QR sunucusunda (:47995) sunar:
  *   /surum                  → {"versionCode":N,"versionName":"1.0.N"}
  *   /MyG.MobileMonitor.apk  → APK
- * Bilgisayar listesinde bir PC çevrimiçi görünce sorulur; PC'deki sürüm yeniyse kullanıcıya önerilir,
+ * PC listesinde, bağlantı ekranında ve Deck'te sorulur (Wi-Fi ve USB fark etmez); PC'deki sürüm yeniyse kullanıcıya önerilir,
  * APK PC'den iner (internet gerekmez) ve Android'in kurulum ekranı açılır.
  * Android yalnızca aynı imzalı APK'yı güncelleme olarak kabul eder, bu yüzden düz HTTP sorun değil.
  */
 public final class ApkUpdater {
     private static final int PORT = 47995;
-    private static final long RECHECK_MS = 10 * 60 * 1000L;
+    private static final long RECHECK_MS = 60 * 1000L;   // PC bu arada güncellenmiş olabilir; istek birkaç bayt
 
     private static final Map<String, Long> lastCheck = new HashMap<>();
     private static int declinedCode = -1;      // "Sonra" denen sürüm: bu oturumda tekrar sorma
     private static boolean busy = false;        // diyalog açık ya da indirme sürüyor
 
+    /** PC'deki paketin sürümü. */
+    public static final class Offer {
+        public final int code; public final String name;
+        Offer(int code, String name) { this.code = code; this.name = name; }
+        public boolean isNewer() { return code > BuildConfig.VERSION_CODE; }
+        public boolean isOlder() { return code < BuildConfig.VERSION_CODE; }
+    }
+    private static final Map<String, Offer> offers = new HashMap<>();
+
+    /** Son öğrenilen PC sürümü; sorulmadıysa ya da PC desteklemiyorsa null. */
+    public static synchronized Offer offerOf(String host) { return host == null ? null : offers.get(host); }
+
+    /** PC'ye yeni bağlanıldı (PC uygulaması güncellenip yeniden başlamış olabilir): sonraki sorguyu bekletme. */
+    public static synchronized void forget(String host) { lastCheck.remove(host); }
+
+    /** Kullanıcı şeritteki "Güncelle"ye bastı. */
+    public static void updateNow(Activity activity, String host) {
+        synchronized (ApkUpdater.class) {
+            if (busy) return;
+            busy = true;
+        }
+        startUpdate(activity, host);
+    }
+
     private ApkUpdater() {}
 
-    /** PC çevrimiçi göründüğünde çağrılır (UI thread). Ağ işi arka planda yapılır. */
-    public static synchronized void check(final Activity activity, final String host) {
+    public static void check(Activity activity, String host) { check(activity, host, null); }
+
+    /** PC çevrimiçi göründüğünde çağrılır (UI thread). Ağ işi arka planda yapılır; sürüm öğrenilince onResult çalışır. */
+    public static synchronized void check(final Activity activity, final String host, final Runnable onResult) {
         if (BuildConfig.DEBUG || host == null || busy) return;
         long now = System.currentTimeMillis();
         Long last = lastCheck.get(host);
@@ -59,6 +85,8 @@ public final class ApkUpdater {
                 JSONObject j = new JSONObject(new String(get("http://" + hostPart(host) + ":" + PORT + "/surum", 3000), "UTF-8"));
                 final int code = j.getInt("versionCode");
                 final String name = j.optString("versionName", String.valueOf(code));
+                synchronized (ApkUpdater.class) { offers.put(host, new Offer(code, name)); }
+                if (onResult != null) activity.runOnUiThread(onResult);
                 if (code <= BuildConfig.VERSION_CODE || code == declinedCode) return;
                 activity.runOnUiThread(() -> prompt(activity, host, code, name));
             } catch (Exception e) {

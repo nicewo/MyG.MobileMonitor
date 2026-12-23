@@ -22,6 +22,8 @@ public final class ModeLink implements DeckClient.Listener {
         void onModeChanged(String mode, boolean open);
         void onModeSwitching(String target);
         void onModeError(String message);
+        /** PC'ye bağlanıldı ya da yeniden bağlanıldı. */
+        default void onLinked() { }
     }
 
     private static ModeLink current;
@@ -101,8 +103,10 @@ public final class ModeLink implements DeckClient.Listener {
             return;
         }
         String before = mode;
+        boolean linked = !connected;
         connected = true;
         mode = target;
+        if (linked) listener.onLinked();
         boolean own = target.equals(requested), changed = before != null && !before.equals(target);
         if (before != null && !changed && !inTransition) return;             // bilinen modun tekrarı
         if (before != null && !changed && requested != null && !own) return;   // istek sürerken gelen eski durum; sonucu yanıt belirler

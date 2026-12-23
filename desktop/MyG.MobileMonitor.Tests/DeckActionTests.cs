@@ -87,6 +87,10 @@ public sealed class DeckActionTests : IDisposable
         Assert.Equal(1, Errors(new() { Id = "w", Type = "timer", Minutes = 0 }));
     }
 
+    [Theory]
+    [InlineData("1.0.53", "1.0.58", true)] [InlineData("1.0.58", "1.0.58", false)] [InlineData("1.0.100", "1.0.58", false)] [InlineData("test", "1.0.58", false)]
+    public void Tablet_app_version_is_compared_numerically(string current, string available, bool older) => Assert.Equal(older, Controller.IsOlder(current, available));
+
     [Fact]
     public void Editor_packs_widgets_left_to_right()
     {

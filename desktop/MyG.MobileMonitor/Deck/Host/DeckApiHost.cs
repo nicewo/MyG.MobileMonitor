@@ -93,6 +93,8 @@ public sealed class DeckApiHost : IAsyncDisposable
         Task.WhenAll(LinksOf(deviceId).Select(l => l.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason))));
 
     IEnumerable<ModeLinkConnection> LinksOf(string deviceId) => _links.Keys.Where(l => l.DeviceId == deviceId);
+    /// <summary>Açık mod oturumundaki tablet uygulamasının sürümü; bağlı değilse null.</summary>
+    public string? AppVersionOf(string deviceId) => LinksOf(deviceId).Select(l => l.AppVersion).FirstOrDefault(v => v is not null);
     public Task NotifyModeChangingAsync(string deviceId, DeviceMode target) => Task.WhenAll(LinksOf(deviceId).Select(l => l.NotifyChangingAsync(target)));
     public Task NotifyModeAsync(string deviceId, DeviceMode mode) => Task.WhenAll(LinksOf(deviceId).Select(l => l.NotifyStateAsync(mode)));
 
@@ -161,7 +163,7 @@ public sealed class DeckApiHost : IAsyncDisposable
             var ws = WebSocket.CreateFromStream(ssl, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) });
             if (link is { } l)
             {
-                var mode = new ModeLinkConnection(ws, ssl.RemoteCertificate!, _auth, l.DeviceId, l.Name, _changeMode, _time, _opt.IdleTimeout, _log);
+                var mode = new ModeLinkConnection(ws, ssl.RemoteCertificate!, _auth, l.DeviceId, l.Name, _changeMode, _time, _opt.IdleTimeout, _log, () => ConnectionsChanged?.Invoke());
                 _links[mode] = 0;
                 handedOver = true;
                 try { await mode.RunAsync(_stop.Token); }

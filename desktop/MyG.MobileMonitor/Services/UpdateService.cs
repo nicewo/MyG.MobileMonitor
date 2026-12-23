@@ -13,6 +13,7 @@ public sealed class UpdateService
     public const string RepositoryUrl = "https://github.com/nicewo/MyG.MobileMonitor";
 
     readonly UpdateManager _manager = new(new GithubSource(RepositoryUrl, accessToken: null, prerelease: false));
+    readonly SemaphoreSlim _gate = new(1, 1);
     UpdateInfo? _pending;
 
     public bool IsInstalled => _manager.IsInstalled;
@@ -25,12 +26,24 @@ public sealed class UpdateService
     /// <summary>Yeni sürüm varsa arka planda indirir. Sonuç kullanıcıya gösterilecek kısa metin.</summary>
     public async Task<(bool ready, string message)> CheckAndDownloadAsync()
     {
-        if (_pending is not null) return (true, $"v{PendingVersion} hazır");
         if (!IsInstalled) return (false, "Geliştirme derlemesi: güncelleme denetlenmez");
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var (ready, message) = await CheckLockedAsync().ConfigureAwait(false);
+            // Daha önce indirilmiş sürüm, sonraki denetim başarısız olsa da kurulmaya hazırdır
+            return _pending is not null ? (true, $"v{PendingVersion} hazır") : (ready, message);
+        }
+        finally { _gate.Release(); }
+    }
+
+    async Task<(bool ready, string message)> CheckLockedAsync()
+    {
         try
         {
             var info = await _manager.CheckForUpdatesAsync().ConfigureAwait(false);
             if (info is null) return (false, $"Güncel (v{CurrentVersion})");
+            if (_pending is not null && info.TargetFullRelease.Version <= _pending.TargetFullRelease.Version) return (true, "");
             await _manager.DownloadUpdatesAsync(info).ConfigureAwait(false);
             _pending = info;
             return (true, $"v{PendingVersion} hazır");

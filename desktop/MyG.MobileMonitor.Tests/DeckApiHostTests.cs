@@ -281,6 +281,8 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         using var ws = await Connect(_monitor, DeckHostOptions.ModePath);
         await Hello(ws);
         Assert.Equal(("mode.state", "monitor"), ModeOf(await Recv(ws)));
+        Assert.Equal("test", _host.AppVersionOf("M"));
+        Assert.Null(_host.AppVersionOf("D"));
 
         var id = await Send(ws, "mode.set", new { mode = "deck" });
         Assert.Equal(("mode.changing", "deck"), ModeOf(await Recv(ws)));

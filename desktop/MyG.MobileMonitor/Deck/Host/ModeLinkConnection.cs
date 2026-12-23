@@ -11,7 +11,7 @@ namespace MyG.MobileMonitor.Deck.Host;
 /// Deck profili, telemetri ve komutlar bu oturumdan kullanılamaz. "Kullanılmıyor" cihaz bağlanamaz.
 /// </summary>
 public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckDeviceAuthorizer auth, string deviceId, string deviceName,
-    Func<string, DeviceMode, Task>? changeMode, TimeProvider time, TimeSpan idleTimeout, Action<string> log) : IDisposable
+    Func<string, DeviceMode, Task>? changeMode, TimeProvider time, TimeSpan idleTimeout, Action<string> log, Action? onReady = null) : IDisposable
 {
     const int MaxMessageBytes = 4096;
 
@@ -21,6 +21,8 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
     bool _ready;
 
     public string DeviceId => deviceId;
+    /// <summary>Tabletteki uygulamanın sürümü (session.hello); yalnız gösterim ve güncelleme uyarısı içindir.</summary>
+    public string? AppVersion { get; private set; }
 
     public async Task RunAsync(CancellationToken stop)
     {
@@ -66,8 +68,10 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
         switch (e.Type)
         {
             case DeckMessageTypes.SessionHello:
+                AppVersion = DeckCodec.ReadPayload<SessionHello>(e).AppVersion;
                 _ready = true;
                 await SendAsync(DeckMessageTypes.ModeState, new ModeState(RequireMode(e)), e.MessageId);
+                onReady?.Invoke();
                 break;
             case DeckMessageTypes.Ping: await SendAsync(DeckMessageTypes.Pong, new Empty(), e.MessageId); break;
             case DeckMessageTypes.Pong: break;

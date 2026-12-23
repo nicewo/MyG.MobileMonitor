@@ -35,6 +35,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.preferences.StreamSettings;
 import com.limelight.profiles.ProfilesManager;
+import com.limelight.utils.ApkUpdater;
 import com.limelight.utils.CacheHelper;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ServerHelper;
@@ -352,6 +353,37 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
         refresh();
     }
 
+    @Override public void onLinked() {
+        ApkUpdater.forget(modeLinkAddress);   // PC uygulaması güncellenip yeniden açılmış olabilir
+        checkAppUpdate();
+    }
+
+    /** Sürüm sorusu PC ile aynı bağlantıdan gider: Wi-Fi'de de USB'de de çalışır. "Sonra" denirse şerit kalır. */
+    private void checkAppUpdate() {
+        ComputerDetails c = computer;
+        if (c == null || c.activeAddress == null) return;
+        String host = c.activeAddress.address;
+        if (inForeground) ApkUpdater.check(this, host, this::showUpdateBanner);
+        showUpdateBanner();
+    }
+
+    private void showUpdateBanner() {
+        TextView banner = findViewById(R.id.mygUpdateBanner);
+        ComputerDetails c = computer;
+        if (banner == null || c == null || c.activeAddress == null) return;
+        String host = c.activeAddress.address;
+        bindUpdateBanner(banner, ApkUpdater.offerOf(host), v -> ApkUpdater.updateNow(this, host));
+    }
+
+    void bindUpdateBanner(TextView banner, @Nullable ApkUpdater.Offer offer, View.OnClickListener update) {
+        boolean newer = offer != null && offer.isNewer(), older = offer != null && offer.isOlder();
+        banner.setVisibility(newer || older ? View.VISIBLE : View.GONE);
+        if (newer) banner.setText(getString(R.string.myg_update_ready, offer.name));
+        else if (older) banner.setText(getString(R.string.myg_update_pc_old, offer.name, BuildConfig.VERSION_NAME));
+        banner.setOnClickListener(newer ? update : null);
+        banner.setClickable(newer);
+    }
+
     @Override public void onModeError(String message) { Toast.makeText(this, message, Toast.LENGTH_LONG).show(); }
 
     /** PC'de mod değişti: yeni modun ekranı hazır olur olmaz açılır. Yayın için PC'nin izni ve listesi beklenir. */
@@ -370,6 +402,7 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
         ComputerDetails c = computer;
 
         ensureModeLink(c);
+        if (!BuildConfig.DEBUG) checkAppUpdate();
         String pc = pcMode();
         if (!modePickedByUser) mode = (pc != null ? ModeLink.MONITOR.equals(pc) : monitorAllowed()) ? Mode.MONITOR : Mode.DECK;
         boolean deck = mode == Mode.DECK;

@@ -108,6 +108,23 @@ public class MygScreensTest {
     }
 
     @Test
+    public void updateBannerShowsNewerAndOlderPc() throws Exception {
+        AppView a = appView(MONITOR_PERM, 0);
+        TextView banner = a.findViewById(R.id.mygUpdateBanner);
+        assertEquals(View.GONE, banner.getVisibility());
+        java.lang.reflect.Constructor<com.limelight.utils.ApkUpdater.Offer> c = com.limelight.utils.ApkUpdater.Offer.class.getDeclaredConstructor(int.class, String.class);
+        c.setAccessible(true);
+        boolean[] pressed = new boolean[1];
+        a.bindUpdateBanner(banner, c.newInstance(BuildConfig.VERSION_CODE - 1, "1.0.0"), v -> pressed[0] = true);
+        assertFalse(banner.isClickable());
+        assertTrue(banner.getText().toString().contains("PC'deki uygulama eski"));
+        a.bindUpdateBanner(banner, c.newInstance(BuildConfig.VERSION_CODE + 5, "1.0.60"), v -> pressed[0] = true);
+        banner.performClick();
+        assertTrue(pressed[0]);
+        shot(a, "guncelleme");
+    }
+
+    @Test
     public void runningSessionOffersResumeAndQuit() throws Exception {
         AppView a = appView(MONITOR_PERM, 1);
         assertEquals(a.getString(R.string.myg_resume_monitor), text(a, R.id.mygStartButton));

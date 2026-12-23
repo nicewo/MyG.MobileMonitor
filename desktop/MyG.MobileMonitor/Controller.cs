@@ -205,7 +205,7 @@ public sealed class Controller
     public async Task RefreshDevicesAsync()
     {
         if (_api is not { } api || State != EngineState.Running) return;
-        var entries = (await Inventory.ReadAsync(api)).Select(WithDeckState).ToList();
+        var entries = (await Inventory.ReadAsync(api)).Select(WithDeckState).Select(WithAppVersion).ToList();
         _lastKnownIds = entries.Select(e => e.Uuid).ToList();
         Ui(() =>
         {
@@ -215,6 +215,15 @@ public sealed class Controller
         _lastEntries = entries;
         UpdateDiscovered();   // profil/eşleşme değiştiyse keşif listesindeki durumlar da değişir
     }
+
+    /// <summary>Bağlı tabletteki uygulama bu PC'deki APK'dan eskiyse kartta yazar (tablet de aynı anda güncellemeyi önerir).</summary>
+    DeviceEntry WithAppVersion(DeviceEntry e) =>
+        Deck.AppVersionOf(e.Uuid) is { } v && QrPairingServer.ApkVersion is { } apk && IsOlder(v, apk.name)
+            ? e with { StatusText = $"{e.StatusText} · tablet uygulaması eski (v{v}, yenisi v{apk.name})" }
+            : e;
+
+    public static bool IsOlder(string current, string available) =>
+        Version.TryParse(current, out var c) && Version.TryParse(available, out var a) && c < a;
 
     /// <summary>Deck cihazının durumu motordan değil Deck sunucusundan gelir.</summary>
     DeviceEntry WithDeckState(DeviceEntry e)

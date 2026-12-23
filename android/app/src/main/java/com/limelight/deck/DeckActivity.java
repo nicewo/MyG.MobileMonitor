@@ -160,6 +160,9 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     }
 
     @Override public void onReady(JSONObject ready) {
+        String address = getIntent().getStringExtra(EXTRA_ADDRESS);
+        com.limelight.utils.ApkUpdater.forget(address);
+        com.limelight.utils.ApkUpdater.check(this, address);   // PC'deki sürüm yeniyse önerir
         canControl = ready != null && ready.optBoolean("canControlPc");
         showStatus();
     }
