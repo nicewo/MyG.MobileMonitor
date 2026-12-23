@@ -4,10 +4,15 @@ namespace MyG.MobileMonitor.Deck;
 public static class DeckTemplates
 {
     /// <summary>Önceki sürümlerin hazır panelleri. Kayıtlı profil bunlardan biriyle birebir aynıysa kullanıcı düzenlememiştir ve yenisiyle değişir.</summary>
-    public static readonly IReadOnlyList<Func<DeckProfileContent>> Previous = [V1, V2];
+    public static readonly IReadOnlyList<Func<DeckProfileContent>> Previous = [V1, V2, V3];
 
     /// <summary>V2 + uygulama sesleri + programa göre açılan sayfalar. PLC'ye yükleme ve çalıştır/durdur bilerek yoktur.</summary>
-    public static DeckProfileContent Default()
+    public static DeckProfileContent Default() => WithApps("NewISPSoft", "ISPSoft");   // ISPSoft 3.x'in süreci NewISPSoft.exe
+
+    /// <summary>1.0.68: ISPSoft sayfası yanlış süreç adına bağlıydı.</summary>
+    public static DeckProfileContent V3() => WithApps("ISPSoft");
+
+    static DeckProfileContent WithApps(params string[] ispSoft)
     {
         var c = V2();
         c.Pages[^1].Widgets.Insert(0, new() { Id = "x1", Type = DeckWidgetTypes.Mixer });
@@ -28,7 +33,7 @@ public static class DeckTemplates
         App("app-code", "VS Code", ["Code"], false,
             "code.palette", "code.quickOpen", "dev.searchAll", "code.explorer", "code.git", "code.sidebar", "dev.definition", "code.format",
             "dev.run", "dev.stop", "dev.breakpoint", "dev.stepOver", "dev.comment", "dev.uncomment", "edit.save", "edit.undo");
-        App("app-isp", "ISPSoft", ["ISPSoft"], false,
+        App("app-isp", "ISPSoft", ispSoft, false,
             "isp.online", "isp.networkBefore", "isp.networkAfter", "isp.instruction", "isp.comments", "isp.bookmark", "isp.prevBookmark", "isp.nextBookmark",
             "edit.save", "edit.undo", "edit.copy", "edit.paste");
         App("app-tia", "TIA Portal", ["Siemens.Automation.Portal"], false,

@@ -86,6 +86,8 @@ public sealed class DeckActionTests : IDisposable
         Assert.Contains(p.Content.Pages, x => x.Apps?.Contains("chrome") == true);
         Save(DeckTemplates.V2());
         Assert.Contains(new DeckProfileStore(f).Get("default")!.Content.Pages, x => x.Id == "app-isp");
+        Save(DeckTemplates.V3());
+        Assert.Contains("NewISPSoft", new DeckProfileStore(f).Get("default")!.Content.Pages.First(x => x.Id == "app-isp").Apps!);
         Save(DeckTemplates.V1() with { Name = "Benim" });
         Assert.DoesNotContain(new DeckProfileStore(f).Get("default")!.Content.Pages, x => x.Id == "clipboard");
     }
