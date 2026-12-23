@@ -30,6 +30,7 @@ public sealed class DeckService : IAsyncDisposable
     X509Certificate2? _cert;
     TelemetryCollector? _telemetry;
     Commands.ClipboardHistory? _clipboard;
+    ForegroundApp? _foreground;
 
     public DeckProfileStore Profiles { get; } = new(DeckProfileStore.DefaultPath);
     public DeckShortcutStore Shortcuts { get; } = new(DeckShortcutStore.DefaultPath);
@@ -79,10 +80,12 @@ public sealed class DeckService : IAsyncDisposable
             _cert = DeckServerCertificate.Load(CertFile, KeyFile);
             _telemetry = new TelemetryCollector(WindowsTelemetrySources.Create());   // yalnız abone varken örnekler
             _clipboard = new Commands.ClipboardHistory();
-            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts, _clipboard), changeMode: _changeMode);
+            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts, _clipboard, Log), changeMode: _changeMode);
             host.ConnectionsChanged += () => Changed?.Invoke();
             host.Start();
             _host = host;
+            _foreground = new ForegroundApp();
+            _foreground.Changed += host.SetForegroundApp;
             // Panel açılmadan önce kopyalananlar da listede olsun; pano widget'ı kullanılmıyorsa pano hiç izlenmez
             if (Profiles.GetAll().Any(p => p.Content.Pages.Any(x => x.Widgets.Any(w => w.Type == DeckWidgetTypes.Clipboard)))) _clipboard.EnsureStarted();
             EnsureFirewallRule(host.Port);
@@ -105,6 +108,8 @@ public sealed class DeckService : IAsyncDisposable
 
     async Task StopLockedAsync()
     {
+        _foreground?.Dispose();
+        _foreground = null;
         if (_host is not null) await _host.DisposeAsync();
         _host = null;
         _cert?.Dispose();

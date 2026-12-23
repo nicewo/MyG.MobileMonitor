@@ -7,7 +7,6 @@ import android.util.Base64;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.HashMap;
 import java.util.Map;
 
 /** PC'de tanımlı kısayolların adı ve simgesi. Hedefleri tablete gönderilmez. */
@@ -20,10 +19,13 @@ final class DeckShortcuts {
         Item(String title, String iconId, Bitmap icon) { this.title = title; this.iconId = iconId; this.icon = icon; }
     }
 
-    private final Map<String, Item> items = new HashMap<>();
+    private final Map<String, Item> items = new java.util.LinkedHashMap<>();
 
     /** @return kısayol eylemi değilse null */
     Item find(String action) { return action != null && action.startsWith(PREFIX) ? items.get(action.substring(PREFIX.length())) : null; }
+
+    /** Kimlik → kısayol, PC'deki sırayla. */
+    Map<String, Item> all() { return items; }
 
     void apply(JSONObject payload) {
         items.clear();

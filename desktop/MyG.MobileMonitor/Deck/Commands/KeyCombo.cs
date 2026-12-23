@@ -38,6 +38,31 @@ public sealed class KeyCombo
         return true;
     }
 
+    /// <summary>Boşlukla ayrılmış ardışık birleşimler: "Ctrl+K Ctrl+C". En çok 4.</summary>
+    public static bool TryParseSequence(string? text, out IReadOnlyList<KeyCombo> combos)
+    {
+        var list = new List<KeyCombo>();
+        combos = list;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var parts = System.Text.RegularExpressions.Regex.Replace(text.Trim(), @"\s*\+\s*", "+").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var p in parts) { if (!TryParse(p, out var k)) return false; list.Add(k); }
+        return list.Count <= 4;
+    }
+
+    /// <summary>Metni tuş tuş yazar (pano değişmez). Satır sonu Enter olur.</summary>
+    public static void TypeText(string text)
+    {
+        foreach (var chunk in text.Replace("\r\n", "\n").Chunk(40))
+        {
+            var input = new List<Input>();
+            foreach (char ch in chunk)
+                if (ch == '\n') { input.Add(Key(0x0D, false)); input.Add(Key(0x0D, true)); }
+                else foreach (uint up in new[] { 0u, 2u }) input.Add(new Input { Type = 1, Ki = new KeybdInput { Scan = ch, Flags = 4 | up } });   // 4: KEYEVENTF_UNICODE
+            if (SendInput((uint)input.Count, input.ToArray(), Marshal.SizeOf<Input>()) != input.Count) throw new InvalidOperationException("Windows tuşları kabul etmedi (ekran kilitli olabilir).");
+            Thread.Sleep(5);
+        }
+    }
+
     static ushort? Code(string p)
     {
         if (Named.TryGetValue(p, out var vk)) return vk;

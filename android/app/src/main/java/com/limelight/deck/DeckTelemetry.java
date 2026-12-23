@@ -93,6 +93,7 @@ public final class DeckTelemetry {
             case "process": l.add("process.top"); break;
             case "volume": l.add("audio.volume"); l.add("audio.muted"); break;
             case "mic": l.add("mic.muted"); break;
+            case "mixer": l.add("audio.apps"); break;
             case "brightness": l.add("display.brightness"); break;
             case "media": l.add("media.playing"); l.add("media.title"); l.add("media.artist"); l.add("media.position"); l.add("media.duration"); break;
             default: break;

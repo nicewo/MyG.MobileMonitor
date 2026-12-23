@@ -3,7 +3,47 @@ namespace MyG.MobileMonitor.Deck;
 /// <summary>Hazır paneller. Yeni kurulumda ve hiç düzenlenmemiş boş profilde <see cref="Default"/> kullanılır.</summary>
 public static class DeckTemplates
 {
+    /// <summary>Önceki sürümlerin hazır panelleri. Kayıtlı profil bunlardan biriyle birebir aynıysa kullanıcı düzenlememiştir ve yenisiyle değişir.</summary>
+    public static readonly IReadOnlyList<Func<DeckProfileContent>> Previous = [V1, V2];
+
+    /// <summary>V2 + uygulama sesleri + programa göre açılan sayfalar. PLC'ye yükleme ve çalıştır/durdur bilerek yoktur.</summary>
     public static DeckProfileContent Default()
+    {
+        var c = V2();
+        c.Pages[^1].Widgets.Insert(0, new() { Id = "x1", Type = DeckWidgetTypes.Mixer });
+        void App(string id, string title, string[] apps, bool media, params string[] actions)
+        {
+            int n = 0;
+            var w = new List<DeckWidget>();
+            if (media) w.AddRange([new() { Id = $"{id}-{++n}", Type = DeckWidgetTypes.Media }, new() { Id = $"{id}-{++n}", Type = DeckWidgetTypes.Volume }]);
+            w.AddRange(actions.Select(a => new DeckWidget { Id = $"{id}-{++n}", Type = DeckWidgetTypes.Action, Action = a }));
+            c.Pages.Add(new DeckPage { Id = id, Title = title, Apps = [.. apps], Widgets = w });
+        }
+        App("app-web", "Tarayıcı", ["chrome", "msedge", "firefox", "brave", "opera"], true,
+            "web.back", "web.forward", "web.refresh", "web.address", "web.newTab", "web.closeTab", "web.reopenTab", "edit.find",
+            "web.prevTab", "web.nextTab", "web.fullscreen", "web.downloads", "web.bookmark", "web.zoomReset", "web.devTools", "edit.print");
+        App("app-vs", "Visual Studio", ["devenv"], false,
+            "dev.run", "dev.runNoDebug", "dev.stop", "dev.build", "dev.breakpoint", "dev.stepOver", "dev.stepInto", "dev.stepOut",
+            "dev.definition", "dev.searchAll", "vs.goToAll", "vs.format", "dev.comment", "dev.uncomment", "edit.save", "edit.undo");
+        App("app-code", "VS Code", ["Code"], false,
+            "code.palette", "code.quickOpen", "dev.searchAll", "code.explorer", "code.git", "code.sidebar", "dev.definition", "code.format",
+            "dev.run", "dev.stop", "dev.breakpoint", "dev.stepOver", "dev.comment", "dev.uncomment", "edit.save", "edit.undo");
+        App("app-isp", "ISPSoft", ["ISPSoft"], false,
+            "isp.online", "isp.networkBefore", "isp.networkAfter", "isp.instruction", "isp.comments", "isp.bookmark", "isp.prevBookmark", "isp.nextBookmark",
+            "edit.save", "edit.undo", "edit.copy", "edit.paste");
+        App("app-tia", "TIA Portal", ["Siemens.Automation.Portal"], false,
+            "tia.compile", "tia.online", "tia.offline", "tia.monitor", "edit.save", "edit.undo", "edit.redo", "edit.find",
+            "edit.copy", "edit.paste", "edit.cut", "edit.selectAll");
+        App("app-sw", "SOLIDWORKS", ["SLDWORKS"], false,
+            "sw.zoomFit", "sw.iso", "sw.normal", "sw.front", "sw.top", "sw.right", "sw.rebuild", "sw.forceRebuild",
+            "sw.shortcutBar", "edit.undo", "edit.save", "edit.copy");
+        App("app-xl", "Excel", ["EXCEL"], false,
+            "xl.edit", "xl.format", "xl.filter", "xl.recalc", "xl.repeat", "xl.prevSheet", "xl.nextSheet", "xl.newSheet",
+            "edit.copy", "edit.paste", "edit.undo", "edit.save");
+        return c;
+    }
+
+    public static DeckProfileContent V2()
     {
         var c = V1();
         DeckWidget A(string id, string action) => new() { Id = id, Type = DeckWidgetTypes.Action, Action = action };
@@ -20,7 +60,6 @@ public static class DeckTemplates
         return c;
     }
 
-    /// <summary>Önceki sürümlerin hazır paneli. Kayıtlı profil bununla birebir aynıysa kullanıcı düzenlememiştir ve yenisiyle değişir.</summary>
     public static DeckProfileContent V1()
     {
         int n = 0;

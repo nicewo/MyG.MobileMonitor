@@ -17,7 +17,7 @@ public sealed class DeckActionTests : IDisposable
         foreach (var a in DeckCatalog.Actions)
         {
             Assert.True(DeckCatalog.Icons.ContainsKey(a.Id), a.Id);
-            if (a.Keys is not null) Assert.True(KeyCombo.TryParse(a.Keys, out _), a.Keys);
+            if (a.Keys is not null) Assert.True(KeyCombo.TryParseSequence(a.Keys, out _), a.Keys);
         }
         foreach (var path in DeckCatalog.Icons.Values) Assert.False(System.Windows.Media.Geometry.Parse(path).IsEmpty());
     }
@@ -83,8 +83,66 @@ public sealed class DeckActionTests : IDisposable
         var p = new DeckProfileStore(f).Get("default")!;
         Assert.Equal(3, p.Revision);
         Assert.Contains(p.Content.Pages, x => x.Id == "clipboard");
+        Assert.Contains(p.Content.Pages, x => x.Apps?.Contains("chrome") == true);
+        Save(DeckTemplates.V2());
+        Assert.Contains(new DeckProfileStore(f).Get("default")!.Content.Pages, x => x.Id == "app-isp");
         Save(DeckTemplates.V1() with { Name = "Benim" });
         Assert.DoesNotContain(new DeckProfileStore(f).Get("default")!.Content.Pages, x => x.Id == "clipboard");
+    }
+
+    [Theory]
+    [InlineData("Ctrl+K Ctrl+C", 2)] [InlineData("Ctrl + Shift + M", 1)] [InlineData("Ctrl+K merhaba", 0)] [InlineData("A B C D E", 0)]
+    public void Key_sequences_parse(string text, int count)
+    {
+        Assert.Equal(count > 0, KeyCombo.TryParseSequence(text, out var k));
+        if (count > 0) Assert.Equal(count, k.Count);
+    }
+
+    [Fact]
+    public void Macro_steps_are_validated()
+    {
+        static bool Ok(params string[] steps) => DeckShortcutStore.Validate(new DeckShortcut { Id = "a", Title = "İşe başla", Kind = DeckShortcutKind.Macro, Steps = [.. steps] }) is null;
+        Assert.True(Ok("shortcut:x", "wait:1000", "win.desktop"));
+        Assert.False(Ok());
+        Assert.False(Ok("power.shutdown"));                     // onay isteyen eylem zincire giremez
+        Assert.False(Ok("wait:0"));
+        Assert.False(Ok("wait:999999"));
+        Assert.False(Ok("cmd /c del"));
+        Assert.False(Ok(Enumerable.Repeat("win.desktop", 21).ToArray()));
+    }
+
+    [Fact]
+    public void Macro_with_deleted_or_nested_macro_step_fails_before_running()
+    {
+        var s = new DeckShortcutStore(_dir.File("m.json"));
+        s.Add(new DeckShortcut { Id = "m1", Title = "A", Kind = DeckShortcutKind.Macro, Steps = ["shortcut:yok"] });
+        s.Add(new DeckShortcut { Id = "m2", Title = "B", Kind = DeckShortcutKind.Macro, Steps = ["shortcut:m1"] });
+        var x = new DeckCommandExecutor(s);
+        Assert.Throws<InvalidOperationException>(() => x.Execute(new("shortcut:m1")));
+        Assert.Throws<InvalidOperationException>(() => x.Execute(new("shortcut:m2")));
+        Assert.Equal(["shortcut:yok"], new DeckShortcutStore(_dir.File("m.json")).Get("m1")!.Steps!);
+    }
+
+    [Fact]
+    public void Foreground_app_ignores_brief_switches_and_shell_windows()
+    {
+        string? now = "chrome";
+        var seen = new List<string>();
+        using var f = new ForegroundApp(() => now, poll: false);
+        f.Changed += seen.Add;
+        void T(string? p, int n = 1) { now = p; for (int i = 0; i < n; i++) f.Tick(); }
+        T("chrome", 3); T("explorer"); T("chrome", 2); T("SearchHost", 5); T(null, 2); T("devenv", 2);
+        Assert.Equal(["chrome", "devenv"], seen);
+    }
+
+    [Theory]
+    [InlineData("set:chrome", 30.0, "mixer.set")] [InlineData("mute:chrome", null, "mixer.mute")] [InlineData("set:chrome", null, null)]
+    [InlineData("run", 1.0, null)] [InlineData("set:a/b", 10.0, null)]
+    public void Mixer_commands_are_resolved(string command, double? value, string? action)
+    {
+        var c = DeckCommand.Resolve(new DeckWidget { Id = "w", Type = "mixer" }, command, value);
+        Assert.Equal(action, c?.Action);
+        if (c is not null) Assert.Equal("chrome", c.Target);
     }
 
     [Fact]

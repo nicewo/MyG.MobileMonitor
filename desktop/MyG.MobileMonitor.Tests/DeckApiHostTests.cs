@@ -305,6 +305,36 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         Assert.Equal(ping, (await Recv(viewer)).GetProperty("replyTo").GetString());   // değişiklik de gelmedi
     }
 
+    [Fact]
+    public async Task Foreground_program_focuses_its_page_and_releases_it()
+    {
+        using var ws = await Connect(_deck);
+        await Hello(ws);
+        await Recv(ws);
+        async Task<string?> Focus()
+        {
+            var m = await Recv(ws);
+            Assert.Equal("page.focus", m.GetProperty("type").GetString());
+            return m.GetProperty("payload").GetProperty("pageId").GetString();
+        }
+        _host.SetForegroundApp("Chrome");                   // büyük/küçük harf fark etmez
+        Assert.Equal("app-web", await Focus());
+        _host.SetForegroundApp("msedge");                   // aynı sayfa: yeniden bildirilmez
+        _host.SetForegroundApp("devenv");
+        Assert.Equal("app-vs", await Focus());
+        _host.SetForegroundApp("notepad");
+        Assert.Null(await Focus());
+
+        _host.SetForegroundApp("EXCEL");
+        await Focus();
+        using var late = await Connect(_viewer);            // sonradan bağlanan, profilden sonra öğrenir
+        await Hello(late);
+        await Recv(late);
+        await Send(late, "profile.get", new { profileId = (string?)null });
+        Assert.Equal("profile.snapshot", (await Recv(late)).GetProperty("type").GetString());
+        Assert.Equal("app-xl", (await Recv(late)).GetProperty("payload").GetProperty("pageId").GetString());
+    }
+
     static (string? Type, string? Mode) ModeOf(JsonElement e) => (e.GetProperty("type").GetString(), e.GetProperty("payload").GetProperty("mode").GetString());
 
     [Fact]

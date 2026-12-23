@@ -59,6 +59,8 @@ public final class DeckClient {
         void onTelemetryDelta(JSONObject payload);
         void onShortcuts(JSONObject payload);
         default void onClipboard(JSONObject payload) { }
+        /** PC'de öne gelen programın sayfası; o programın sayfası yoksa null. */
+        default void onPageFocus(String pageId) { }
         /** Yalnız mod oturumunda. changing: geçiş başladı; değilse PC'deki gerçek mod. */
         default void onMode(String mode, boolean changing) { }
     }
@@ -226,6 +228,9 @@ public final class DeckClient {
                     }
                     listener.onMode(payload.optString("mode"), changing);
                     break;
+                case "page.focus":
+                    if (payload != null) listener.onPageFocus(payload.isNull("pageId") ? null : payload.optString("pageId"));
+                    break;
                 case "clipboard.items":
                     if (payload != null) listener.onClipboard(payload);
                     break;
@@ -265,6 +270,15 @@ public final class DeckClient {
 
     /** Pano widget'ı görünürken PC son kopyalananları gönderir. */
     public void subscribeClipboard(boolean active) { send("clipboard.subscribe", object("active", active)); }
+
+    /** Telefonda düzenlenen paneli kaydeder. PC'de bu arada değiştiyse "conflict" hatası gelir. */
+    public void updateProfile(String profileId, long baseRevision, JSONObject content) {
+        JSONObject p = new JSONObject();
+        try { p.put("profileId", profileId).put("baseRevision", baseRevision).put("content", content); } catch (JSONException ignored) { }
+        send("profile.update", p);
+    }
+
+    public void requestProfile() { send("profile.get", object("profileId", JSONObject.NULL)); }
 
     public void requestShortcuts() { send("shortcut.list", new JSONObject()); }
 

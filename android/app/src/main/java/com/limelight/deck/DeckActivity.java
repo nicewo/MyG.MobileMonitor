@@ -75,6 +75,10 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String pageId;
     private View tabRow;
+    private boolean followApp, canEdit;
+    private String focusedPage, returnPage;   // PC'deki programın sayfası; ondan önce bakılan sayfa
+    private JSONObject editing;               // düzenlenen içerik kopyası; null: düzenleme kapalı
+    private final Map<View, String> tileIds = new java.util.HashMap<>();
     private final DeckClipboardView.Items clipboard = new DeckClipboardView.Items();
     private boolean clipboardWanted;
     private long lastTouch = SystemClock.uptimeMillis();
@@ -189,7 +193,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             wakingTouch = dimmed;                       // karanlıkta ilk dokunuş yalnız uyandırır, düğmeye basmaz
-            swipeBlocked = touches(e, DeckSliderView.class) || touches(e, HorizontalScrollView.class);
+            swipeBlocked = editing != null || touches(e, DeckSliderView.class) || touches(e, DeckMixerView.class) || touches(e, HorizontalScrollView.class);
             if (dimmed) wake();
         }
         if (wakingTouch) return true;
@@ -212,12 +216,13 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
 
     /** @return sayfa değiştiyse true; ilk/son sayfada durur */
     boolean turnPage(int by) {
-        JSONObject c = currentProfile == null ? null : currentProfile.optJSONObject("content");
-        JSONArray pages = c == null ? null : c.optJSONArray("pages");
+        JSONArray pages = pagesOf(currentProfile);
         for (int i = 0; pages != null && i < pages.length(); i++) {
             if (!pages.optJSONObject(i).optString("id").equals(pageId)) continue;
-            if (i + by < 0 || i + by >= pages.length()) return false;
-            pageId = pages.optJSONObject(i + by).optString("id");
+            int to = i + by;
+            while (to >= 0 && to < pages.length() && !tabVisible(pages.optJSONObject(to))) to += by;
+            if (to < 0 || to >= pages.length()) return false;
+            pageId = pages.optJSONObject(to).optString("id");
             render(currentProfile, currentFromCache);
             content.setTranslationX(by * root.getWidth() / 4f);
             content.setAlpha(0.3f);
@@ -245,7 +250,8 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         catch (NumberFormatException e) { return 5; }
     }
 
-    @Override protected void onStart() { super.onStart(); dimAfterMs = dimMinutes(this) * 60_000; wake(); if (client != null) client.start(); handler.post(ticker); }
+    @Override protected void onStart() { super.onStart(); dimAfterMs = dimMinutes(this) * 60_000;
+        followApp = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).getBoolean("checkbox_deck_follow_app", true); wake(); if (client != null) client.start(); handler.post(ticker); }
     @Override protected void onStop() { if (client != null) client.stop(); handler.removeCallbacks(ticker); super.onStop(); }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -287,6 +293,8 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         String address = getIntent().getStringExtra(EXTRA_ADDRESS);
         com.limelight.utils.ApkUpdater.forget(address);
         com.limelight.utils.ApkUpdater.check(this, address);   // PC'deki sürüm yeniyse önerir
+        canEdit = ready != null && ready.optBoolean("canEditDeck");
+        focusedPage = null;
         canControl = ready != null && ready.optBoolean("canControlPc");
         showStatus();
     }
@@ -330,6 +338,131 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         } catch (RuntimeException ignored) { }   // ses aygıtı meşgulse yalnız görsel uyarı kalır
     }
 
+    // ---- PC'deki programa göre sayfa ----
+
+    @Override public void onPageFocus(String id) {
+        focusedPage = id;
+        if (!followApp || editing != null || currentProfile == null) return;
+        if (id != null) {
+            if (id.equals(pageId)) { render(currentProfile, currentFromCache); return; }
+            if (!isAppPage(pageId)) returnPage = pageId;
+            show(id);
+        } else if (isAppPage(pageId)) show(returnPage);   // kullanıcı bu arada başka sayfaya geçtiyse dokunulmaz
+        else render(currentProfile, currentFromCache);     // program sekmesi listeden kalkar
+    }
+
+    private void show(String id) {
+        pageId = id;
+        render(currentProfile, currentFromCache);
+        content.setAlpha(0.3f);
+        content.animate().alpha(1).setDuration(180).start();
+    }
+
+    private static boolean hasApps(JSONObject page) { JSONArray a = page == null ? null : page.optJSONArray("apps"); return a != null && a.length() > 0; }
+
+    private boolean isAppPage(String id) {
+        JSONArray pages = pagesOf(currentProfile);
+        for (int i = 0; pages != null && i < pages.length(); i++) if (pages.optJSONObject(i).optString("id").equals(id)) return hasApps(pages.optJSONObject(i));
+        return false;
+    }
+
+    private static JSONArray pagesOf(JSONObject profile) {
+        JSONObject c = profile == null ? null : profile.optJSONObject("content");
+        return c == null ? null : c.optJSONArray("pages");
+    }
+
+    /** Program sayfaları yalnız o program öndeyken sekmede durur; özellik kapalıysa ya da düzenlerken hepsi görünür. */
+    private boolean tabVisible(JSONObject page) {
+        String id = page.optString("id");
+        return !followApp || editing != null || !hasApps(page) || id.equals(focusedPage) || id.equals(pageId);
+    }
+
+    // ---- Telefonda düzenleme ----
+
+    private void startEditing() {
+        if (!connected) { showError("PC'ye bağlı değil"); return; }
+        if (!canEdit) { showError("Düzenleme kapalı. PC'de cihaz ayarlarından \"Deck yerleşimini düzenleyebilir\" iznini aç."); return; }
+        try { editing = new JSONObject(currentProfile.getJSONObject("content").toString()); } catch (JSONException e) { return; }
+        render(currentProfile, currentFromCache);
+    }
+
+    private void finishEditing(boolean save) {
+        JSONObject c = editing;
+        editing = null;
+        if (save && client != null && connected) client.updateProfile(currentProfile.optString("id"), currentProfile.optLong("revision"), c);
+        else if (save) showError("Kaydedilemedi: PC'ye bağlı değil");
+        render(currentProfile, currentFromCache);
+    }
+
+    private JSONObject editedPage() {
+        JSONArray pages = editing.optJSONArray("pages");
+        for (int i = 0; i < pages.length(); i++) if (pages.optJSONObject(i).optString("id").equals(pageId)) return pages.optJSONObject(i);
+        return pages.optJSONObject(0);
+    }
+
+    /** Sayfanın widget'larını yeniden yazar; sıra esas alınsın diye sabit yerleşim temizlenir. */
+    private void setWidgets(List<JSONObject> widgets) {
+        try { editedPage().put("widgets", new JSONArray(widgets)).put("layouts", new JSONObject()); } catch (JSONException ignored) { }
+        render(currentProfile, currentFromCache);
+    }
+
+    private List<JSONObject> editedWidgets() {
+        List<JSONObject> l = new ArrayList<>();
+        JSONArray a = editedPage().optJSONArray("widgets");
+        for (int i = 0; a != null && i < a.length(); i++) l.add(a.optJSONObject(i));
+        return l;
+    }
+
+    private static int indexOf(List<JSONObject> l, String id) {
+        for (int i = 0; i < l.size(); i++) if (l.get(i).optString("id").equals(id)) return i;
+        return -1;
+    }
+
+    private final DeckGridLayout.Editor editor = new DeckGridLayout.Editor() {
+        @Override public void onMove(View tile, View before) {
+            List<JSONObject> l = editedWidgets();
+            int from = indexOf(l, tileIds.get(tile)), to = indexOf(l, tileIds.get(before));
+            if (from < 0 || to < 0) return;
+            l.add(to, l.remove(from));
+            setWidgets(l);
+        }
+        @Override public void onDelete(View tile) {
+            List<JSONObject> l = editedWidgets();
+            int i = indexOf(l, tileIds.get(tile));
+            if (i >= 0) { l.remove(i); setWidgets(l); }
+        }
+    };
+
+    private static final String[][] WIDGETS = {
+            {"clipboard", "Son kopyalananlar"}, {"mixer", "Uygulama sesleri"}, {"media", "Çalan medya"}, {"volume", "Ses düzeyi"}, {"mic", "Mikrofon"}, {"brightness", "Ekran parlaklığı"},
+            {"clock", "Saat"}, {"timer", "Geri sayım"}, {"stopwatch", "Kronometre"}, {"cpu", "CPU"}, {"gpu", "GPU"}, {"ram", "RAM"}, {"disk", "Disk hızı"}, {"network", "Ağ hızı"},
+            {"storage", "Boş alan (C:)"}, {"process", "En çok CPU kullanan"}, {"uptime", "Açık kalma süresi"}, {"battery", "PC pili"}};
+
+    private void addTile() {
+        new AlertDialog.Builder(this).setTitle("Ne eklensin?").setItems(new String[]{"Widget", "Hazır düğme", "Kısayollarım"}, (d, kind) -> {
+            List<String> names = new ArrayList<>(), types = new ArrayList<>(), actions = new ArrayList<>();
+            if (kind == 0) for (String[] w : WIDGETS) { names.add(w[1]); types.add(w[0]); actions.add(null); }
+            else if (kind == 1) for (Map.Entry<String, DeckCatalog.Action> a : DeckCatalog.ACTIONS.entrySet()) { names.add(a.getValue().title); types.add("action"); actions.add(a.getKey()); }
+            else for (Map.Entry<String, DeckShortcuts.Item> s : shortcuts.all().entrySet()) { names.add(s.getValue().title); types.add("action"); actions.add(DeckShortcuts.PREFIX + s.getKey()); }
+            if (names.isEmpty()) { showError("PC'de henüz kısayol yok. \"Deck panelini düzenle\"den ekleyebilirsin."); return; }
+            new AlertDialog.Builder(this).setItems(names.toArray(new String[0]), (d2, i) -> {
+                try {
+                    List<JSONObject> l = editedWidgets();
+                    if (l.size() >= 48) { showError("Bir sayfada en çok 48 widget olabilir."); return; }
+                    JSONObject w = new JSONObject().put("id", "m" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 12)).put("type", types.get(i));
+                    if (actions.get(i) != null) w.put("action", actions.get(i));
+                    l.add(w);
+                    setWidgets(l);
+                    scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+                } catch (JSONException ignored) { }
+            }).show();
+        }).show();
+    }
+
+    @Override public void onBackPressed() {
+        if (editing != null) finishEditing(false); else super.onBackPressed();
+    }
+
     @Override public void onClipboard(JSONObject payload) { clipboard.apply(payload); redrawWidgets(); }
 
     @Override public void onShortcuts(JSONObject payload) {
@@ -340,7 +473,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     @Override public void onProfile(JSONObject profile) {
         writeCache(profile);
         render(profile, false);
-        if (client != null && DeckShortcuts.usedIn(profile)) client.requestShortcuts();
+        if (client != null && (canEdit || DeckShortcuts.usedIn(profile))) client.requestShortcuts();
     }
 
     @Override public void onTelemetrySnapshot(JSONObject payload) { telemetry.applySnapshot(payload); redrawWidgets(); }
@@ -354,6 +487,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     }
 
     @Override public void onError(String code, String message) {
+        if ("conflict".equals(code) && client != null) client.requestProfile();   // PC'deki güncel hali göster
         showError(message);
     }
 
@@ -367,7 +501,8 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         if (tabRow != null) head.removeView(tabRow);
         tabRow = null;
         widgetViews.clear();
-        JSONObject c = profile.optJSONObject("content");
+        JSONObject c = editing != null ? editing : profile.optJSONObject("content");
+        tileIds.clear();
         if (c == null) return;
         JSONArray pages = c.optJSONArray("pages");
         if (pages == null || pages.length() == 0) return;
@@ -378,7 +513,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         // Yatay telefonda yükseklik az: sekmeler başlıkla aynı satırda durur
         boolean low = getResources().getConfiguration().screenHeightDp < 480;
         head.setPadding(0, 0, 0, low ? dp(10) : 0);
-        if (pages.length() > 1) {
+        if (pages.length() > 1 || editing != null) {
             View t = tabs(pages, low);
             if (low) { tabRow = t; head.addView(t, 1); } else content.addView(t);
         }
@@ -389,6 +524,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         else {
             grid = grid(page, widgets);
             content.addView(grid);
+            if (editing != null) grid.setEditor(editor);
             scroll.post(this::fitGrid);
         }
         if (client != null && !fromCache) {
@@ -399,8 +535,10 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
 
     private View tabs(JSONArray pages, boolean inHeader) {
         LinearLayout row = new LinearLayout(this);
+        View active = null;
         for (int i = 0; i < pages.length(); i++) {
             JSONObject p = pages.optJSONObject(i);
+            if (!tabVisible(p)) continue;
             String id = p.optString("id");
             boolean on = id.equals(pageId);
             TextView t = text(p.optString("title"), 14, on ? R.color.myg_text : R.color.myg_subtext);
@@ -413,15 +551,41 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             bg.setColor(color(on ? R.color.myg_blue_pressed : R.color.myg_card));
             t.setBackground(bg);
             t.setOnClickListener(v -> { pageId = id; render(currentProfile, currentFromCache); });
+            t.setOnLongClickListener(v -> { if (editing == null) startEditing(); return true; });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.setMarginEnd(dp(8));
             row.addView(t, lp);
+            if (on) active = t;
+        }
+        if (editing == null) row.addView(chip("Düzenle", R.color.myg_card, v -> startEditing()));
+        else {
+            row.addView(chip("+ Ekle", R.color.myg_surface_elevated, v -> addTile()), 0);
+            row.addView(chip("Vazgeç", R.color.myg_surface_elevated, v -> finishEditing(false)), 0);
+            row.addView(chip("Kaydet", R.color.myg_green, v -> finishEditing(true)), 0);
         }
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         if (inHeader) hs.setPadding(dp(14), 0, 0, 0); else hs.setPadding(0, dp(10), 0, dp(10));
         hs.addView(row);
+        View current = active;
+        if (current != null && editing == null) hs.post(() -> hs.scrollTo(Math.max(0, current.getRight() + dp(24) - hs.getWidth()), 0));   // açık sekme görünsün
         return hs;
+    }
+
+    private TextView chip(String s, int bgColor, View.OnClickListener click) {
+        TextView t = text(s, 13, R.color.myg_text);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(44));
+        t.setPadding(dp(14), 0, dp(14), 0);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(10));
+        bg.setColor(color(bgColor));
+        t.setBackground(bg);
+        t.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMarginEnd(dp(8));
+        t.setLayoutParams(lp);
+        return t;
     }
 
     /** Sayfanın ızgarası: önce profildeki bu ekran sınıfının yerleşimi, yerleşimde olmayan widget'lar altına sırayla. */
@@ -465,6 +629,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         View v = create(w);
         v.setLayoutParams(new DeckGridLayout.Params(col, row, cs, rs));
         grid.addView(v);
+        tileIds.put(v, w.optString("id"));
         widgetViews.add(v);
     }
 
@@ -473,13 +638,13 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         switch (type) {
             case "action": case "mic": return 1;
             case "media": case "volume": case "brightness": return 4;
-            case "clipboard": return 8;
+            case "clipboard": case "mixer": return 8;
             default: return 2;
         }
     }
 
     /** PC'deki DeckWidgetTypes.Rows ile aynı. */
-    static int rowsOf(String type, int cols) { return "clipboard".equals(type) ? cols == 4 ? 3 : 2 : 1; }
+    static int rowsOf(String type, int cols) { return "clipboard".equals(type) || "mixer".equals(type) ? cols == 4 ? 3 : 2 : 1; }
 
     private View create(JSONObject w) {
         String id = w.optString("id"), type = w.optString("type"), title = w.isNull("title") ? "" : w.optString("title");
@@ -496,6 +661,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             case "clipboard":
                 clipboardWanted = true;
                 return new DeckClipboardView(this, id, title, clipboard, this);
+            case "mixer": return new DeckMixerView(this, id, title, telemetry, this);
             case "clock": return new DeckClockView(this, id, this);
             default: return new DeckWidgetView(this, type, title, telemetry);
         }

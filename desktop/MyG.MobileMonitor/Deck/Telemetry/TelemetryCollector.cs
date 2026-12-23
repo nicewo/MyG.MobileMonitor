@@ -18,7 +18,7 @@ public static class TelemetryMetrics
     public const string GpuUsage = "gpu.usage", GpuMemoryUsed = "gpu.memoryUsed", GpuTemperature = "gpu.temperature";
     public const string DiskActivity = "disk.activity", DiskRead = "disk.read", DiskWrite = "disk.write";
     public const string NetDown = "net.down", NetUp = "net.up";
-    public const string Volume = "audio.volume", VolumeMuted = "audio.muted", MicMuted = "mic.muted", Brightness = "display.brightness";
+    public const string Volume = "audio.volume", VolumeMuted = "audio.muted", MicMuted = "mic.muted", AudioApps = "audio.apps", Brightness = "display.brightness";
     public const string BatteryLevel = "battery.level", BatteryCharging = "battery.charging", Uptime = "system.uptime";
     public const string StorageUsed = "storage.used", StorageFree = "storage.free", TopProcess = "process.top";
     public const string MediaPlaying = "media.playing", MediaTitle = "media.title", MediaArtist = "media.artist", MediaPosition = "media.position", MediaDuration = "media.duration";
@@ -30,7 +30,7 @@ public static class TelemetryMetrics
         [GpuUsage] = "%", [GpuMemoryUsed] = "B", [GpuTemperature] = "°C",
         [DiskActivity] = "%", [DiskRead] = "B/s", [DiskWrite] = "B/s",
         [NetDown] = "B/s", [NetUp] = "B/s",
-        [Volume] = "%", [VolumeMuted] = "", [MicMuted] = "", [Brightness] = "%",
+        [Volume] = "%", [VolumeMuted] = "", [MicMuted] = "", [AudioApps] = "", [Brightness] = "%",
         [BatteryLevel] = "%", [BatteryCharging] = "", [Uptime] = "s", [StorageUsed] = "%", [StorageFree] = "B", [TopProcess] = "%",
         [MediaPlaying] = "", [MediaTitle] = "", [MediaArtist] = "", [MediaPosition] = "s", [MediaDuration] = "s",
     };
@@ -54,6 +54,7 @@ public static class TelemetryMetrics
         DeckWidgetTypes.Process => [TopProcess],
         DeckWidgetTypes.Volume => [Volume, VolumeMuted],
         DeckWidgetTypes.Mic => [MicMuted],
+        DeckWidgetTypes.Mixer => [AudioApps],
         DeckWidgetTypes.Brightness => [Brightness],
         DeckWidgetTypes.Media => [MediaPlaying, MediaTitle, MediaArtist, MediaPosition, MediaDuration],
         _ => [],

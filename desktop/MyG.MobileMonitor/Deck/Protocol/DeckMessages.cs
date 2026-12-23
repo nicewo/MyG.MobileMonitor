@@ -27,6 +27,8 @@ public static class DeckMessageTypes
     public const string WidgetCommand = "widget.command", WidgetCommandResult = "widget.command.result";
     public const string ShortcutList = "shortcut.list", ShortcutListResult = "shortcut.list.result";
     public const string ClipboardSubscribe = "clipboard.subscribe", ClipboardItems = "clipboard.items";
+    /// <summary>PC'de öne gelen programın sayfası.</summary>
+    public const string PageFocus = "page.focus";
 
     /// <summary>Yalnız mod oturumunda: istemciden <c>mode.set</c>, PC'den <c>mode.changing</c> ve <c>mode.state</c>.</summary>
     public const string ModeSet = "mode.set", ModeChanging = "mode.changing", ModeState = "mode.state";
@@ -88,6 +90,9 @@ public sealed record ModeState(Devices.DeviceMode Mode);
 /// </summary>
 public sealed record WidgetCommand(string WidgetId, string Command, double? Value = null, bool Confirmed = false);
 public sealed record WidgetCommandResult(string WidgetId);
+
+/// <summary>Öndeki programa ait sayfa; o program için sayfa yoksa null (tablet önceki sayfasına döner).</summary>
+public sealed record PageFocus(string? PageId);
 
 /// <summary>Pano widget'ı görünürken açık. Kontrol izni ister; yanıt ve sonraki değişiklikler <c>clipboard.items</c> ile gelir.</summary>
 public sealed record ClipboardSubscribe(bool Active);

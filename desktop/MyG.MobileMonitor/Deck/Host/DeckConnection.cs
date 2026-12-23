@@ -28,6 +28,7 @@ public sealed class DeckConnection : IDisposable
     readonly TelemetryCollector? _telemetry;
     readonly IDeckCommandExecutor? _commands;
     bool _clipboard;
+    string? _foreground, _focusSent;
     readonly object _subGate = new();
     readonly HashSet<string> _subs = new(StringComparer.Ordinal);
     readonly Dictionary<string, (string Status, double? Value, string? Text)> _lastSent = new(StringComparer.Ordinal);
@@ -144,6 +145,8 @@ public sealed class DeckConnection : IDisposable
                 var id = DeckCodec.ReadPayload<ProfileGet>(e).ProfileId ?? AssignedProfileId;
                 var p = _profiles.Get(id) ?? throw new DeckProtocolException(DeckErrorCodes.NotFound, "Profil bulunamadı.", e.MessageId);
                 await SendAsync(DeckMessageTypes.ProfileSnapshot, new ProfileSnapshot(p), e.MessageId);
+                _focusSent = null;
+                await NotifyForegroundAsync(_foreground);
                 break;
             }
             case DeckMessageTypes.ProfileUpdate:
@@ -241,6 +244,17 @@ public sealed class DeckConnection : IDisposable
     {
         const int max = 4000;
         return new((_clipboard ? _commands!.Clipboard!.Items : []).Select(x => new ClipboardEntry(x.Id, x.Text.Length > max ? x.Text[..max] : x.Text, x.Text.Length > max)).ToList());
+    }
+
+    /// <summary>Öndeki program değişti; sayfa eşleşmesi değiştiyse bildirilir.</summary>
+    public Task NotifyForegroundAsync(string? app)
+    {
+        _foreground = app;
+        if (!_ready) return Task.CompletedTask;
+        var page = app is null ? null : _profiles.Resolve(Principal.DeckProfileId).Content.Pages.FirstOrDefault(p => p.Apps?.Contains(app, StringComparer.OrdinalIgnoreCase) == true)?.Id;
+        if (page == _focusSent) return Task.CompletedTask;
+        _focusSent = page;
+        return SafeSendAsync(DeckMessageTypes.PageFocus, new PageFocus(page));
     }
 
     public Task NotifyClipboardAsync() => _ready && _clipboard ? SafeSendAsync(DeckMessageTypes.ClipboardItems, CurrentClipboard()) : Task.CompletedTask;

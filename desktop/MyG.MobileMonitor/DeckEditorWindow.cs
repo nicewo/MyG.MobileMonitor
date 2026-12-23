@@ -29,6 +29,7 @@ public sealed class DeckEditorWindow : Window
     Point _dragStart;
 
     readonly ListBox _pageList = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent, MinHeight = 60 };
+    readonly TextBox _pageApps = new() { ToolTip = "Uzantısız program adları, virgülle: chrome, msedge", TextWrapping = TextWrapping.Wrap };
     readonly TextBox _pageTitle = new() { MaxLength = DeckProfileValidator.MaxTitle };
     readonly Grid _preview = new();
     readonly StackPanel _gallery = new();
@@ -79,6 +80,21 @@ public sealed class DeckEditorWindow : Window
             RefreshPages();
         };
         left.Children.Add(_pageTitle);
+        left.Children.Add(new TextBlock { Text = "Bu programlar öndeyken aç", Foreground = Res("SubText"), FontSize = 12, Margin = new Thickness(0, 14, 0, 4), TextWrapping = TextWrapping.Wrap });
+        StyleInput(_pageApps);
+        _pageApps.TextChanged += (_, _) =>
+        {
+            if (_loading) return;
+            var apps = _pageApps.Text.Split([',', '\n', '\r'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(a => a.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? a[..^4] : a).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            _pages[_page] = _pages[_page] with { Apps = apps.Count == 0 ? null : apps };
+            _dirty = true;
+        };
+        left.Children.Add(_pageApps);
+        var pick = Small("Açık programlardan seç", () => { });
+        pick.Margin = new Thickness(0, 6, 0, 0);
+        pick.Click += (_, _) => PickRunningApp(pick);
+        left.Children.Add(pick);
         root.Children.Add(Card(left));
 
         // Önizleme
@@ -225,6 +241,22 @@ public sealed class DeckEditorWindow : Window
         Refresh();
     }
 
+    void PickRunningApp(Button near)
+    {
+        var menu = new ContextMenu { PlacementTarget = near };
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in System.Diagnostics.Process.GetProcesses())
+            using (p)
+                try { if (p.MainWindowHandle != IntPtr.Zero && p.Id != Environment.ProcessId) names.Add(p.ProcessName); } catch (InvalidOperationException) { }
+        foreach (var n in names)
+        {
+            var item = new MenuItem { Header = n.Replace("_", "__") };
+            item.Click += (_, _) => _pageApps.Text = _pageApps.Text.Trim().Length == 0 ? n : _pageApps.Text.TrimEnd(' ', ',') + ", " + n;
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
     void MovePage(int by)
     {
         int to = _page + by;
@@ -240,6 +272,7 @@ public sealed class DeckEditorWindow : Window
     {
         _loading = true;
         _pageTitle.Text = _pages[_page].Title;
+        _pageApps.Text = string.Join(", ", _pages[_page].Apps ?? []);
         _loading = false;
         RefreshPages();
         RefreshPreview();
@@ -250,7 +283,7 @@ public sealed class DeckEditorWindow : Window
     void RefreshPages()
     {
         _loading = true;
-        _pageList.ItemsSource = _pages.Select(p => p.Title).ToList();
+        _pageList.ItemsSource = _pages.Select(p => p.Apps is { Count: > 0 } ? p.Title + "  ⇄" : p.Title).ToList();
         _pageList.SelectedIndex = _page;
         _loading = false;
     }
@@ -339,7 +372,7 @@ public sealed class DeckEditorWindow : Window
             : (string.IsNullOrEmpty(w.Title) ? s.Title : w.Title, KindIcon(s.Kind), blue, s.Icon);
     }
 
-    static string KindIcon(DeckShortcutKind k) => k switch { DeckShortcutKind.Folder => "folder", DeckShortcutKind.Url => "web", DeckShortcutKind.Keys => "keys", _ => "app" };
+    static string KindIcon(DeckShortcutKind k) => k switch { DeckShortcutKind.Folder => "folder", DeckShortcutKind.Url => "web", DeckShortcutKind.Keys => "keys", DeckShortcutKind.Text => "text", DeckShortcutKind.Macro => "macro", _ => "app" };
 
     static FrameworkElement IconView(string icon, Color color, string? image, double size)
     {
@@ -419,6 +452,8 @@ public sealed class DeckEditorWindow : Window
         add.Children.Add(Small("Klasör", AddFolder));
         add.Children.Add(Small("Web adresi", () => AddTyped(DeckShortcutKind.Url, "Web adresi", "https://")));
         add.Children.Add(Small("Tuşlar", () => AddTyped(DeckShortcutKind.Keys, "Tuş birleşimi (ör. Ctrl+Shift+M)", "Ctrl+")));
+        add.Children.Add(Small("Hazır metin", () => AddTyped(DeckShortcutKind.Text, "Yazılacak metin", "")));
+        add.Children.Add(Small("Çoklu işlem", AddMacro));
         _gallery.Children.Add(add);
         foreach (var s in _shortcuts.GetAll())
         {
@@ -427,12 +462,12 @@ public sealed class DeckEditorWindow : Window
             x.ToolTip = "Kısayolu PC'den sil";
             DockPanel.SetDock(x, Dock.Right);
             row.Children.Add(x);
-            row.Children.Add(Item(s.Title, KindIcon(s.Kind), ((SolidColorBrush)Res("Blue")).Color, s.Icon, () => AddShortcutWidget(s), s.Target));
+            row.Children.Add(Item(s.Title, KindIcon(s.Kind), ((SolidColorBrush)Res("Blue")).Color, s.Icon, () => AddShortcutWidget(s), s.Kind == DeckShortcutKind.Macro ? string.Join(" → ", s.Steps!.Select(StepName)) : s.Target));
             _gallery.Children.Add(row);
         }
 
         _gallery.Children.Add(Header("WIDGET'LAR"));
-        foreach (var t in new[] { DeckWidgetTypes.Clipboard, DeckWidgetTypes.Media, DeckWidgetTypes.Volume, DeckWidgetTypes.Mic, DeckWidgetTypes.Brightness, DeckWidgetTypes.Clock, DeckWidgetTypes.Timer, DeckWidgetTypes.Stopwatch,
+        foreach (var t in new[] { DeckWidgetTypes.Clipboard, DeckWidgetTypes.Mixer, DeckWidgetTypes.Media, DeckWidgetTypes.Volume, DeckWidgetTypes.Mic, DeckWidgetTypes.Brightness, DeckWidgetTypes.Clock, DeckWidgetTypes.Timer, DeckWidgetTypes.Stopwatch,
                      DeckWidgetTypes.Cpu, DeckWidgetTypes.Gpu, DeckWidgetTypes.Ram, DeckWidgetTypes.Disk, DeckWidgetTypes.Network, DeckWidgetTypes.Storage, DeckWidgetTypes.Process, DeckWidgetTypes.Uptime, DeckWidgetTypes.Battery })
             _gallery.Children.Add(Item(DeckWidgetTypes.Label(t), t == DeckWidgetTypes.Media ? "music" : t, ((SolidColorBrush)Res("Blue")).Color, null, () => AddWidget(new DeckWidget { Id = NewId(), Type = t })));
 
@@ -448,11 +483,11 @@ public sealed class DeckEditorWindow : Window
     // ---- Kısayollar ----
     void AddShortcutWidget(DeckShortcut s) => AddWidget(new DeckWidget { Id = NewId(), Type = DeckWidgetTypes.Action, Action = DeckShortcutStore.ActionPrefix + s.Id });
 
-    void AddShortcut(DeckShortcutKind kind, string title, string target)
+    void AddShortcut(DeckShortcutKind kind, string title, string target, List<string>? steps = null)
     {
         var s = new DeckShortcut
         {
-            Id = NewId(), Title = title.Length > DeckProfileValidator.MaxTitle ? title[..DeckProfileValidator.MaxTitle] : title, Kind = kind, Target = target,
+            Id = NewId(), Title = title.Length > DeckProfileValidator.MaxTitle ? title[..DeckProfileValidator.MaxTitle] : title, Kind = kind, Target = target, Steps = steps,
             Icon = kind is DeckShortcutKind.App or DeckShortcutKind.Folder ? DeckShortcutStore.ExtractIcon(target) : null,
         };
         try { _shortcuts.Add(s); }
@@ -484,21 +519,76 @@ public sealed class DeckEditorWindow : Window
     {
         var dlg = new Window { Owner = this, Title = "Kısayol ekle", Width = 400, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, Background = Background, Foreground = Foreground };
         var name = new TextBox { MaxLength = DeckProfileValidator.MaxTitle };
-        var target = new TextBox { Text = initial, MaxLength = 1024 };
+        bool multi = kind == DeckShortcutKind.Text;
+        var target = new TextBox { Text = initial, MaxLength = multi ? 2000 : 1024, AcceptsReturn = multi, TextWrapping = multi ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = multi ? 90 : 0 };
         StyleInput(name);
         StyleInput(target);
         var error = new TextBlock { Foreground = Res("Red"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
         var ok = new Button { Content = "Ekle", IsDefault = true, HorizontalAlignment = HorizontalAlignment.Right, MinWidth = 90, Margin = new Thickness(0, 14, 0, 0), Style = (Style?)TryFindResource("Btn") };
         ok.Click += (_, _) =>
         {
-            error.Text = DeckShortcutStore.Validate(new DeckShortcut { Id = "x", Title = name.Text.Trim(), Kind = kind, Target = target.Text.Trim() }) ?? "";
+            error.Text = DeckShortcutStore.Validate(new DeckShortcut { Id = "x", Title = name.Text.Trim(), Kind = kind, Target = multi ? target.Text : target.Text.Trim() }) ?? "";
             if (error.Text.Length == 0) dlg.DialogResult = true;
         };
         var sp = new StackPanel { Margin = new Thickness(18) };
         foreach (var x in new UIElement[] { PropLabel("Ad"), name, PropLabel(label), target, error, ok }) sp.Children.Add(x);
         dlg.Content = sp;
         dlg.Loaded += (_, _) => name.Focus();
-        if (dlg.ShowDialog() == true) AddShortcut(kind, name.Text.Trim(), target.Text.Trim());
+        if (dlg.ShowDialog() == true) AddShortcut(kind, name.Text.Trim(), multi ? target.Text : target.Text.Trim());
+    }
+
+    string StepName(string step) => step.StartsWith(DeckShortcutStore.WaitPrefix, StringComparison.Ordinal) ? $"{int.Parse(step[DeckShortcutStore.WaitPrefix.Length..]) / 1000.0:0.#} sn bekle"
+        : step.StartsWith(DeckShortcutStore.ActionPrefix, StringComparison.Ordinal) ? _shortcuts.Get(step[DeckShortcutStore.ActionPrefix.Length..])?.Title ?? "Silinmiş kısayol"
+        : DeckCatalog.Find(step) is { } a ? $"{a.Title} ({a.Category})" : step;
+
+    /// <summary>Tek düğmeyle sırayla çalışacak adımlar: kısayollar, hazır eylemler ve beklemeler.</summary>
+    void AddMacro()
+    {
+        var dlg = new Window { Owner = this, Title = "Çoklu işlem", Width = 460, Height = 520, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, Background = Background, Foreground = Foreground };
+        var name = new TextBox { MaxLength = DeckProfileValidator.MaxTitle };
+        StyleInput(name);
+        var steps = new List<string>();
+        var list = new ListBox { Background = Res("Bg"), Foreground = Foreground, BorderBrush = Res("CardBorder"), Margin = new Thickness(0, 0, 0, 8) };
+        void Show(int select) { list.ItemsSource = steps.Select((s, i) => $"{i + 1}. {StepName(s)}").ToList(); list.SelectedIndex = Math.Min(select, steps.Count - 1); }
+        var ids = _shortcuts.GetAll().Where(s => s.Kind != DeckShortcutKind.Macro).Select(s => DeckShortcutStore.ActionPrefix + s.Id)
+            .Concat(DeckCatalog.Actions.Where(a => !a.Confirm).Select(a => a.Id)).ToList();
+        var choose = new ComboBox { ItemsSource = ids.Select(StepName).ToList(), SelectedIndex = 0, MinWidth = 230, Margin = new Thickness(0, 0, 6, 6) };
+        void Add(string s) { if (steps.Count < DeckShortcutStore.MaxSteps) { steps.Add(s); Show(steps.Count - 1); } }
+        void Move(int by)
+        {
+            int i = list.SelectedIndex, to = i + by;
+            if (i < 0 || to < 0 || to >= steps.Count) return;
+            (steps[i], steps[to]) = (steps[to], steps[i]);
+            Show(to);
+        }
+        var tools = new WrapPanel();
+        tools.Children.Add(choose);
+        tools.Children.Add(Small("Adım ekle", () => { if (choose.SelectedIndex >= 0) Add(ids[choose.SelectedIndex]); }));
+        tools.Children.Add(Small("1 sn bekle", () => Add(DeckShortcutStore.WaitPrefix + "1000")));
+        tools.Children.Add(Small("5 sn bekle", () => Add(DeckShortcutStore.WaitPrefix + "5000")));
+        tools.Children.Add(Small("↑", () => Move(-1)));
+        tools.Children.Add(Small("↓", () => Move(1)));
+        tools.Children.Add(Small("Sil", () => { if (list.SelectedIndex is >= 0 and var i) { steps.RemoveAt(i); Show(i); } }));
+        var error = new TextBlock { Foreground = Res("Red"), TextWrapping = TextWrapping.Wrap };
+        var ok = new Button { Content = "Oluştur", HorizontalAlignment = HorizontalAlignment.Right, MinWidth = 90, Margin = new Thickness(0, 10, 0, 0), Style = (Style?)TryFindResource("Btn") };
+        ok.Click += (_, _) =>
+        {
+            error.Text = DeckShortcutStore.Validate(new DeckShortcut { Id = "x", Title = name.Text.Trim(), Kind = DeckShortcutKind.Macro, Steps = steps }) ?? "";
+            if (error.Text.Length == 0) dlg.DialogResult = true;
+        };
+        var top = new StackPanel();
+        foreach (var x in new UIElement[] { PropLabel("Ad (ör. İşe başla)"), name, PropLabel("Adımlar yukarıdan aşağı çalışır. Uygulama ve klasörleri önce kısayol olarak ekleyin.") }) top.Children.Add(x);
+        var bottom = new StackPanel();
+        foreach (var x in new UIElement[] { tools, error, ok }) bottom.Children.Add(x);
+        var dock = new DockPanel { Margin = new Thickness(18) };
+        DockPanel.SetDock(top, Dock.Top);
+        DockPanel.SetDock(bottom, Dock.Bottom);
+        dock.Children.Add(top);
+        dock.Children.Add(bottom);
+        dock.Children.Add(list);
+        dlg.Content = dock;
+        dlg.Loaded += (_, _) => name.Focus();
+        if (dlg.ShowDialog() == true) AddShortcut(DeckShortcutKind.Macro, name.Text.Trim(), "", steps);
     }
 
     void RemoveShortcut(DeckShortcut s)

@@ -15,9 +15,12 @@ public interface IDeckCommandExecutor
 }
 
 /// <summary>Doğrulanmış komut: hazır eylem ya da kısayol kimliği; <see cref="Value"/> düzey (0-100) ya da pano kaydının kimliği.</summary>
-public sealed record DeckCommand(string Action, double? Value = null)
+public sealed record DeckCommand(string Action, double? Value = null, string? Target = null)
 {
-    public const string SetVolume = "volume.set", ToggleMic = "mic.toggle", SetBrightness = "brightness.set", PasteClip = "clipboard.paste";
+    public const string SetVolume = "volume.set", ToggleMic = "mic.toggle", SetBrightness = "brightness.set", PasteClip = "clipboard.paste", MixerSet = "mixer.set", MixerMute = "mixer.mute";
+
+    /// <summary>Karıştırıcı düğmesi hangi uygulama için: <c>set:chrome</c>, <c>mute:chrome</c>.</summary>
+    static readonly System.Text.RegularExpressions.Regex MixerCommand = new(@"^(set|mute):([\w .()+-]{1,64})$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Tablette onay istenmesi gereken eylem (kapatma, uyku…).</summary>
     public bool NeedsConfirm => DeckCatalog.Find(Action)?.Confirm == true;
@@ -29,6 +32,8 @@ public sealed record DeckCommand(string Action, double? Value = null)
     public static DeckCommand? Resolve(DeckWidget w, string command, double? value)
     {
         double? level = value is { } v && double.IsFinite(v) ? Math.Clamp(v, 0, 100) : null;
+        if (w.Type == DeckWidgetTypes.Mixer && MixerCommand.Match(command) is { Success: true } m)
+            return m.Groups[1].Value == "mute" ? new(MixerMute, null, m.Groups[2].Value) : level is not null ? new(MixerSet, level, m.Groups[2].Value) : null;
         return (w.Type, command) switch
         {
             (DeckWidgetTypes.Action, "run") when w.Action is not null => new(w.Action),
@@ -43,7 +48,7 @@ public sealed record DeckCommand(string Action, double? Value = null)
     }
 }
 
-public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts, IClipboardHistory? clipboard = null) : IDeckCommandExecutor
+public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts, IClipboardHistory? clipboard = null, Action<string>? log = null) : IDeckCommandExecutor
 {
     public IReadOnlyList<DeckShortcut> Shortcuts => shortcuts.GetAll();
     public IClipboardHistory? Clipboard => clipboard;
@@ -70,6 +75,7 @@ public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts, IClipboardH
             return;
         }
         var sys = Environment.SystemDirectory;
+        if (c is { Target: { } app }) { if (c.Action == DeckCommand.MixerSet) AudioMixer.SetVolume(app, c.Value ?? 0); else AudioMixer.ToggleMute(app); return; }
         switch (c.Action)
         {
             case DeckCommand.SetVolume: AudioEndpoint.SetSpeakerVolume(c.Value ?? 0); break;
@@ -97,10 +103,40 @@ public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts, IClipboardH
         }
     }
 
-    static void RunShortcut(DeckShortcut s)
+    int _macroRunning;
+
+    /// <summary>Adımlar arka planda sırayla çalışır; tablet beklemez. Aynı anda tek zincir çalışır, hata zinciri durdurur.</summary>
+    void RunMacro(DeckShortcut macro)
+    {
+        foreach (var step in macro.Steps ?? [])
+            if (step.StartsWith(DeckShortcutStore.ActionPrefix, StringComparison.Ordinal))
+            {
+                var s = shortcuts.Get(step[DeckShortcutStore.ActionPrefix.Length..]) ?? throw new InvalidOperationException($"'{macro.Title}' içindeki bir kısayol silinmiş.");
+                if (s.Kind == DeckShortcutKind.Macro) throw new InvalidOperationException("Bir zincir başka bir zinciri çalıştıramaz.");
+            }
+        if (Interlocked.Exchange(ref _macroRunning, 1) == 1) throw new InvalidOperationException("Önceki işlem dizisi hâlâ çalışıyor.");
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                foreach (var step in macro.Steps ?? [])
+                {
+                    if (step.StartsWith(DeckShortcutStore.WaitPrefix, StringComparison.Ordinal)) { await Task.Delay(int.Parse(step.AsSpan(DeckShortcutStore.WaitPrefix.Length))); continue; }
+                    Execute(new DeckCommand(step));
+                    await Task.Delay(400);   // pencere açılsın, tuşlar birbirine karışmasın
+                }
+            }
+            catch (InvalidOperationException ex) { log?.Invoke($"Deck: '{macro.Title}' yarıda kaldı: {ex.Message}"); }
+            finally { Volatile.Write(ref _macroRunning, 0); }
+        });
+    }
+
+    void RunShortcut(DeckShortcut s)
     {
         switch (s.Kind)
         {
+            case DeckShortcutKind.Macro: RunMacro(s); break;
+            case DeckShortcutKind.Text: KeyCombo.TypeText(s.Target); break;
             case DeckShortcutKind.Keys: SendKeys(s.Target); break;
             case DeckShortcutKind.Url: Open(s.Target); break;
             case DeckShortcutKind.Folder when !Directory.Exists(s.Target):
@@ -112,8 +148,12 @@ public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts, IClipboardH
 
     static void SendKeys(string keys)
     {
-        if (!KeyCombo.TryParse(keys, out var k)) throw new InvalidOperationException("Tuş birleşimi geçersiz.");
-        k.Send();
+        if (!KeyCombo.TryParseSequence(keys, out var combos)) throw new InvalidOperationException("Tuş birleşimi geçersiz.");
+        for (int i = 0; i < combos.Count; i++)
+        {
+            if (i > 0) Thread.Sleep(60);
+            combos[i].Send();
+        }
     }
 
     /// <summary>

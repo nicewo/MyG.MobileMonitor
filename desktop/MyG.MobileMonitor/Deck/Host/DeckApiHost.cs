@@ -174,6 +174,7 @@ public sealed class DeckApiHost : IAsyncDisposable
                 return;
             }
             var conn = new DeckConnection(ws, principal!, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log, _telemetry, _commands);
+            _ = conn.NotifyForegroundAsync(_foreground);   // oturum açılınca profil yanıtından sonra gönderilir
             _connections[conn] = 0;
             handedOver = true;
             ConnectionsChanged?.Invoke();
@@ -258,6 +259,15 @@ public sealed class DeckApiHost : IAsyncDisposable
     void OnProfileChanged(DeckProfile p)
     {
         foreach (var c in _connections.Keys) _ = c.NotifyProfileChangedAsync(p);
+    }
+
+    string? _foreground;
+
+    /// <summary>PC'de öne gelen program; bağlı panellere sayfa bildirimi gider.</summary>
+    public void SetForegroundApp(string? app)
+    {
+        _foreground = app;
+        foreach (var c in _connections.Keys) _ = c.NotifyForegroundAsync(app);
     }
 
     void OnClipboardChanged()

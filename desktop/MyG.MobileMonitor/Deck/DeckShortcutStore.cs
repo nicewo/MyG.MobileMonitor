@@ -8,7 +8,7 @@ using MyG.MobileMonitor.Services;
 
 namespace MyG.MobileMonitor.Deck;
 
-public enum DeckShortcutKind { App, Folder, Url, Keys }
+public enum DeckShortcutKind { App, Folder, Url, Keys, Text, Macro }
 
 /// <summary>PC'de tanımlanan kısayol. Tablet yalnız kimliğini ve görünümünü bilir; hedefi görmez, değiştiremez.</summary>
 public sealed record DeckShortcut
@@ -16,7 +16,10 @@ public sealed record DeckShortcut
     public required string Id { get; init; }
     public required string Title { get; init; }
     public required DeckShortcutKind Kind { get; init; }
-    public required string Target { get; init; }
+    /// <summary>Dosya yolu, adres, tuşlar ya da yazılacak metin. <see cref="DeckShortcutKind.Macro"/> için kullanılmaz.</summary>
+    public string Target { get; init; } = "";
+    /// <summary>Yalnız Macro: sırayla çalışan eylem/kısayol kimlikleri ve <c>wait:milisaniye</c> beklemeleri.</summary>
+    public List<string>? Steps { get; init; }
     /// <summary>Uygulamanın/klasörün kendi simgesi (PNG, base64). Yoksa genel simge çizilir.</summary>
     public string? Icon { get; init; }
 }
@@ -26,6 +29,8 @@ public sealed class DeckShortcutStore
 {
     /// <summary>Widget'ta kısayol eylemi: <c>shortcut:&lt;kimlik&gt;</c>.</summary>
     public const string ActionPrefix = "shortcut:";
+    public const string WaitPrefix = "wait:";
+    public const int MaxSteps = 20, MaxWaitMs = 30_000;
     public const int MaxShortcuts = 64, MaxIconChars = 40_000;
 
     public static string DefaultPath => Path.Combine(AppSettings.DataDir, "deck-shortcuts.json");
@@ -82,17 +87,25 @@ public sealed class DeckShortcutStore
         File.Move(tmp, _path, overwrite: true);
     }
 
+    /// <summary>Onay isteyen eylemler (kapatma, uyku…) zincire giremez.</summary>
+    static bool IsValidStep(string? step) => step is not null && (step.StartsWith(WaitPrefix, StringComparison.Ordinal)
+        ? int.TryParse(step.AsSpan(WaitPrefix.Length), out int ms) && ms is > 0 and <= MaxWaitMs
+        : step.StartsWith(ActionPrefix, StringComparison.Ordinal) ? DeckProfileValidator.IsValidId(step[ActionPrefix.Length..]) : DeckCatalog.Find(step) is { Confirm: false });
+
     /// <returns>Hata metni ya da null.</returns>
     public static string? Validate(DeckShortcut s)
     {
         if (!DeckProfileValidator.IsValidId(s.Id)) return "Geçersiz kısayol kimliği.";
         if (string.IsNullOrWhiteSpace(s.Title) || s.Title.Length > DeckProfileValidator.MaxTitle) return $"Ad 1-{DeckProfileValidator.MaxTitle} karakter olmalı.";
-        if (string.IsNullOrWhiteSpace(s.Target) || s.Target.Length > 1024 || s.Target.Contains('"')) return "Hedef boş ya da geçersiz.";
         if (s.Icon is { Length: > MaxIconChars }) return "Simge çok büyük.";
+        if (s.Kind == DeckShortcutKind.Macro)
+            return s.Steps is not { Count: > 0 and <= MaxSteps } ? $"1-{MaxSteps} adım ekleyin." : s.Steps.All(IsValidStep) ? null : "Adımlardan biri geçersiz.";
+        if (s.Kind == DeckShortcutKind.Text) return s.Target is { Length: > 0 and <= 2000 } ? null : "Metin 1-2000 karakter olmalı.";
+        if (string.IsNullOrWhiteSpace(s.Target) || s.Target.Length > 1024 || s.Target.Contains('"')) return "Hedef boş ya da geçersiz.";
         return s.Kind switch
         {
             DeckShortcutKind.Url => Uri.TryCreate(s.Target, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? null : "Adres http:// ya da https:// ile başlamalı.",
-            DeckShortcutKind.Keys => KeyCombo.TryParse(s.Target, out _) ? null : "Tuşlar anlaşılamadı. Örnek: Ctrl+Shift+M",
+            DeckShortcutKind.Keys => KeyCombo.TryParseSequence(s.Target, out _) ? null : "Tuşlar anlaşılamadı. Örnek: Ctrl+Shift+M",
             _ => Path.IsPathFullyQualified(s.Target) ? null : "Tam dosya yolu gerekli.",
         };
     }

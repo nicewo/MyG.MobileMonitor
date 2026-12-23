@@ -50,6 +50,12 @@
             android:summary="@string/myg_auto_connect_summary"
             android:defaultValue="true"
             app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            android:key="checkbox_deck_follow_app"
+            android:title="@string/myg_deck_follow_app"
+            android:summary="@string/myg_deck_follow_app_summary"
+            android:defaultValue="true"
+            app:iconSpaceReserved="false" />
         <ListPreference
             android:key="list_deck_dim"
             android:title="@string/myg_deck_dim"

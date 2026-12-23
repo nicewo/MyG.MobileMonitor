@@ -6,20 +6,23 @@ using MyG.MobileMonitor.Deck.Commands;
 
 namespace MyG.MobileMonitor.Deck.Telemetry;
 
-/// <summary>Ses düzeyi, sessiz ve mikrofon durumu. 1 = sessiz.</summary>
+/// <summary>Ses düzeyi, sessiz ve mikrofon durumu (1 = sessiz); uygulama sesleri JSON metni olarak.</summary>
 public sealed class AudioSource : ITelemetrySource
 {
-    public IReadOnlyList<string> Metrics { get; } = [TelemetryMetrics.Volume, TelemetryMetrics.VolumeMuted, TelemetryMetrics.MicMuted];
+    public IReadOnlyList<string> Metrics { get; } = [TelemetryMetrics.Volume, TelemetryMetrics.VolumeMuted, TelemetryMetrics.MicMuted, TelemetryMetrics.AudioApps];
 
     public IEnumerable<MetricSample> Sample()
     {
         var sp = AudioEndpoint.Speaker();
         var mic = AudioEndpoint.Microphone();
+        var apps = AudioMixer.List();
         return
         [
             sp is null ? MetricSample.Unavailable(TelemetryMetrics.Volume) : MetricSample.Ok(TelemetryMetrics.Volume, sp.Volume),
             sp is null ? MetricSample.Unavailable(TelemetryMetrics.VolumeMuted) : MetricSample.Ok(TelemetryMetrics.VolumeMuted, sp.Muted ? 1 : 0),
             mic is null ? MetricSample.Unavailable(TelemetryMetrics.MicMuted) : MetricSample.Ok(TelemetryMetrics.MicMuted, mic.Muted ? 1 : 0),
+            apps is null ? MetricSample.Unavailable(TelemetryMetrics.AudioApps)
+                : MetricSample.Ok(TelemetryMetrics.AudioApps, apps.Count, System.Text.Json.JsonSerializer.Serialize(apps.Take(10), Protocol.DeckCodec.Json)),
         ];
     }
 

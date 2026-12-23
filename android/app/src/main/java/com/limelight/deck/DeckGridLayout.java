@@ -22,12 +22,90 @@ public final class DeckGridLayout extends ViewGroup {
     private final int minRowHeight;
     private int targetHeight;
 
+    /** Düzenleme: karo sürüklenerek taşınır, köşesindeki çarpıya dokununca silinir. */
+    public interface Editor {
+        void onMove(View tile, View before);
+        void onDelete(View tile);
+    }
+    private Editor editor;
+    private View dragged;
+    private float downX, downY;
+    private final android.graphics.Paint badge = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
     public DeckGridLayout(Context c, int columns) {
         super(c);
         this.columns = columns;
         float d = c.getResources().getDisplayMetrics().density;
         this.gap = Math.round(8 * d);
         this.minRowHeight = Math.round(84 * d);
+    }
+
+    public void setEditor(Editor e) { editor = e; invalidate(); }
+
+    private float badgeRadius() { return 13 * getResources().getDisplayMetrics().density; }
+
+    @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) { return editor != null; }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+        if (editor == null) return super.onTouchEvent(e);
+        switch (e.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+                dragged = at(e.getX(), e.getY(), null);
+                downX = e.getX();
+                downY = e.getY();
+                if (dragged != null) { getParent().requestDisallowInterceptTouchEvent(true); dragged.bringToFront(); }
+                return dragged != null;
+            case android.view.MotionEvent.ACTION_MOVE:
+                if (dragged == null) return true;
+                dragged.setTranslationX(e.getX() - downX);
+                dragged.setTranslationY(e.getY() - downY);
+                dragged.setAlpha(0.8f);
+                invalidate();
+                return true;
+            case android.view.MotionEvent.ACTION_UP: {
+                View t = dragged;
+                dragged = null;
+                if (t == null) return true;
+                boolean moved = Math.hypot(e.getX() - downX, e.getY() - downY) > gap * 2;
+                boolean onBadge = !moved && downX > t.getRight() - badgeRadius() * 2.2f && downY < t.getTop() + badgeRadius() * 2.2f;
+                View target = moved ? at(e.getX(), e.getY(), t) : null;
+                settle(t);
+                if (onBadge) editor.onDelete(t); else if (target != null) editor.onMove(t, target);
+                return true;
+            }
+            default:
+                if (dragged != null) settle(dragged);
+                dragged = null;
+                return true;
+        }
+    }
+
+    private void settle(View t) { t.setTranslationX(0); t.setTranslationY(0); t.setAlpha(1); invalidate(); }
+
+    private View at(float x, float y, View except) {
+        for (int i = getChildCount() - 1; i >= 0; i--) {
+            View v = getChildAt(i);
+            if (v != except && x >= v.getLeft() && x < v.getRight() && y >= v.getTop() && y < v.getBottom()) return v;
+        }
+        return null;
+    }
+
+    @Override protected void dispatchDraw(android.graphics.Canvas c) {
+        super.dispatchDraw(c);
+        if (editor == null) return;
+        float r = badgeRadius(), k = r * 0.38f;
+        for (int i = 0; i < getChildCount(); i++) {
+            View v = getChildAt(i);
+            float x = v.getRight() - r + v.getTranslationX(), y = v.getTop() + r + v.getTranslationY();
+            badge.setStyle(android.graphics.Paint.Style.FILL);
+            badge.setColor(0xFFE5484D);
+            c.drawCircle(x, y, r, badge);
+            badge.setColor(0xFFFFFFFF);
+            badge.setStrokeWidth(r * 0.16f);
+            c.drawLine(x - k, y - k, x + k, y + k, badge);
+            c.drawLine(x - k, y + k, x + k, y - k, badge);
+        }
     }
 
     private int cell(int width) { return (width - gap * (columns - 1)) / columns; }

@@ -17,25 +17,27 @@ public static class DeckWidgetTypes
     public const string Action = "action", Media = "media", Volume = "volume", Mic = "mic", Brightness = "brightness";
     /// <summary>PC'de son kopyalanan metinler; dokununca yapıştırır.</summary>
     public const string Clipboard = "clipboard";
+    /// <summary>Uygulama bazlı ses.</summary>
+    public const string Mixer = "mixer";
     /// <summary>Yalnız tablette çalışanlar; PC'den veri istemez.</summary>
     public const string Clock = "clock", Timer = "timer", Stopwatch = "stopwatch";
 
     public static readonly IReadOnlySet<string> Local = new HashSet<string>(StringComparer.Ordinal) { Action, Clock, Timer, Stopwatch, Clipboard };
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
-        { Cpu, Gpu, Ram, Temperature, Disk, Network, Storage, Battery, Uptime, Process, Action, Media, Volume, Mic, Brightness, Clock, Timer, Stopwatch, Clipboard };
+        { Cpu, Gpu, Ram, Temperature, Disk, Network, Storage, Battery, Uptime, Process, Action, Media, Volume, Mic, Brightness, Clock, Timer, Stopwatch, Clipboard, Mixer };
 
     /// <summary>Elle genişlik verilmemişse kaplanan sütun sayısı (Android'deki DeckActivity.defaultSpan ile aynı).</summary>
-    public static int DefaultSpan(string type) => type switch { Action or Mic => 1, Media or Volume or Brightness => 4, Clipboard => 8, _ => 2 };
+    public static int DefaultSpan(string type) => type switch { Action or Mic => 1, Media or Volume or Brightness => 4, Clipboard or Mixer => 8, _ => 2 };
 
     /// <summary>Kapladığı satır sayısı (Android'deki DeckActivity.rowsOf ile aynı).</summary>
-    public static int Rows(string type, int columns) => type == Clipboard ? columns == 4 ? 3 : 2 : 1;
+    public static int Rows(string type, int columns) => type is Clipboard or Mixer ? columns == 4 ? 3 : 2 : 1;
 
     public static string Label(string type) => type switch
     {
         Cpu => "CPU", Gpu => "GPU", Ram => "RAM", Temperature => "Sıcaklık", Disk => "Disk hızı", Network => "Ağ hızı",
         Storage => "Boş alan (C:)", Battery => "Pil", Uptime => "Açık kalma süresi", Process => "En çok CPU kullanan",
         Action => "Düğme", Media => "Çalan medya", Volume => "Ses düzeyi", Mic => "Mikrofon", Brightness => "Ekran parlaklığı",
-        Clock => "Saat", Timer => "Geri sayım", Stopwatch => "Kronometre", Clipboard => "Son kopyalananlar", _ => type,
+        Clock => "Saat", Timer => "Geri sayım", Stopwatch => "Kronometre", Clipboard => "Son kopyalananlar", Mixer => "Uygulama sesleri", _ => type,
     };
 }
 
@@ -82,6 +84,8 @@ public sealed record DeckPage
     public required string Title { get; init; }
     public List<DeckWidget> Widgets { get; init; } = new();
     public DeckLayouts Layouts { get; init; } = new();
+    /// <summary>Bu programlardan biri PC'de öndeyken sayfa kendiliğinden açılır (uzantısız süreç adı, ör. <c>chrome</c>). Boşsa sıradan sayfa.</summary>
+    public List<string>? Apps { get; init; }
 }
 
 /// <summary>Kullanıcının düzenlediği kısım; <c>profile.update</c> bunu taşır. Revizyon ve kimlik depoya aittir.</summary>
@@ -103,7 +107,10 @@ public sealed record DeckProfile
 /// <summary>Profil içeriği kuralları: sınırlar, tekil kimlikler, tip allowlist'i, ızgara sınırları ve çakışmasız yerleşim.</summary>
 public static partial class DeckProfileValidator
 {
-    public const int MaxPages = 16, MaxWidgetsPerPage = 48, MaxTitle = 64, MaxErrors = 20;
+    public const int MaxPages = 16, MaxWidgetsPerPage = 48, MaxTitle = 64, MaxErrors = 20, MaxApps = 12;
+
+    [GeneratedRegex(@"^[\w .()+-]{1,64}$")]
+    private static partial Regex AppPattern();
 
     [GeneratedRegex("^[A-Za-z0-9_-]{1,40}$")]
     private static partial Regex IdPattern();
@@ -130,6 +137,7 @@ public static partial class DeckProfileValidator
             if (!IsValidId(p.Id)) Err($"Geçersiz sayfa kimliği: '{p.Id}'.");
             else if (!pageIds.Add(p.Id)) Err($"Sayfa kimliği tekrarlanıyor: '{p.Id}'.");
             if (string.IsNullOrWhiteSpace(p.Title) || p.Title.Length > MaxTitle) Err($"'{p.Id}' sayfa başlığı 1-{MaxTitle} karakter olmalı.");
+            if (p.Apps is { } apps && (apps.Count > MaxApps || apps.Any(a => a is null || !AppPattern().IsMatch(a)))) Err($"'{p.Id}' program listesi geçersiz (en çok {MaxApps}).");
             var widgets = p.Widgets ?? new();
             if (widgets.Count > MaxWidgetsPerPage) Err($"'{p.Id}' sayfasında en çok {MaxWidgetsPerPage} widget olabilir.");
 

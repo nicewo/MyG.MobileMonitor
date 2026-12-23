@@ -63,7 +63,9 @@ public class DeckScreensTest {
                 page("sc", "Kısayollar", "edit.copy", "edit.paste", "edit.cut", "edit.selectAll", "edit.undo", "edit.redo", "edit.save", "edit.find", "win.snapLeft", "win.snapRight", "win.maximize",
                         "win.nextMonitor", "win.switchApp", "win.desktopLeft", "win.desktopRight", "win.closeWindow", "web.back", "web.forward", "web.refresh", "web.newTab", "web.closeTab", "web.reopenTab", "shortcut:s1", "shortcut:yok"),
                 page("system", "Sistem", "cpu", "gpu", "ram", "disk", "network", "storage", "process", "uptime", "battery", "win.taskManager", "win.settings"),
-                page("tools", "Araçlar", "brightness", "timer", "stopwatch", "app.calculator", "app.notepad", "app.terminal", "screen.shot", "screen.record", "screen.off", "power.sleep", "power.restart", "power.shutdown", "power.cancel")))));
+                page("tools", "Araçlar", "mixer", "brightness", "timer", "stopwatch", "app.calculator", "app.notepad", "app.terminal", "screen.shot", "screen.record", "screen.off", "power.sleep", "power.restart", "power.shutdown", "power.cancel"),
+                page("app-web", "Tarayıcı", "media", "volume", "web.back", "web.forward", "web.refresh", "web.address", "web.newTab", "web.closeTab", "web.reopenTab", "edit.find").put("apps", new JSONArray().put("chrome")),
+                page("app-isp", "ISPSoft", "isp.online", "isp.networkBefore", "isp.networkAfter", "isp.instruction", "isp.comments", "isp.bookmark", "isp.prevBookmark", "isp.nextBookmark").put("apps", new JSONArray().put("ISPSoft"))))));
     }
 
     private static JSONObject metric(String id, String unit, double v, String text) throws Exception {
@@ -83,7 +85,7 @@ public class DeckScreensTest {
         a.onTelemetrySnapshot(new JSONObject().put("intervalMs", 1000).put("metrics", new JSONArray(Arrays.asList(
                 metric("cpu.usage", "%", 37, null), metric("gpu.usage", "%", 62, null), metric("gpu.memoryUsed", "B", 3.2e9, null), metric("ram.usage", "%", 58, null), metric("ram.used", "B", 9.3e9, null), metric("ram.total", "B", 16e9, null),
                 metric("disk.activity", "%", 8, null), metric("disk.read", "B/s", 2.4e6, null), metric("disk.write", "B/s", 8e5, null), metric("net.down", "B/s", 5.1e6, null), metric("net.up", "B/s", 3e5, null),
-                metric("audio.volume", "%", 45, null), metric("audio.muted", "", 0, null), metric("mic.muted", "", 1, null), metric("display.brightness", "%", 70, null),
+                metric("audio.volume", "%", 45, null), metric("audio.muted", "", 0, null), metric("mic.muted", "", 1, null), metric("audio.apps", "", 3, "[{\"id\":\"chrome\",\"name\":\"Google Chrome\",\"volume\":80,\"muted\":false},{\"id\":\"Spotify\",\"name\":\"Spotify\",\"volume\":35,\"muted\":false},{\"id\":\"system\",\"name\":\"Sistem sesleri\",\"volume\":100,\"muted\":true}]"), metric("display.brightness", "%", 70, null),
                 metric("battery.level", "%", 82, null), metric("battery.charging", "", 1, null), metric("system.uptime", "s", 200_000, null), metric("storage.used", "%", 71, null), metric("storage.free", "B", 1.38e11, null),
                 metric("process.top", "%", 14, "devenv"), metric("media.playing", "", 1, null), metric("media.title", "", 0, "Gece Vardiyası"), metric("media.artist", "", 0, "Atölye Radyo"), metric("media.position", "s", 83, null), metric("media.duration", "s", 214, null)))));
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));
@@ -125,7 +127,7 @@ public class DeckScreensTest {
         tab(a, "Sistem");
         shot(a, prefix + "sistem");
         tab(a, "Araçlar");
-        View timer = all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0).getChildAt(1);
+        View timer = all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0).getChildAt(2);
         timer.performClick();
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(65));
         shot(a, prefix + "araclar");
@@ -133,6 +135,82 @@ public class DeckScreensTest {
     }
 
     private static JSONObject clip(int id, String text) throws Exception { return new JSONObject().put("id", id).put("text", text).put("truncated", false); }
+
+    private static List<String> tabs(DeckActivity a) {
+        List<String> l = new ArrayList<>();
+        for (TextView t : all(a.getWindow().getDecorView(), TextView.class)) if (Arrays.asList("Ana", "Tarayıcı", "ISPSoft", "Araçlar").contains(t.getText().toString())) l.add(t.getText().toString());
+        return l;
+    }
+    private static String page(DeckActivity a) throws Exception { java.lang.reflect.Field f = DeckActivity.class.getDeclaredField("pageId"); f.setAccessible(true); return (String) f.get(a); }
+
+    @Test public void deckFollowsForegroundProgramAndReturns() throws Exception {
+        DeckActivity a = deck();
+        assertEquals(Arrays.asList("Ana", "Araçlar"), tabs(a));            // program sayfaları yer kaplamaz
+        a.onPageFocus("app-web");
+        assertEquals("app-web", page(a));
+        assertEquals(Arrays.asList("Ana", "Araçlar", "Tarayıcı"), tabs(a));
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500));
+        shot(a, "deck-program");
+        a.onPageFocus("app-isp");
+        assertEquals("app-isp", page(a));
+        a.onPageFocus(null);
+        assertEquals("main", page(a));
+        a.onPageFocus("app-web");
+        tab(a, "Araçlar");                                                // kullanıcı kendisi geçti
+        a.onPageFocus(null);
+        assertEquals("tools", page(a));
+    }
+
+    @Test public void followingCanBeTurnedOff() throws Exception {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(ApplicationProvider.<Context>getApplicationContext()).edit().putBoolean("checkbox_deck_follow_app", false).commit();
+        DeckActivity a = deck();
+        a.onPageFocus("app-web");
+        assertEquals("main", page(a));
+        assertEquals(Arrays.asList("Ana", "Araçlar", "Tarayıcı", "ISPSoft"), tabs(a));
+    }
+
+    @Test public void tilesCanBeMovedAndDeletedOnPhone() throws Exception {
+        DeckActivity a = deck();
+        tab(a, "Düzenle");                                                // izin yok: açıklanır, düzenleme açılmaz
+        assertEquals(0, texts(a, "Kaydet"));
+        a.onReady(new JSONObject().put("canControlPc", true).put("canEditDeck", true));
+        tab(a, "Düzenle");
+        assertEquals(1, texts(a, "Kaydet"));
+        shot(a, "deck-duzenleme");
+        DeckGridLayout g = all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0);
+        View mic = g.getChildAt(6), desktop = g.getChildAt(7);
+        String micId = id(a, mic), desktopId = id(a, desktop);
+        drag(g, desktop, mic);
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(300));   // yeni ızgara yerleşsin
+        g = all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0);
+        assertEquals(desktopId, id(a, g.getChildAt(6)));
+        assertEquals(micId, id(a, g.getChildAt(7)));
+        View v = g.getChildAt(7);
+        long t = android.os.SystemClock.uptimeMillis();
+        float x = v.getRight() - 10, y = v.getTop() + 10;
+        g.onTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, x, y, 0));
+        g.onTouchEvent(android.view.MotionEvent.obtain(t, t + 50, android.view.MotionEvent.ACTION_UP, x, y, 0));
+        g = all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0);
+        assertEquals(13, g.getChildCount());
+        a.onBackPressed();                                                // vazgeç: eski hal
+        assertFalse(a.isFinishing());
+        assertEquals(14, all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0).getChildCount());
+    }
+
+    private static int texts(DeckActivity a, String s) { int n = 0; for (TextView t : all(a.getWindow().getDecorView(), TextView.class)) if (s.contentEquals(t.getText())) n++; return n; }
+
+    private static String id(DeckActivity a, View v) throws Exception {
+        java.lang.reflect.Field f = DeckActivity.class.getDeclaredField("tileIds"); f.setAccessible(true);
+        return (String) ((java.util.Map<?, ?>) f.get(a)).get(v);
+    }
+
+    private static void drag(DeckGridLayout g, View from, View to) {
+        long t = android.os.SystemClock.uptimeMillis();
+        float x = from.getLeft() + 40, y = from.getBottom() - 40, x2 = to.getLeft() + 40, y2 = to.getBottom() - 40;
+        g.onTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, x, y, 0));
+        g.onTouchEvent(android.view.MotionEvent.obtain(t, t + 50, android.view.MotionEvent.ACTION_MOVE, x2, y2, 0));
+        g.onTouchEvent(android.view.MotionEvent.obtain(t, t + 90, android.view.MotionEvent.ACTION_UP, x2, y2, 0));
+    }
 
     @Test public void swipeTurnsPagesAndStopsAtEnds() throws Exception {
         DeckActivity a = deck();
