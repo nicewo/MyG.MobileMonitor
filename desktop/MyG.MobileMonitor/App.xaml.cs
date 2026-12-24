@@ -33,6 +33,7 @@ public partial class App : System.Windows.Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        CrashLog.Install(this, AppSettings.DataDir);
 
         // İkinci açılış bu olayı tetikler → mevcut pencere öne gelir
         _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEventName);

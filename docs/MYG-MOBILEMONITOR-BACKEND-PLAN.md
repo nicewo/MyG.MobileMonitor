@@ -21,10 +21,10 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 | 2 | Keşif: Windows tarafında USB/ADB olaylarından `Discovered` listesi (eşleşmemiş), Android'de mevcut mDNS ile; manuel yenileme; keşif listesi ile eşleşmiş liste ayrımı (UI) | **PC tamamlandı** (Android dokunulmadı) |
 | 3 | Profil ve politika: cihaz detay paneli (mod, otomatik başlat, yeniden bağlan, transport); `DevicePolicyService` (tüm koşullar sağlanmadan auto-start yok); USB bilinen cihaz otomatik bağlantısının profile bağlanması; sınırlı backoff | **PC tamamlandı** |
 | 4 | Oturum yöneticisi: `IModeSession`, mevcut akışı saran `MonitorSession`, cihaz başına `DeviceSessionManager`, mod geçişi + rollback | **PC tamamlandı** |
-| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Devam ediyor** (5.0–5.7 kod tamam; 5.7 APK CI doğrulaması ve cihazla uçtan uca deneme bekliyor) |
-| 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | **Kod tamam** (Android CI + cihaz denemesi bekliyor) |
+| 5 | Deck bağlantı temeli: WPF içinde bağımsız `DeckApiHost` (motor kapalıyken de çalışır), WSS/TLS, eşleştirmede sertifika parmak izi pinleme, cihaz anahtarı (Windows DPAPI / Android Keystore), sürümlü mesaj zarfı, rate limit/boyut limiti/replay koruması, `profile.get`/`profile.update` (`baseRevision`) | **Tamamlandı** (24.12.2026 cihazda denendi) |
+| 6 | Telemetri: tek merkezi collector (CPU/RAM/GPU/disk/ağ; sıcaklık yalnız sensör varsa, yoksa `unavailable`), delta + abonelik, sınırlı geçmiş; Android native widget grid | **Tamamlandı** (24.12.2026 cihazda denendi) |
 | 7 | Kontrol: allowlist komut servisi, kısayol/uygulama/ses/medya, izin ekranları, PC panel düzenleyici | **Tamam** (aşağıda) |
-| 8 | USB aksesuar bağlantısı (AOA): hata ayıklama ve tethering olmadan kablo; aşağıdaki tasarım | Bekliyor |
+| 8 | USB aksesuar bağlantısı (AOA) | **İptal** (24.12.2026: cihazda çalışmadı, kod kaldırıldı) |
 
 ## Faz 1 davranış değişiklikleri
 
@@ -177,30 +177,9 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - **Uygulama sesleri:** `mixer` widget'ı, `audio.apps` metin ölçümü (JSON), `set:<uygulama>` / `mute:<uygulama>` komutları.
 - **Telefonda düzenleme:** `CanEditDeck` ister; içerik kopyası üzerinde taşı/sil/ekle, `profile.update` ile kaydedilir, çakışmada PC'deki hal yeniden alınır.
 
-## Faz 8 — USB aksesuar (Android Open Accessory) bağlantısı
+## Faz 8 — USB aksesuar (AOA): iptal
 
-**Neden:** adb'li yol güvenlik açısından varsayılan kapalı; adb'siz yol kullanıcının tethering'i açmasını istiyor. AOA'da kullanıcı yalnızca kabloyu takar ve telefonda bir kez "MyG açılsın mı? [Her zaman]" der. Hata ayıklama, tethering, IP ağı gerekmez.
-
-**Rakip doğrulaması (spacedesk):** Kılavuzdaki "Android USB Cable Connection" adımları: PC'de Driver Console → Communication Interfaces → "USB Cable Android" işaretlenir, kablo takılır, Android viewer kendiliğinden bağlanır. Kılavuz bu açıkken dosya aktarımı gibi diğer USB uygulamalarının devre dışı kaldığını söylüyor; bu, telefonun MTP yerine aksesuar moduna alındığını gösterir (AOA olduğu çıkarımımız, kılavuz adını vermiyor). Hata ayıklama/tethering istenmiyor.
-
-**PC tarafı**
-1. Android cihazı yakala: varsayılan MTP sürücüsü cihazı tuttuğu için sürücü değiştirmeden erişim gerekir → **UsbDk** (Apache-2.0, cihazı geçici olarak ele geçirir, kaldırınca eski sürücü döner) ya da yalnız aksesuar kimliği için WinUSB INF. Tercih: UsbDk ile el sıkışma + `18D1:2D00/2D01` için WinUSB.
-2. AOA el sıkışması (control transfer): `51` GET_PROTOCOL (≥1) → `52` SEND_STRING (üretici "MYG TECH", model "MyG MobileMonitor", açıklama, sürüm, URI, seri) → `53` START. Cihaz `18D1:2D00` (ya da adb açıksa `2D01`) olarak yeniden görünür.
-3. Bulk IN/OUT uç noktaları üzerinde çoklayıcı (mux): çerçeve `{kanal:u8, tür:u8, uzunluk:u32, veri}`; kanallar motorun TCP (47984/47989/48010) ve UDP (47998-48000) portlarına PC'de 127.0.0.1 üzerinden bağlanan röle soketleri. UDP için datagram sınırı çerçevede korunur.
-4. Ayar: "USB aksesuar bağlantısı" (varsayılan açık olabilir; telefonda kullanıcı onayı zaten var). Açıkken bu cihazda MTP dosya aktarımı çalışmaz — UI'da yazılır.
-
-**Android tarafı**
-1. `res/xml/accessory_filter.xml` (manufacturer="MYG TECH", model="MyG MobileMonitor") + `USB_ACCESSORY_ATTACHED` intent filter → sistem onay diyaloğu, "Her zaman" seçilebilir.
-2. `UsbManager.openAccessory()` → FileDescriptor; aynı mux, telefonda 127.0.0.1 portlarında dinleyen röle; Moonlight istemcisi `127.0.0.1` hedefiyle bağlanır (eşleştirme aynı sertifika akışı).
-3. Kablo çıkınca röle kapanır, oturum Wi-Fi'ye düşmez (kullanıcı tercihi).
-
-**Riskler / doğrulanacaklar:** USB 2.0 bulk pratikte ~30-40 MB/sn (1080p60 HEVC için yeterli); bazı üreticilerde aksesuar modu kısıtlı; UsbDk imzalı sürücü kurulumu yönetici ister; gecikme ölçümü (hedef < tethering).
-
-**Sürücü kurulumu (yapıldı):** `UsbDkInstaller` — USB modunda "USB aksesuar bağlantısı (deneysel)" kutusu işaretlenince UsbDk yoksa kullanıcıya sorulur; onaylanırsa resmî GitHub sürümü (UsbDk 1.0.22 x64) `%ProgramData%\MyGTech\MobileMonitor\drivers` altına indirilir, sabit SHA-256 ile doğrulanır, `msiexec /qn` yönetici izniyle (UAC) kurulur. UAC reddi/iptal kutuyu geri kapatır; 3010 yeniden başlatma uyarısı verir. Ayar: `AppSettings.UsbAccessory` (varsayılan kapalı). Veri yolu henüz bağlı değil.
-
-**(a) El sıkışma deneme aracı (yapıldı, cihazla doğrulanmadı):** `Services/Aoa` — `AoaProtocol` (GET_PROTOCOL → 6 dize → START, kurulum paketi, aksesuar PID tespiti, bilinen Android VID listesi; klavye/fare/disk gibi cihazlara dokunulmaz), `UsbDkNative`/`UsbDkDevice` (UsbDkHelper.dll P/Invoke: cihaz listesi, geçici ele geçirme, overlapped kontrol aktarımı, 2 sn zaman aşımı), `AoaProbe` (el sıkışma + cihazın 8 sn içinde 18D1:2D00/2D01 olarak dönmesini bekler). UI: aksesuar kutusu açıkken "Aksesuar modunu dene" düğmesi, sonucu mesajla gösterir. Kimlik: üretici "MYG TECH", model "MyG MobileMonitor", seri `MYG-<makine adı SHA-256 ilk 8>` (makine adı gönderilmez).
-
-**Adımlar:** ~~(a)~~ PC'de el sıkışma + cihazın 2D00 olarak döndüğünü gösteren deneme aracı, (b) Android'de aksesuar açılışı + yankı testi, (c) mux + TCP röle, (d) UDP röle + akış, (e) UI ve ayar, (f) gecikme/bant genişliği ölçümü.
+24.12.2026 cihaz denemesinde aksesuar modu çalışmadı; UsbDk sürücüsü, deneme aracı ve ayarı kaldırıldı. Kablo için USB ağı (tethering) ya da isteğe bağlı USB hata ayıklama yolu kullanılır.
 
 ## Test
 

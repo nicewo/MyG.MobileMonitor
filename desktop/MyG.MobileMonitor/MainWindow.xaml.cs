@@ -41,7 +41,6 @@ public partial class MainWindow : Window
         ModeUsb.IsChecked = _c.Settings.IsUsbMode;
         ModeWifi.IsChecked = !_c.Settings.IsUsbMode;
         UsbDebugBox.IsChecked = _c.Settings.UsbDebugSetup;
-        UsbAccessoryBox.IsChecked = _c.Settings.UsbAccessory && UsbDkInstaller.IsInstalled();
 
         SourceInitialized += (_, _) => ApplyDwmStyle();
         StateChanged += (_, _) =>
@@ -95,8 +94,7 @@ public partial class MainWindow : Window
         UsbStatusText.Text = usbText;
         UsbStatusText.Visibility = string.IsNullOrEmpty(usbText) ? Visibility.Collapsed : Visibility.Visible;
         RefreshButton.IsEnabled = s == EngineState.Running;
-        UsbDebugBox.Visibility = UsbAccessoryBox.Visibility = _c.Settings.IsUsbMode ? Visibility.Visible : Visibility.Collapsed;
-        UpdateAoaProbeVisibility();
+        UsbDebugBox.Visibility = _c.Settings.IsUsbMode ? Visibility.Visible : Visibility.Collapsed;
         UpdateDiscoveredHint();
 
         if (_c.Warning is null)
@@ -323,61 +321,6 @@ public partial class MainWindow : Window
             if (r != MessageBoxResult.Yes) { UsbDebugBox.IsChecked = false; return; }
         }
         _c.SetUsbDebugSetup(on);
-    }
-
-    async void UsbAccessoryBox_Click(object sender, RoutedEventArgs e)
-    {
-        bool on = UsbAccessoryBox.IsChecked == true;
-        if (on && !UsbDkInstaller.IsInstalled())
-        {
-            var r = MessageBox.Show(this,
-                "USB aksesuar bağlantısı için UsbDk sürücüsü gerekiyor.\n\n" +
-                $"UsbDk {UsbDkInstaller.Version} (Daynix, açık kaynak, ~{UsbDkInstaller.SizeBytes / 1_000_000} MB) GitHub'dan indirilip doğrulanacak ve kurulacak. " +
-                "Windows yönetici izni isteyecek. Sürücü telefonu yalnız bağlantı sırasında ele geçirir; diğer USB cihazları etkilenmez.\n\n" +
-                "Şimdi kurulsun mu?",
-                "Sürücü gerekli", MessageBoxButton.YesNo, MessageBoxImage.Question);
-            if (r != MessageBoxResult.Yes) { UsbAccessoryBox.IsChecked = false; return; }
-
-            UsbAccessoryBox.IsEnabled = false;
-            var old = UsbAccessoryBox.Content;
-            var (result, error) = await UsbDkInstaller.InstallAsync(new Progress<string>(m => UsbAccessoryBox.Content = m));
-            UsbAccessoryBox.Content = old;
-            UsbAccessoryBox.IsEnabled = true;
-            switch (result)
-            {
-                case DriverInstallResult.Cancelled:
-                    UsbAccessoryBox.IsChecked = false; return;
-                case DriverInstallResult.Failed:
-                    UsbAccessoryBox.IsChecked = false;
-                    MessageBox.Show(this, error ?? "Bilinmeyen hata", "UsbDk kurulamadı", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                case DriverInstallResult.InstalledRebootRequired:
-                    MessageBox.Show(this, "UsbDk kuruldu. Etkin olması için bilgisayarı yeniden başlatın.", "Yeniden başlatma gerekli", MessageBoxButton.OK, MessageBoxImage.Information);
-                    break;
-            }
-        }
-        _c.Settings.UsbAccessory = on;
-        _c.Settings.Save();
-        UpdateAoaProbeVisibility();
-    }
-
-    void UpdateAoaProbeVisibility() =>
-        AoaProbeButton.Visibility = _c.Settings.IsUsbMode && UsbAccessoryBox.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-
-    async void AoaProbe_Click(object sender, RoutedEventArgs e)
-    {
-        AoaProbeButton.IsEnabled = false;
-        var old = AoaProbeButton.Content;
-        AoaProbeButton.Content = "Deneniyor…";
-        string report;
-        try
-        {
-            var ver = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0";
-            report = await Task.Run(() => MyG.MobileMonitor.Services.Aoa.AoaProbe.RunAsync(ver));
-        }
-        catch (Exception ex) { report = ex.Message; }
-        finally { AoaProbeButton.Content = old; AoaProbeButton.IsEnabled = true; }
-        MessageBox.Show(this, report, "USB aksesuar denemesi", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     void AutoStartBox_Click(object sender, RoutedEventArgs e)
