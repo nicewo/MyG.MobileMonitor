@@ -39,6 +39,12 @@
     <EmbeddedResource Include="Assets\tray-pausing.ico" LogicalName="tray-pausing.ico" />
   </ItemGroup>
 
+  <!-- Lisans ve üçüncü taraf bildirimleri: yayın klasörüne kopyalanır -->
+  <ItemGroup>
+    <None Include="..\..\LICENSE.txt" Link="LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- Yayın motoru: CI'da ..\..\dist\engine altına çıkarılır, çıktı ve yayın klasöründe engine\ olarak yer alır -->
   <ItemGroup Condition="Exists('..\..\dist\engine\sunshine.exe')">
     <None Include="..\..\dist\engine\**\*" LinkBase="engine"

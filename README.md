@@ -41,3 +41,7 @@ Android tarafının bağımlılıkları repoya gömülüdür. Host tarafının �
 - `host/`: [Apollo](https://github.com/ClassicOldSong/Apollo) (ClassicOldSong) tabanlıdır; Apollo, [Sunshine](https://github.com/LizardByte/Sunshine) (LizardByte) çatalıdır.
 
 Her iki parça da MYG Tech tarafından değiştirilmiştir: ad, kimlik, ikonlar, servis adları ve MyG MobileMonitor'a özgü geliştirmeler. Orijinal README dosyaları `README.upstream.md` adıyla ilgili klasörlerde durur.
+
+Kurulumla dağıtılan üçüncü taraf paketlerin (Velopack, QRCoder vb.) listesi ve lisansları için bkz. [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). Üçüncü tarafların telif ve lisans bildirimleri değiştirilmeden korunur.
+
+© 2026 Muhammed Yusuf Gültekin (MYG TECH)

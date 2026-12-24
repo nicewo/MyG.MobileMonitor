@@ -55,7 +55,7 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontSize="17" FontWeight="Bold" Text="MYG" Foreground="{StaticResource Text}"/>
                             <TextBlock FontSize="17" FontWeight="Light" Text="  MOBILE MONITOR" Foreground="{StaticResource SubText}"/>
-                            <TextBlock x:Name="VersionRun" Margin="9,3,0,0" FontSize="10" Foreground="{StaticResource SubText}"/>
+                            <TextBlock x:Name="VersionRun" ToolTip="GPL-3.0 lisanslı · © 2026 Muhammed Yusuf Gültekin (MYG TECH) · Üçüncü taraf bildirimleri: THIRD-PARTY-NOTICES.md" Margin="9,3,0,0" FontSize="10" Foreground="{StaticResource SubText}"/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                             <Ellipse x:Name="StatusDot" Width="7" Height="7" Fill="{StaticResource Green}" VerticalAlignment="Center"/>
