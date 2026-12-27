@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         ModeWifi.IsChecked = !_c.Settings.IsUsbMode;
         UsbDebugBox.IsChecked = _c.Settings.UsbDebugSetup;
 
+        IsVisibleChanged += (_, _) => { if (IsVisible) LoadTabletAudio(); };
         SourceInitialized += (_, _) => ApplyDwmStyle();
         StateChanged += (_, _) =>
         {
@@ -351,6 +352,50 @@ public partial class MainWindow : Window
         ((App)System.Windows.Application.Current).SetChargeOverlay(ChargeOverlayBox.IsChecked == true);
 
     public void SyncChargeOverlay(bool on) => ChargeOverlayBox.IsChecked = on;
+
+    // ---- Tablet ses cihazı ----
+
+    sealed record AudioChoice(string Id, string Name);
+    bool _loadingAudio;
+
+    void LoadTabletAudio()
+    {
+        var saved = _c.Settings.TabletAudioDevice;
+        var list = new List<AudioChoice> { new("", "Yok (PC'nin sesi)") };
+        list.AddRange(_c.TabletAudioDevices().Select(o => new AudioChoice(o.Id, o.Name)));
+        bool any = list.Count > 1;
+        if (list.All(a => a.Id != saved)) list.Add(new(saved, "Seçili aygıt bağlı değil"));
+
+        _loadingAudio = true;
+        try
+        {
+            TabletAudioBox.ItemsSource = list;
+            TabletAudioBox.SelectedItem = list.First(a => a.Id == saved);
+        }
+        finally { _loadingAudio = false; }
+        TabletAudioBox.Visibility = list.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        TabletAudioHint.Text = any
+            ? "Seçilirse tablet yalnız bu aygıta verilen programları duyar. Programı Windows Ayarları > Sistem > Ses > Ses karıştırıcısı'ndan bu aygıta yönlendir."
+            : "Bu PC'de sanal ses aygıtı yok. Olsaydı seçtiğin programın sesini yalnız tablete verebilirdin.";
+    }
+
+    void TabletAudioBox_DropDownOpened(object? sender, EventArgs e) => LoadTabletAudio();
+
+    async void TabletAudioBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingAudio || TabletAudioBox.SelectedItem is not AudioChoice a || a.Id == _c.Settings.TabletAudioDevice) return;
+        if (_c.Devices.Any(d => d.Device.Connected) &&
+            MessageBox.Show(this, "Ses aygıtı değişince paylaşım yeniden başlar ve açık yayın kısa süre kesilir. Devam edilsin mi?",
+                "Tablet ses cihazı", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            LoadTabletAudio();
+            return;
+        }
+        TabletAudioBox.IsEnabled = false;
+        try { await _c.SetTabletAudioDeviceAsync(a.Id); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Ses aygıtı değiştirilemedi", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        finally { TabletAudioBox.IsEnabled = true; }
+    }
 
     void LogLink_Click(object sender, RoutedEventArgs e)
     {

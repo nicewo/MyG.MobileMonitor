@@ -134,13 +134,13 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
     async Task SetSessionAsync(DeckEnvelope e, ISessionControl control)
     {
         var request = DeckCodec.ReadPayload<SessionSet>(e);
-        if (!request.IsValid()) throw new DeckProtocolException(DeckErrorCodes.Invalid, "Geçersiz ekran seçimi.", e.MessageId);
+        if (!request.IsValid()) throw new DeckProtocolException(DeckErrorCodes.Invalid, "Geçersiz ekran ya da ses seçimi.", e.MessageId);
         if (!auth.CanSwitchScreen(cert)) throw new DeckProtocolException(DeckErrorCodes.Forbidden, "Bu cihazın PC'yi kontrol izni yok. İzin PC'deki cihaz ayarlarından verilir.", e.MessageId);
         try { await control.SetAsync(deviceId, request); }
         catch (Exception ex)   // motor zaman aşımı (OperationCanceledException) da yanıtlanır
         {
-            log($"Ekran: '{deviceName}' değiştiremedi: {ex.Message}");
-            throw new DeckProtocolException(DeckErrorCodes.CommandFailed, ex is InvalidOperationException ? ex.Message : "PC ekranı değiştiremedi.", e.MessageId);
+            log($"Yayın ayarı: '{deviceName}' değiştiremedi: {ex.Message}");
+            throw new DeckProtocolException(DeckErrorCodes.CommandFailed, ex is InvalidOperationException ? ex.Message : "PC bu değişikliği yapamadı.", e.MessageId);
         }
         await SyncSessionAsync(e.MessageId);
     }

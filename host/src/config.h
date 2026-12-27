@@ -158,6 +158,7 @@ namespace config {
     bool install_steam_drivers;
     bool keep_default;
     bool auto_capture;
+    std::string capture_sink;  ///< Windows only: capture this output instead of the default one, without changing the default.
   };
 
   constexpr int ENCRYPTION_MODE_NEVER = 0;  // Never use video encryption, even if the client supports it

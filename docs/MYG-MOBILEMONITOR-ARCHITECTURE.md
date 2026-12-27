@@ -188,6 +188,20 @@ Windows ekran düzenine (Win+P, `SetDisplayConfig`) dokunulmaz, sanal ekran kald
 - Kopunca seçim 10 dakika saklanır. Hemen Genişlet'e dönülen durumlar: PC'den bağlantıyı kesmek, moddan çıkmak, tabletten uygulamayı sonlandırmak (`cancel`), seçimi yapan yokken başka tabletin bağlanması.
 - Tablet yayın ekranını oturumu sonlandırmadan kapatırsa motor bunu Wi-Fi kopmasından ayıramaz; 10 dakikalık süre işler. Hemen dönmek isteyen istemci önce `session.set {display: "extend"}` gönderir.
 
+### 7.2 Sesin yönü: PC / Tablet / İkisi (karar, Aralık 2026)
+
+`session.state` içinde `audio: "pc"|"tablet"|"both"` ve `audioModes: [...]`, `session.set` içinde `audio?` (tek başına da gönderilebilir). İzin 7.1 ile aynıdır. PC'nin hoparlörü tek olduğu için seçim bütün tabletlere ortaktır. `audioModes` boşsa cihaz sesi değiştiremez (izin yok ya da yayın almıyor).
+
+- **both** (varsayılan): bugünkü davranış. **pc:** tablet kendi çıkışını kısar, PC tarafında bir şey değişmez. **tablet:** PC hoparlörü susar.
+- **Susturma yöntemi:** hoparlöre ulaşmadığı bilinen bir sanal aygıt (Steam Streaming Speakers, VB-Audio Virtual Cable, Virtual Audio Driver) varsa varsayılan çıkış ona alınır. Yoksa varsayılan çıkış susturulur. Sürücü kurulmaz; motorun sanal aygıta kendi geçişi ve Steam sürücüsü kurması `sunshine.conf` ile kapatılır (`virtual_sink = none`, `install_steam_audio_drivers = disabled`).
+- **Loopback ölçümü:** susturulan aygıtta yakalamanın sürdüğü varsayılmaz. Aygıt yayında ilk kez görülünce uygulama yaklaşık 18 kHz, -50 dBFS bir ton çalar, loopback'te arar, sonra susturup yeniden arar (PC sesi bir kez yarım saniyeden kısa kesilir). Yakalama susuyorsa ya da ölçülemiyorsa `tablet`, `audioModes`'a girmez; nedeni Deck kaydına yazılır. Olumlu sonuç saklanır, yeniden ölçülmez.
+- **Elle deneme yapılmadı:** T98 sırasında ölçüm betiğini bu PC'de çalıştırma izni yoktu. Bu PC'nin aygıtında sonucun ne olduğu donanimda dogrulanmadi; ilk yayında Deck kaydındaki "Ses:" satırı gösterir.
+- **Geri açma:** yapılan her değişiklik önce `audio-restore.json` dosyasına yazılır; yazılamazsa susturulmaz. Yayın bitince, paylaşım ya da program kapanınca hemen, bütün tabletler koparsa 30 sn sonra geri açılır. Çökmeden sonra bir sonraki açılışta düzelir. Susturulmuşken çekilen kulaklık yeniden takılınca açılır. Kopan tablet 10 dakika içinde dönerse seçim sürer.
+- **Kullanıcının ayarı:** ses düzeyine dokunulmaz. Kullanıcının önceden susturduğu aygıt sonunda da susturulmuş kalır. Kullanıcı (ya da Deck'teki ses düğmesi) susturmayı kaldırırsa durum `both` olur. Çıkış aygıtı değişirse 3 sn içinde yenisi susturulur, eskisi açılır; yenisi susturulamıyorsa `both`'a dönülür.
+- **Tablet ses cihazı** (Uygulama tercihleri): seçilen sanal çıkış motora `capture_sink` ile verilir; motor varsayılanı değiştirmeden yalnız onu yakalar, aygıt yoksa varsayılan çıkışa döner. Seçim değişince paylaşım yeniden başlar. Bu durumda `tablet` seçeneği yoktur: PC hoparlöründeki sesi zaten tablet duymaz.
+
+**PC** (`Audio/`): `AudioHold` süre durum makinesi, `SpeakerSilencer` susturma ve geri açma, `WindowsAudioDevices` Windows çağrıları, `AudioSwitchService` akış, `SessionControl` ekran ve ses isteğini birleştirir.
+
 ## 8. Deck Mode — hedef mimari
 
 Deck, yayın motorundan bağımsız olmalıdır. Sunshine/Apollo kapalıyken de sistem izleme ve kontrol paneli çalışabilmelidir.

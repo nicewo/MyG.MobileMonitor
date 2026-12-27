@@ -145,6 +145,11 @@
                                     <CheckBox x:Name="AutoStartBox" Content="Windows açılışında başlat" Foreground="{StaticResource Text}" Click="AutoStartBox_Click"/>
                                     <CheckBox x:Name="ShareOnLaunchBox" Content="Uygulama açılınca paylaşımı başlat" Foreground="{StaticResource Text}" Margin="0,10,0,0" Click="ShareOnLaunchBox_Click"/>
                                     <CheckBox x:Name="ChargeOverlayBox" Content="Telefon şarj gücünü göster" Foreground="{StaticResource Text}" Margin="0,10,0,0" Click="ChargeOverlayBox_Click" ToolTip="Eşleşmiş cihazda uygulama ya da kabloda USB hata ayıklama açık olmalı"/>
+                                    <TextBlock Text="Tablet ses cihazı" Margin="0,14,0,5"/>
+                                    <ComboBox x:Name="TabletAudioBox" HorizontalAlignment="Stretch" Margin="0,0,0,5" DropDownOpened="TabletAudioBox_DropDownOpened" SelectionChanged="TabletAudioBox_SelectionChanged">
+                                        <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" Foreground="Black" TextTrimming="CharacterEllipsis"/></DataTemplate></ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBlock x:Name="TabletAudioHint" Style="{StaticResource Hint}"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

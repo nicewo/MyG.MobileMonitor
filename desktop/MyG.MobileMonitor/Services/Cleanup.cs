@@ -39,6 +39,7 @@ public static class Cleanup
     {
         StopEngines();
         StopAdb();
+        try { Audio.SpeakerSilencer.CreateDefault().RestorePending(); } catch { }   // PC sessiz kalmasın
         try { AutoStart.Set(false); } catch { }
         foreach (var rule in new[] { EngineHost.FirewallRuleName, QrPairingServer.FirewallRuleName, Deck.DeckService.FirewallRuleName })
         {

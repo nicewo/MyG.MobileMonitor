@@ -447,7 +447,10 @@ namespace platf::audio {
       return capture_e::ok;
     }
 
-    int init(std::uint32_t sample_rate, std::uint32_t frame_size, std::uint32_t channels_out) {
+    /**
+     * @param capture_id device_id of the output to capture, empty for the default one.
+     */
+    int init(std::uint32_t sample_rate, std::uint32_t frame_size, std::uint32_t channels_out, const std::wstring &capture_id) {
       audio_event.reset(CreateEventA(nullptr, FALSE, FALSE, nullptr));
       if (!audio_event) {
         BOOST_LOG(error) << "Couldn't create Event handle"sv;
@@ -478,7 +481,16 @@ namespace platf::audio {
         return -1;
       }
 
-      auto device = default_device(device_enum);
+      device_t device;
+      if (capture_id.empty()) {
+        device = default_device(device_enum);
+      } else {
+        status = device_enum->GetDevice(capture_id.c_str(), &device);
+        if (FAILED(status)) {
+          BOOST_LOG(error) << "Couldn't open the selected capture sink [0x"sv << util::hex(status).to_string_view() << ']';
+          return -1;
+        }
+      }
       if (!device) {
         return -1;
       }
@@ -764,7 +776,17 @@ namespace platf::audio {
     std::unique_ptr<mic_t> microphone(const std::uint8_t *mapping, int channels, std::uint32_t sample_rate, std::uint32_t frame_size) override {
       auto mic = std::make_unique<mic_wasapi_t>();
 
-      if (mic->init(sample_rate, frame_size, channels)) {
+      std::wstring capture_id;
+      if (!config::audio.capture_sink.empty()) {
+        auto matched = find_device_id(match_all_fields(from_utf8(config::audio.capture_sink)));
+        if (matched) {
+          capture_id = matched->second;
+        } else {
+          BOOST_LOG(warning) << "Selected capture sink is not present, capturing the default output: "sv << config::audio.capture_sink;
+        }
+      }
+
+      if (mic->init(sample_rate, frame_size, channels, capture_id)) {
         return nullptr;
       }
 

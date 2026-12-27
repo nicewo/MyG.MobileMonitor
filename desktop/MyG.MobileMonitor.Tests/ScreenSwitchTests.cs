@@ -136,10 +136,21 @@ public sealed class SessionMessageTests
         Assert.Equal(new SessionSet(SessionDisplay.Mirror), Parse("""{"display":"mirror"}"""));
         Assert.Equal(new SessionSet(SessionDisplay.Mirror, @"\\.\DISPLAY2"), Parse("""{"display":"mirror","screen":"\\\\.\\DISPLAY2"}"""));
         Assert.True(Parse("""{"display":"extend"}""").IsValid());
+        Assert.Equal(new SessionSet(Audio: SessionAudio.Tablet), Parse("""{"audio":"tablet"}"""));
+        Assert.True(Parse("""{"audio":"pc"}""").IsValid());
+        Assert.True(Parse("""{"display":"mirror","audio":"both"}""").IsValid());
+    }
+
+    [Fact]
+    public void Set_without_any_change_is_invalid()
+    {
+        Assert.False(Parse("{}").IsValid());
+        Assert.False(Parse("""{"display":null}""").IsValid());
+        Assert.False(Parse("""{"audio":"pc","screen":"M"}""").IsValid());
     }
 
     [Theory]
-    [InlineData("{}")] [InlineData("""{"display":"clone"}""")] [InlineData("""{"display":1}""")] [InlineData("""{"display":null}""")]
+    [InlineData("""{"display":"clone"}""")] [InlineData("""{"display":1}""")] [InlineData("""{"audio":"speaker"}""")] [InlineData("""{"audio":2}""")]
     [InlineData("""{"display":"mirror","path":"x"}""")]
     public void Malformed_set_is_rejected(string payload) =>
         Assert.Equal(DeckErrorCodes.BadRequest, Assert.Throws<DeckProtocolException>(() => Parse(payload)).Code);
@@ -155,8 +166,9 @@ public sealed class SessionMessageTests
     [Fact]
     public void State_message_has_the_agreed_shape()
     {
-        var json = Encoding.UTF8.GetString(DeckCodec.Encode(DeckMessageTypes.SessionState, new SessionState(SessionDisplay.Mirror, "M", [new("M", "Ekran 1", true)], true), TimeProvider.System));
-        Assert.Contains("""{"display":"mirror","screen":"M","screens":[{"id":"M","name":"Ekran 1","primary":true}],"canSwitch":true}""", json);
+        var json = Encoding.UTF8.GetString(DeckCodec.Encode(DeckMessageTypes.SessionState, new SessionState(SessionDisplay.Mirror, "M", [new("M", "Ekran 1", true)], true,
+            SessionAudio.Tablet, [SessionAudio.Pc, SessionAudio.Tablet, SessionAudio.Both]), TimeProvider.System));
+        Assert.Contains("""{"display":"mirror","screen":"M","screens":[{"id":"M","name":"Ekran 1","primary":true}],"canSwitch":true,"audio":"tablet","audioModes":["pc","tablet","both"]}""", json);
     }
 }
 

@@ -35,6 +35,9 @@ public sealed class AppSettings
     /// <summary>USB ile takılı telefonun şarj gücünü masaüstünde (saatin üstünde) göster. adb kullanır; varsayılan kapalı.</summary>
     public bool ShowChargeOverlay { get; set; }
 
+    /// <summary>"Tablet ses cihazı": yalnız bu sanal çıkış yakalanır. Boşsa Windows'un varsayılan çıkışı.</summary>
+    public string TabletAudioDevice { get; set; } = "";
+
     /// <summary>
     /// Ayar dosyasını okur. Geçiş: <see cref="UsbDebugSetup"/> alanı olmayan (eski sürüm) dosyada USB modu
     /// kullanılıyorsa adb ile kurulum açık kabul edilir; mevcut USB tabletleri güncellemeden sonra da bağlanır.

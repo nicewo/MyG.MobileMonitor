@@ -39,7 +39,8 @@ public sealed class EngineHost
     }
 
     /// <summary>Motor ayar dosyasını ve tek uygulamalık apps.json'u yazar.</summary>
-    public void WriteConfig(bool usbMode)
+    /// <param name="captureDevice">Yalnız bu ses çıkışı yakalanır; boşsa Windows'un varsayılan çıkışı.</param>
+    public void WriteConfig(bool usbMode, string captureDevice = "")
     {
         Directory.CreateDirectory(AppSettings.DataDir);
         Directory.CreateDirectory(Path.Combine(AppSettings.DataDir, "credentials"));
@@ -61,6 +62,10 @@ public sealed class EngineHost
             // USB kablo: kayıp yok, FEC düşük, bit hızı serbest (USB 2.0 tethering ~100+ Mbps).
             .AppendLine(usbMode ? "fec_percentage = 10" : "fec_percentage = 35")
             .AppendLine(usbMode ? "max_bitrate = 50000" : "max_bitrate = 15000")
+            // Varsayılan çıkışı yalnız PC uygulaması değiştirir (Audio/): motor sanal aygıta kendisi geçmez, sürücü kurmaz
+            .AppendLine("virtual_sink = none")
+            .AppendLine("install_steam_audio_drivers = disabled")
+            .AppendLine(captureDevice.Length > 0 ? $"capture_sink = {captureDevice.ReplaceLineEndings("")}" : "")
             .ToString();
         File.WriteAllText(ConfFile, conf);
 

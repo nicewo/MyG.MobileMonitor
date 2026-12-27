@@ -226,7 +226,8 @@ public partial class App : System.Windows.Application
 
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
-        // Oturum kapanıyor / Windows kapanıyor: beklemeden motoru kapat
+        // Oturum kapanıyor / Windows kapanıyor: beklemeden PC sesini aç, motoru kapat
+        Controller.RestoreAudio();
         Controller.Engine.KillNow();
         _charge.Stop();
         Cleanup.StopAdb();
@@ -236,6 +237,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        Controller.RestoreAudio();
         Controller.Engine.KillNow();
         _tray?.Dispose();
         base.OnExit(e);

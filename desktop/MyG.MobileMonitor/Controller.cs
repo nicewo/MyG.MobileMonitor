@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows;
+using MyG.MobileMonitor.Audio;
 using MyG.MobileMonitor.Deck;
 using MyG.MobileMonitor.Devices;
 using MyG.MobileMonitor.Deck.Protocol;
@@ -30,12 +31,55 @@ public sealed class Controller
     /// <summary>Yayın sürerken Genişlet / Yinele geçişi.</summary>
     readonly ScreenSwitchService _screens;
 
+    /// <summary>Yayın sürerken sesin yönü: PC, tablet ya da ikisi.</summary>
+    readonly AudioSwitchService _audio;
+    readonly IAudioDevices _audioDevices = new WindowsAudioDevices();
+    readonly System.Threading.Timer _audioRetry;
+
     public Controller()
     {
         _screens = new ScreenSwitchService(() => State == EngineState.Running ? _api : null, new DesktopScreens(s => Deck?.Log(s)), log: s => Deck?.Log(s));
         _screens.Switched += () => _ = RefreshDevicesAsync();
-        Deck = new DeckService(Inventory.Store, ChangeModeFromDeviceAsync, _screens);
+        _audio = new AudioSwitchService(() => State == EngineState.Running ? _api : null, SpeakerSilencer.CreateDefault(_audioDevices, s => Deck?.Log(s)),
+            () => FindTabletAudioDevice() is not null, log: s => Deck?.Log(s));
+        Deck = new DeckService(Inventory.Store, ChangeModeFromDeviceAsync, new SessionControl(_screens, _audio));
         Deck.Changed += () => { _ = RefreshDevicesAsync(); StateChanged?.Invoke(); };
+        // Susturulan aygıt o an takılı değilse (çekilen kulaklık) geri takılınca açılır
+        _audioRetry = new(_ => RestorePendingAudio(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => RestoreAudio();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => RestoreAudio();
+    }
+
+    void RestorePendingAudio()
+    {
+        try { _audio.RestorePending(); }
+        catch (Exception ex) { Deck.Log($"Ses geri açılamadı: {ex.Message}"); }
+    }
+
+    /// <summary>Program kapanıyor: PC hoparlörünü hemen geri açar ve bir daha susturmaz.</summary>
+    public void RestoreAudio()
+    {
+        try { _audio.Shutdown(); }
+        catch (Exception ex) { Deck.Log($"Ses geri açılamadı: {ex.Message}"); }   // aygıt dosyada kayıtlı; sonraki açılışta düzelir
+    }
+
+    // ---- Tablet ses cihazı ----
+
+    /// <summary>"Tablet ses cihazı" olarak seçilebilecek sanal çıkışlar.</summary>
+    public IReadOnlyList<AudioOutput> TabletAudioDevices() => _audioDevices.GetOutputs().Where(o => o.IsVirtual).ToList();
+
+    AudioOutput? FindTabletAudioDevice() =>
+        Settings.TabletAudioDevice.Length == 0 ? null : _audioDevices.GetOutputs().FirstOrDefault(o => o.Id == Settings.TabletAudioDevice);
+
+    /// <summary>Yakalanacak ses aygıtını değiştirir; motor ayarı olduğu için paylaşım açıksa yeniden başlatılır.</summary>
+    public async Task SetTabletAudioDeviceAsync(string id)
+    {
+        if (Settings.TabletAudioDevice == id) return;
+        Settings.TabletAudioDevice = id;
+        Settings.Save();
+        if (State != EngineState.Running) return;
+        await StopAsync();
+        await StartAsync();
     }
 
     // PC'de kullanıcının başlattığı eşleştirme pencereleri (PIN / QR / USB onayı)
@@ -76,6 +120,7 @@ public sealed class Controller
     /// <param name="resumeSharing">Sessiz güncellemeden önce paylaşım açıktı; ayar kapalı olsa da yeniden başlat.</param>
     public async Task InitializeAsync(bool resumeSharing = false)
     {
+        await Task.Run(RestorePendingAudio);   // önceki çalışma çökmeyle bittiyse susturulmuş aygıt burada açılır
         if (Inventory.Store.LoadWarning is { } profileWarning) SetWarning(profileWarning, WarningAction.None);
         else if (Deck.Profiles.LoadWarning is { } deckWarning) SetWarning(deckWarning, WarningAction.None);
         await Deck.SyncAsync();   // Deck motor kapalıyken de çalışır
@@ -120,7 +165,7 @@ public sealed class Controller
         {
             await Task.Run(() =>
             {
-                Engine.WriteConfig(Settings.IsUsbMode);
+                Engine.WriteConfig(Settings.IsUsbMode, Settings.TabletAudioDevice);
                 Engine.EnsureFirewallRule();
             });
 
@@ -183,6 +228,7 @@ public sealed class Controller
         _pollCts?.Cancel();
         _qr?.Stop();
         _usb?.Stop();
+        await _audio.ResetAsync();   // PC sesi, motorun kapanması beklenmeden geri gelir
         await Engine.StopAsync(_api);
         await _screens.ResetAsync();
         Ui(() => { Devices.Clear(); Discovered.Clear(); });
@@ -204,10 +250,12 @@ public sealed class Controller
                 {
                     SetWarning("Yayın motoru beklenmedik şekilde kapandı.", WarningAction.OpenLog);
                     Set(EngineState.Error, "Motor kapandı");
+                    await _audio.ResetAsync();
                     Ui(() => Devices.Clear());
                     await _screens.ResetAsync();
                     break;
                 }
+                try { await _audio.TickAsync(); } catch (Exception ex) { Deck.Log($"Ses: {ex.Message}"); }
                 try { await _screens.TickAsync(); } catch { }
                 try { await CompleteUserInitiatedPairingsAsync(); } catch { }
                 try { await RefreshDevicesAsync(); } catch { }
@@ -262,7 +310,11 @@ public sealed class Controller
     async Task AfterDeviceChangeAsync(string uuid, DeviceMode before)
     {
         var now = Inventory.Store.Get(uuid)?.PreferredMode ?? DeviceMode.None;
-        if (now != DeviceMode.Monitor) try { await _screens.EndAsync(uuid); } catch { }   // olmazsa yoklama yeniden dener
+        if (now != DeviceMode.Monitor)
+        {
+            try { await _audio.EndAsync(uuid); } catch { }   // olmazsa yoklama yeniden dener
+            try { await _screens.EndAsync(uuid); } catch { }
+        }
         if (Inventory.Store.Get(uuid) is null) await Deck.CloseDeviceAsync(uuid, "Eşleşme kaldırıldı");
         else if (now == DeviceMode.None) await Deck.CloseSessionsAsync(uuid, "Cihaz artık kullanılmıyor");
         else
@@ -516,7 +568,8 @@ public sealed class Controller
     {
         if (_api is null) return;
         await _api.DisconnectAsync(d.Uuid);
-        await _screens.EndAsync(d.Uuid);   // bilerek kesildi: ekran seçimi saklanmaz
+        await _audio.EndAsync(d.Uuid);     // bilerek kesildi: ses ve ekran seçimi saklanmaz
+        await _screens.EndAsync(d.Uuid);
     }
 
     /// <summary>Eşleşen cihazın yalnızca adını değiştirir; motordaki izinler ve mod ayarları korunur.</summary>

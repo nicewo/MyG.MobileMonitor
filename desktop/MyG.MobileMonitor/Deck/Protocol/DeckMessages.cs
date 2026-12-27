@@ -98,17 +98,24 @@ public sealed record ModeState(Devices.DeviceMode Mode);
 /// <summary>Extend: tablet ek ekran (sanal ekran). Mirror: tablet PC'nin bir ekranını gösterir; Windows düzeni değişmez.</summary>
 public enum SessionDisplay { Extend, Mirror }
 
+/// <summary>Both: PC ve tablet duyar. Pc: tablet kendi çıkışını kısar. Tablet: PC hoparlörü susar.</summary>
+public enum SessionAudio { Both, Pc, Tablet }
+
 /// <summary>Yinelenebilecek PC ekranı. <see cref="Id"/> yalnız <c>session.set</c>'te geri gönderilir.</summary>
 public sealed record SessionScreen(string Id, string Name, bool Primary);
 
-/// <summary><see cref="Screen"/>: yinelenen ekran, Genişlet'te null. <see cref="CanSwitch"/> false: izin yok, yayın yok ya da ikinci bir tablet yayın alıyor.</summary>
-public sealed record SessionState(SessionDisplay Display, string? Screen, List<SessionScreen> Screens, bool CanSwitch);
+/// <summary><see cref="Screen"/>: yinelenen ekran, Genişlet'te null. <see cref="CanSwitch"/> false: izin yok, yayın yok ya da ikinci bir tablet yayın alıyor.
+/// <see cref="Audio"/> bütün tabletlere ortaktır. <see cref="AudioModes"/>: şu an seçilebilenler; boşsa bu cihaz sesi değiştiremez.</summary>
+public sealed record SessionState(SessionDisplay Display, string? Screen, List<SessionScreen> Screens, bool CanSwitch,
+    SessionAudio Audio = SessionAudio.Both, List<SessionAudio>? AudioModes = null);
 
-/// <summary><see cref="Screen"/> verilmezse Windows ana ekranı yinelenir.</summary>
-public sealed record SessionSet(SessionDisplay Display, string? Screen = null)
+/// <summary>Ekran, ses ya da ikisi birden; verilmeyen değişmez. <see cref="Screen"/> verilmezse Windows ana ekranı yinelenir.</summary>
+public sealed record SessionSet(SessionDisplay? Display = null, string? Screen = null, SessionAudio? Audio = null)
 {
     /// <summary>Ekran yalnız Yinele'de verilebilir. Metot: özellik olsaydı mesaj alanı sayılırdı.</summary>
-    public bool IsValid() => Enum.IsDefined(Display) && (Screen is null || (Display == SessionDisplay.Mirror && Screen.Length is > 0 and <= 64));
+    public bool IsValid() => (Display is not null || Audio is not null)
+        && (Display is not { } d || Enum.IsDefined(d)) && (Audio is not { } a || Enum.IsDefined(a))
+        && (Screen is null || (Display == SessionDisplay.Mirror && Screen.Length is > 0 and <= 64));
 }
 
 // ---- Şarj gücü ----

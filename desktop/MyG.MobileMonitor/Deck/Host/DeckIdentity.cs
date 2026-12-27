@@ -73,7 +73,7 @@ public sealed class DeckDeviceAuthorizer(string engineStateFile, DeviceProfileSt
     public bool AnyPaired() => PairedClientCertificates.Load(engineStateFile).Values.Any(id => profiles.Get(id) is not null);
 
     /// <summary>
-    /// Yayınlanan ekranı değiştirebilir mi. İzin PC'de kapatıldıysa hayır; hiç karar verilmediyse Monitör cihazı değiştirebilir,
+    /// Yayınlanan ekranı ve sesin yönünü değiştirebilir mi. İzin PC'de kapatıldıysa hayır; hiç karar verilmediyse Monitör cihazı değiştirebilir,
     /// çünkü yayında zaten fare ve klavye izni taşır.
     /// </summary>
     public bool CanSwitchScreen(X509Certificate? clientCert) =>

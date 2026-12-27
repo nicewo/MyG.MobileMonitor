@@ -407,7 +407,7 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         {
             if (Fail is { } f) throw new InvalidOperationException(f);
             Got.Add((deviceId, request));
-            Display = request.Display;
+            Display = request.Display ?? Display;
             return Task.CompletedTask;
         }
         public void Raise() => StateChanged?.Invoke();
