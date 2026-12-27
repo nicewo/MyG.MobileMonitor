@@ -92,6 +92,7 @@ public sealed class DeckApiHost : IAsyncDisposable
     public event Action<string, bool>? ChargeBackgroundChanged;
 
     volatile bool _chargeWanted;
+    long _linkOrder;
 
     /// <summary>Bağlı ve sonradan bağlanacak cihazlardan şarj raporu istenir ya da bırakılır.</summary>
     public Task SetChargeReportsAsync(bool wanted)
@@ -128,6 +129,8 @@ public sealed class DeckApiHost : IAsyncDisposable
     IEnumerable<ModeLinkConnection> LinksOf(string deviceId) => _links.Keys.Where(l => l.DeviceId == deviceId);
     /// <summary>Açık mod oturumundaki tablet uygulamasının sürümü; bağlı değilse null.</summary>
     public string? AppVersionOf(string deviceId) => LinksOf(deviceId).Select(l => l.AppVersion).FirstOrDefault(v => v is not null);
+    /// <summary>Cihazın en son açılan mod oturumunun PC tarafındaki adresi (kablo çekilince ölü oturum bir süre daha listede kalır).</summary>
+    public IPAddress? LocalAddressOf(string deviceId) => LinksOf(deviceId).MaxBy(l => l.Order)?.LocalAddress;
     public Task NotifyModeChangingAsync(string deviceId, DeviceMode target) => Task.WhenAll(LinksOf(deviceId).Select(l => l.NotifyChangingAsync(target)));
     public Task NotifyModeAsync(string deviceId, DeviceMode mode) => Task.WhenAll(LinksOf(deviceId).Select(l => l.NotifyStateAsync(mode)));
 
@@ -214,7 +217,7 @@ public sealed class DeckApiHost : IAsyncDisposable
             if (link is { } l)
             {
                 var mode = new ModeLinkConnection(ws, ssl.RemoteCertificate!, _auth, l.DeviceId, l.Name, _changeMode, _time, _opt.IdleTimeout, _log, () => ConnectionsChanged?.Invoke(),
-                    () => _chargeWanted, r => ChargeReported?.Invoke(l.DeviceId, r), session: _session);
+                    () => _chargeWanted, r => ChargeReported?.Invoke(l.DeviceId, r), session: _session, localAddress: (tcp.Client.LocalEndPoint as IPEndPoint)?.Address) { Order = Interlocked.Increment(ref _linkOrder) };
                 _links[mode] = 0;
                 handedOver = true;
                 try { await mode.RunAsync(_stop.Token); }

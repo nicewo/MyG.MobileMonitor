@@ -14,6 +14,8 @@ import android.net.RouteInfo;
 import android.os.Build;
 
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -51,6 +53,10 @@ public class NvConnection {
     private static Semaphore connectionAllowed = new Semaphore(1);
     private final boolean isMonkey;
     private final Context appContext;
+    /** Vazgeçildi: sonuç artık bildirilmez, kurulmakta olan bağlantı başlatılmaz. */
+    private volatile boolean cancelled;
+    private volatile boolean inNative;   // yerel bağlantı kuruluyor ya da açık: yalnız o zaman kesilebilir
+    private boolean started;             // MoonBridge.class kilidi içinde
 
     public NvConnection(Context appContext, ComputerDetails.AddressTuple host, int httpsPort, String uniqueId, StreamConfiguration config, LimelightCryptoProvider cryptoProvider, X509Certificate serverCert)
     {
@@ -89,15 +95,31 @@ public class NvConnection {
         return new SecureRandom().nextInt();
     }
 
+    /** Beklemeden vazgeçer; geri çağrı gelmez. Ağ kopmuşsa kapanış birkaç saniye sürebilir, sonraki bağlantı onu bekler. */
+    public void abandon() {
+        cancelled = true;
+        new Thread(this::stop, "MyG-Stop").start();
+    }
+
+    /** Bağlantı kurulmamışsa ya da zaten durdurulduysa yalnız vazgeçer. */
     public void stop() {
+        cancelled = true;
+
         // Interrupt any pending connection. This is thread-safe.
-        MoonBridge.interruptConnection();
+        if (inNative) {
+            MoonBridge.interruptConnection();
+        }
 
         // Moonlight-core is not thread-safe with respect to connection start and stop, so
         // we must not invoke that functionality in parallel.
         synchronized (MoonBridge.class) {
+            if (!started) {
+                return;
+            }
+            started = false;
             MoonBridge.stopConnection();
             MoonBridge.cleanupBridge();
+            inNative = false;
         }
 
         // Now a pending connection can be processed
@@ -385,8 +407,24 @@ public class NvConnection {
         return true;
     }
 
-    public void start(final AudioRenderer audioRenderer, final VideoDecoderRenderer videoDecoderRenderer, final NvConnectionListener connectionListener)
+    /** Vazgeçilen bağlantının geri çağrıları yeni bağlantıya karışmasın. */
+    private NvConnectionListener untilCancelled(final NvConnectionListener listener) {
+        return (NvConnectionListener) Proxy.newProxyInstance(NvConnectionListener.class.getClassLoader(),
+                new Class<?>[]{NvConnectionListener.class}, (proxy, method, args) -> {
+                    if (cancelled) {
+                        return method.getReturnType() == boolean.class ? false : null;
+                    }
+                    try {
+                        return method.invoke(listener, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+    }
+
+    public void start(final AudioRenderer audioRenderer, final VideoDecoderRenderer videoDecoderRenderer, final NvConnectionListener listener)
     {
+        final NvConnectionListener connectionListener = untilCancelled(listener);
         new Thread(new Runnable() {
             public void run() {
                 context.connListener = connectionListener;
@@ -424,7 +462,7 @@ public class NvConnection {
                         }
                     }
 
-                    if (!retry) break;
+                    if (!retry || cancelled) break;
                     tryCount += 1;
 
                     try {
@@ -436,6 +474,10 @@ public class NvConnection {
 
                 if (tryCount >= 5) {
                     context.connListener.stageFailed(appName, 0, -408);
+                    return;
+                }
+
+                if (cancelled) {
                     return;
                 }
 
@@ -455,6 +497,12 @@ public class NvConnection {
                 // Moonlight-core is not thread-safe with respect to connection start and stop, so
                 // we must not invoke that functionality in parallel.
                 synchronized (MoonBridge.class) {
+                    inNative = true;
+                    if (cancelled) {
+                        inNative = false;
+                        connectionAllowed.release();
+                        return;
+                    }
                     MoonBridge.setupBridge(videoDecoderRenderer, audioRenderer, connectionListener);
                     int ret = MoonBridge.startConnection(context.serverAddress.address,
                             context.serverAppVersion, context.serverGfeVersion, context.rtspSessionUrl,
@@ -473,9 +521,11 @@ public class NvConnection {
                         // LiStartConnection() failed, so the caller is not expected
                         // to stop the connection themselves. We need to release their
                         // semaphore count for them.
+                        inNative = false;
                         connectionAllowed.release();
                         return;
                     }
+                    started = true;
                 }
             }
         }).start();

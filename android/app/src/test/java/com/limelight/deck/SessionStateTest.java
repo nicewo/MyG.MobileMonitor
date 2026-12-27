@@ -45,6 +45,14 @@ public class SessionStateTest {
         assertTrue(parse("{\"audioModes\":null}").audioModes.isEmpty());
     }
 
+    @Test public void readsNetworkHints() throws Exception {
+        SessionState s = parse("{\"addresses\":[\"192.168.1.20\",\"192.168.42.10\"],\"wifiMaxKbps\":15000}");
+        assertEquals(Arrays.asList("192.168.1.20", "192.168.42.10"), s.addresses);
+        assertEquals(15_000, s.wifiMaxKbps);
+        assertTrue(parse(EXTENDED).addresses.isEmpty());   // eski PC
+        assertEquals(0, parse(EXTENDED).wifiMaxKbps);
+    }
+
     @Test public void displayChange() throws Exception {
         SessionState extend = parse(EXTENDED), first = parse(MIRRORED), second = parse(MIRRORED.replace("\"screen\":\"D1\"", "\"screen\":\"D2\""));
         assertFalse(SessionState.displayChanged(null, first));   // yeniden bağlanınca yazı çıkmaz

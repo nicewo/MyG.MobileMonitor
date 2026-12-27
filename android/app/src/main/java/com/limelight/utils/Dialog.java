@@ -14,6 +14,7 @@ public class Dialog implements Runnable {
     private final String message;
     private final Activity activity;
     private final Runnable runOnDismiss;
+    private final Runnable retry;   // null: "Yardım" düğmesi
 
     private AlertDialog alert;
 
@@ -21,6 +22,12 @@ public class Dialog implements Runnable {
 
     private Dialog(Activity activity, String title, String message, Runnable runOnDismiss)
     {
+        this(activity, title, message, runOnDismiss, null);
+    }
+
+    private Dialog(Activity activity, String title, String message, Runnable runOnDismiss, Runnable retry)
+    {
+        this.retry = retry;
         this.activity = activity;
         this.title = title;
         this.message = message;
@@ -57,6 +64,12 @@ public class Dialog implements Runnable {
         activity.runOnUiThread(new Dialog(activity, title, message, runOnDismiss));
     }
 
+    /** Tamam ekranı kapatır, "Yeniden bağlan" ekranı açık tutup tekrar dener. */
+    public static void displayRetryDialog(Activity activity, String title, String message, Runnable retry)
+    {
+        activity.runOnUiThread(new Dialog(activity, title, message, activity::finish, retry));
+    }
+
     @Override
     public void run() {
         // If we're dying, don't bother creating a dialog
@@ -80,11 +93,16 @@ public class Dialog implements Runnable {
                   runOnDismiss.run();
               }
         });
-        alert.setButton(AlertDialog.BUTTON_NEUTRAL, activity.getResources().getText(R.string.help), new DialogInterface.OnClickListener() {
+        alert.setButton(AlertDialog.BUTTON_NEUTRAL, activity.getResources().getText(retry != null ? R.string.myg_link_retry : R.string.help), new DialogInterface.OnClickListener() {
             public void onClick(DialogInterface dialog, int which) {
                 synchronized (rundownDialogs) {
                     rundownDialogs.remove(Dialog.this);
                     alert.dismiss();
+                }
+
+                if (retry != null) {
+                    retry.run();
+                    return;
                 }
 
                 runOnDismiss.run();

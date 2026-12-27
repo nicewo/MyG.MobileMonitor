@@ -83,7 +83,8 @@ public final class DeckClient {
     }
 
     private final OkHttpClient http;
-    private final String url;
+    private final String path;
+    private String url;
     private final String appVersion;
     private final String screenClass;
     private final boolean once;   // kendiliğinden yeniden bağlanmaz
@@ -104,8 +105,8 @@ public final class DeckClient {
 
     public DeckClient(String address, X509Certificate pinnedServerCert, LimelightCryptoProvider crypto,
                       String appVersion, String screenClass, Listener listener, String path) throws Exception {
-        String host = address.contains(":") && !address.startsWith("[") ? "[" + address + "]" : address;
-        this.url = "wss://" + host + ":" + PORT + path;
+        this.path = path;
+        this.url = urlOf(address, path);
         this.appVersion = appVersion;
         this.screenClass = screenClass;
         this.once = CHARGE_PATH.equals(path);
@@ -149,6 +150,21 @@ public final class DeckClient {
                 .pingInterval(20, TimeUnit.SECONDS)
                 .proxy(java.net.Proxy.NO_PROXY)
                 .build();
+    }
+
+    private static String urlOf(String address, String path) {
+        String host = address.contains(":") && !address.startsWith("[") ? "[" + address + "]" : address;
+        return "wss://" + host + ":" + PORT + path;
+    }
+
+    /** Aynı PC'ye başka adresten bağlanır; eski (ağı kopmuş olabilen) oturum beklenmeden kesilir. */
+    void moveTo(String address) {
+        String target = urlOf(address, path);
+        if (target.equals(url)) return;
+        url = target;
+        if (!running) return;
+        abort();
+        start();
     }
 
     public void start() {

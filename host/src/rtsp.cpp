@@ -490,8 +490,9 @@ namespace rtsp_stream {
      * @param launch_session Streaming session information.
      */
     void session_raise(std::shared_ptr<launch_session_t> launch_session) {
-      // If a launch event is still pending, don't overwrite it.
-      if (launch_event.view(0s)) {
+      // If a launch event of another device is still pending, don't overwrite it. A retry of the same device
+      // (MyG: its previous attempt died with the network) replaces the old one, whose key it no longer uses.
+      if (auto pending = launch_event.view(0s); pending && pending->unique_id != launch_session->unique_id) {
         return;
       }
 

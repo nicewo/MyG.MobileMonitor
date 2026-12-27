@@ -111,6 +111,12 @@
             android:defaultValue="true"
             app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat
+            android:key="checkbox_return_to_cable"
+            android:title="@string/title_return_to_cable"
+            android:summary="@string/summary_return_to_cable"
+            android:defaultValue="true"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
             android:key="checkbox_smart_clipboard_sync"
             android:title="@string/title_smart_clipboard_sync"
             android:summary="@string/summary_smart_clipboard_sync"

@@ -61,7 +61,7 @@ public sealed class EngineHost
             // Wi-Fi: paket kaybına dayanıklılık için yüksek FEC + tablet ekranına yetecek bit hızı tavanı.
             // USB kablo: kayıp yok, FEC düşük, bit hızı serbest (USB 2.0 tethering ~100+ Mbps).
             .AppendLine(usbMode ? "fec_percentage = 10" : "fec_percentage = 35")
-            .AppendLine(usbMode ? "max_bitrate = 50000" : "max_bitrate = 15000")
+            .AppendLine(usbMode ? "max_bitrate = 50000" : $"max_bitrate = {WifiMaxKbps}")
             // Varsayılan çıkışı yalnız PC uygulaması değiştirir (Audio/): motor sanal aygıta kendisi geçmez, sürücü kurmaz
             .AppendLine("virtual_sink = none")
             .AppendLine("install_steam_audio_drivers = disabled")
@@ -237,6 +237,9 @@ public sealed class EngineHost
         RunHidden("netsh.exe", $"advfirewall firewall delete rule name=\"{FirewallRuleName}\"");
         RunHidden("netsh.exe", $"advfirewall firewall add rule name=\"{FirewallRuleName}\" dir=in action=allow program=\"{EngineExe}\" enable=yes profile=any");
     }
+
+    /// <summary>Wi-Fi bit hızı tavanı. USB modunda motorun tavanı yüksektir; Wi-Fi'ye geçen tablete bu değer bildirilir.</summary>
+    public const int WifiMaxKbps = 15000;
 
     /// <summary>Varsayılan ağ geçidine giden arayüzün IPv4 adresi.</summary>
     public static string? GetLocalIp()

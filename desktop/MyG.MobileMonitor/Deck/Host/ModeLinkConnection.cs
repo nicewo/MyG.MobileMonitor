@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.WebSockets;
 using System.Security.Cryptography.X509Certificates;
 using MyG.MobileMonitor.Deck.Protocol;
@@ -15,7 +16,8 @@ namespace MyG.MobileMonitor.Deck.Host;
 /// </summary>
 public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckDeviceAuthorizer auth, string deviceId, string deviceName,
     Func<string, DeviceMode, Task>? changeMode, TimeProvider time, TimeSpan idleTimeout, Action<string> log, Action? onReady = null,
-    Func<bool>? chargeWanted = null, Action<ChargeReport>? onCharge = null, bool chargeOnly = false, ISessionControl? session = null) : IDisposable
+    Func<bool>? chargeWanted = null, Action<ChargeReport>? onCharge = null, bool chargeOnly = false, ISessionControl? session = null,
+    IPAddress? localAddress = null) : IDisposable
 {
     const int MaxMessageBytes = 4096;
 
@@ -26,6 +28,10 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
     string? _sentState;   // _send kilidi içinde okunur ve yazılır
 
     public string DeviceId => deviceId;
+    /// <summary>Bağlantının PC tarafındaki adresi: cihazın kablodan mı Wi-Fi'den mi geldiğini gösterir.</summary>
+    public IPAddress? LocalAddress => localAddress;
+    /// <summary>Açılış sırası; büyük olan daha yenidir.</summary>
+    public long Order { get; init; }
     /// <summary>Tabletteki uygulamanın sürümü (session.hello); yalnız gösterim ve güncelleme uyarısı içindir.</summary>
     public string? AppVersion { get; private set; }
 

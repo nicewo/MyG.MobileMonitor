@@ -36,8 +36,15 @@ public final class SessionState {
     public final String audio;
     /** Şu an seçilebilen ses yönleri; boşsa bu cihaz sesi değiştiremez. */
     public final List<String> audioModes;
+    /** PC'nin yerel adresleri, önce ağ sonra kablo; eski PC bildirmez. */
+    public final List<String> addresses;
+    /** Wi-Fi'ye geçen yayının bit hızı tavanı (Kbps); bildirilmediyse 0. */
+    public final int wifiMaxKbps;
 
-    public SessionState(String display, String screen, List<Screen> screens, boolean canSwitch, String audio, List<String> audioModes) {
+    public SessionState(String display, String screen, List<Screen> screens, boolean canSwitch, String audio, List<String> audioModes,
+                        List<String> addresses, int wifiMaxKbps) {
+        this.addresses = Collections.unmodifiableList(new ArrayList<>(addresses));
+        this.wifiMaxKbps = wifiMaxKbps;
         this.display = display;
         this.screen = screen;
         this.screens = Collections.unmodifiableList(new ArrayList<>(screens));
@@ -55,11 +62,16 @@ public final class SessionState {
             JSONObject s = a.optJSONObject(i);
             if (s != null) screens.add(new Screen(s.optString("id"), s.optString("name"), s.optBoolean("primary")));
         }
-        List<String> modes = new ArrayList<>();
-        a = o.optJSONArray("audioModes");
-        for (int i = 0; a != null && i < a.length(); i++) modes.add(a.optString(i));
         return new SessionState(o.optString("display", EXTEND), o.isNull("screen") ? null : o.optString("screen"),
-                screens, o.optBoolean("canSwitch"), o.optString("audio", BOTH), modes);
+                screens, o.optBoolean("canSwitch"), o.optString("audio", BOTH), strings(o, "audioModes"),
+                strings(o, "addresses"), o.optInt("wifiMaxKbps"));
+    }
+
+    private static List<String> strings(JSONObject o, String key) {
+        List<String> l = new ArrayList<>();
+        JSONArray a = o.optJSONArray(key);
+        for (int i = 0; a != null && i < a.length(); i++) l.add(a.optString(i));
+        return l;
     }
 
     public boolean isMirrored() { return MIRROR.equals(display); }

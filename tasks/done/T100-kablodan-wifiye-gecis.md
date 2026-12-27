@@ -31,3 +31,23 @@ Saf durum makinesi ve birim testleri iki tarafta da: kablo gitti/geldi, Wi-Fi yo
 
 Motor bu PC'de derlenmiyor, yalnız CI'da: imzaları iki kez kontrol et, "motor derlemesi doğrulanmadı" ve "donanimda dogrulanmadi" diye yaz.
 Bitti sayılır: `build.ps1` 0 ile çıkar (runner çalıştırır).
+
+
+## Result (2026-12-28 00:14, opus)
+Local build: build.ps1 ok
+
+- Android testi (android/app/src/test/java/com/limelight/): LinkRoamingTest.java (yeni), deck/SessionStateTest.java
+- Belge: docs/MYG-MOBILEMONITOR-ARCHITECTURE.md (7.3), docs/MYG-MOBILEMONITOR-UI-DESIGN.md
+Build/Test:
+- dotnet build desktop/MyG.MobileMonitor.slnx: başarılı, 0 hata
+- dotnet run --project desktop/MyG.MobileMonitor.Tests: 272 test, 0 başarısız
+- build.ps1 ve Android derlemesi: not run (komut izni verilmedi); Java kodu derlenmedi, yalnız okunarak kontrol edildi
+- Android JUnit (LinkRoamingTest, SessionStateTest): not run; build.ps1 de çalıştırmıyor
+- motor derlemesi doğrulanmadı (yalnız CI'da derlenir)
+Remaining:
+- Kablo çekme/takma, geçiş süresi, son karenin ekranda kalması ve Ayarlar'dan yayına dönüş: donanimda dogrulanmadi.
+- Kablo kaybı NetworkCallback ile değil, USB arayüzü 0,5 sn'de bir yoklanarak anlaşılıyor (Android tethering arayüzünü bildirmiyor). Wi-Fi değişimi NetworkCallback ile geliyor.
+- Sanal ekran için 30 sn'lik ek süre yazılmadı: koda göre kopmada oturum duraklıyor, sanal ekran zaten kalıyor.
+- PC USB ağını açarken tablette Ayarlar öne geldiği için Game'den noHistory kaldırıldı. Kablo takıldıktan sonraki 60 sn içinde yayın ekranı arkada kalırsa kapanmıyor, en çok 30 sn bekliyor.
+- USB modunda FEC %10 motor genelinde geçerli; Wi-Fi'ye geçen yayında da %10 kalıyor, yalnız bit hızı 15 Mbps ile sınırlanıyor.
+```

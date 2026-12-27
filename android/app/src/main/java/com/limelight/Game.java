@@ -122,6 +122,7 @@ import java.util.Queue;
 import java.util.ArrayDeque;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.security.cert.CertificateFactory;
@@ -234,7 +235,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     private TextView performanceOverlayBig;
 
+    private interface DecoderFactory { MediaCodecDecoderRenderer create(); }
+
     private MediaCodecDecoderRenderer decoderRenderer;
+    private DecoderFactory decoderFactory;       // çözücü tek kullanımlıktır, her bağlantıya yenisi gerekir
+    private StreamConfiguration streamConfig;
+    private AndroidAudioRenderer audioRenderer;
+    private GameLink link;                       // MyG kablo / Wi-Fi geçişi
     private boolean reportedCrash;
 
     private WifiManager.WifiLock highPerfWifiLock;
@@ -653,7 +660,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             }
         }
 
-        decoderRenderer = new MediaCodecDecoderRenderer(
+        final boolean decoderHdr = willStreamHdr;
+        final boolean decoderInvert = shouldInvertDecoderResolution;
+        decoderFactory = () -> tuneDecoder(new MediaCodecDecoderRenderer(
                 this,
                 prefConfig,
                 new CrashListener() {
@@ -669,44 +678,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 },
                 tombstonePrefs.getInt("CrashCount", 0),
                 connMgr.isActiveNetworkMetered(),
-                willStreamHdr,
-                shouldInvertDecoderResolution,
+                decoderHdr,
+                decoderInvert,
                 glPrefs.glRenderer,
-                this);
-
-// --- Force tight thresholds (prefConfig.forceTightThresholds) ---
-        try {
-            boolean forceTight = false;
-            if (prefConfig != null) {
-                try {
-                    java.lang.reflect.Field f = prefConfig.getClass().getDeclaredField("forceTightThresholds");
-                    f.setAccessible(true);
-                    Object v = f.get(prefConfig);
-                    if (v instanceof Boolean) forceTight = (Boolean) v;
-                } catch (Throwable ignored) {}
-            }
-            try { decoderRenderer.setForceTightThresholds(forceTight); } catch (Throwable ignored) {}
-            if (forceTight) {
-                LimeLog.info("ForceTightThresholds enabled: using vsync-based thresholds on all devices");
-            }
-        } catch (Throwable ignored) {}
-
-// --- latency profile selection ---
-        try {
-            if (prefConfig != null && prefConfig.preferLowerDelays) {
-                // Intermediate: more responsive than Balanced but not 0 µs
-                decoderRenderer.setPreferLowerDelays(true);
-                decoderRenderer.setPreferLowerDelaysTimeoutUs(500);  // 0.5 ms
-                prefConfig.framePacing = PreferenceConfiguration.FRAME_PACING_BALANCED;
-                LimeLog.info("PreferLowerDelays: preferLowerDelays=true, timeout=500us, pacing=BALANCED");
-            } else {
-                // Balanced default
-                decoderRenderer.setPreferLowerDelays(false);
-                decoderRenderer.setPreferLowerDelaysTimeoutUs(2000); // 2 ms
-                prefConfig.framePacing = PreferenceConfiguration.FRAME_PACING_BALANCED;
-                LimeLog.info("Balanced: preferLowerDelays=false, timeout=2000us, pacing=BALANCED");
-            }
-        } catch (Throwable ignored) {}
+                this));
+        decoderRenderer = decoderFactory.create();
 
 // Don't stream HDR if the decoder can't support it
         if (willStreamHdr && !decoderRenderer.isHevcMain10Hdr10Supported() && !decoderRenderer.isAv1Main10Supported()) {
@@ -789,7 +765,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             chosenFrameRate *= prefConfig.framePacingWarpFactor;
         }
 
-        StreamConfiguration config = new StreamConfiguration.Builder()
+        streamConfig = new StreamConfiguration.Builder()
                 .setResolution(
                         displayWidth,
                         displayHeight
@@ -817,7 +793,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // Initialize the connection
         conn = new NvConnection(getApplicationContext(),
                 new ComputerDetails.AddressTuple(host, port),
-                httpsPort, uniqueId, config,
+                httpsPort, uniqueId, streamConfig,
                 PlatformBinding.getCryptoProvider(this), serverCert);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator(prefConfig);
@@ -877,7 +853,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // The connection will be started when the surface gets created
         //streamContainer.getHolder().addCallback(this);
 
-        AndroidAudioRenderer audioRenderer = new AndroidAudioRenderer(this, prefConfig.playHostAudio);
+        audioRenderer = new AndroidAudioRenderer(this, prefConfig.playHostAudio);
 
         streamContainer.setOnSurfaceAvailable(() -> {
             if (!attemptedConnection) {
@@ -890,12 +866,19 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 // Starten Sie die NvConnection
                 conn.start(audioRenderer,
                         decoderRenderer, Game.this);
+            } else if (link != null) {
+                link.onSurface();
             }
         });
 
         gameMenuCallbacks = new GameMenu(this);
 
         quickStrip = new GameQuickStrip(this, (FrameLayout) rootView, audioRenderer, prefConfig.showEdgeHandle);
+
+        // Sabitlenmiş sertifika yoksa başka adresteki PC doğrulanamaz: eski davranış
+        if (serverCert != null && host != null && !Objects.equals(appUUID, NvApp.REMOTE_INPUT_UUID)) {
+            link = new GameLink(this, (FrameLayout) rootView, prefConfig, getIntent().getStringExtra(EXTRA_PC_UUID), uniqueId, host, port, httpsPort, serverCert);
+        }
 
         overlayToggleButton = findViewById(R.id.overlayToggleZoomButton);
         setupOverlayToggleButton();
@@ -945,6 +928,43 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 }
             }
         } catch (Throwable ignored) {}
+    }
+
+    private MediaCodecDecoderRenderer tuneDecoder(MediaCodecDecoderRenderer decoderRenderer) {
+// --- Force tight thresholds (prefConfig.forceTightThresholds) ---
+        try {
+            boolean forceTight = false;
+            if (prefConfig != null) {
+                try {
+                    java.lang.reflect.Field f = prefConfig.getClass().getDeclaredField("forceTightThresholds");
+                    f.setAccessible(true);
+                    Object v = f.get(prefConfig);
+                    if (v instanceof Boolean) forceTight = (Boolean) v;
+                } catch (Throwable ignored) {}
+            }
+            try { decoderRenderer.setForceTightThresholds(forceTight); } catch (Throwable ignored) {}
+            if (forceTight) {
+                LimeLog.info("ForceTightThresholds enabled: using vsync-based thresholds on all devices");
+            }
+        } catch (Throwable ignored) {}
+
+// --- latency profile selection ---
+        try {
+            if (prefConfig != null && prefConfig.preferLowerDelays) {
+                // Intermediate: more responsive than Balanced but not 0 µs
+                decoderRenderer.setPreferLowerDelays(true);
+                decoderRenderer.setPreferLowerDelaysTimeoutUs(500);  // 0.5 ms
+                prefConfig.framePacing = PreferenceConfiguration.FRAME_PACING_BALANCED;
+                LimeLog.info("PreferLowerDelays: preferLowerDelays=true, timeout=500us, pacing=BALANCED");
+            } else {
+                // Balanced default
+                decoderRenderer.setPreferLowerDelays(false);
+                decoderRenderer.setPreferLowerDelaysTimeoutUs(2000); // 2 ms
+                prefConfig.framePacing = PreferenceConfiguration.FRAME_PACING_BALANCED;
+                LimeLog.info("Balanced: preferLowerDelays=false, timeout=2000us, pacing=BALANCED");
+            }
+        } catch (Throwable ignored) {}
+        return decoderRenderer;
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -1661,6 +1681,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         }
 
         if (quickStrip != null) quickStrip.release();
+        if (link != null) link.stop();
 
         instance = null;
         timerHandler.removeCallbacksAndMessages(null);
@@ -1734,6 +1755,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     protected void onStop() {
         super.onStop();
 
+        if (link != null) {
+            if (link.suspend()) {   // yeni takılan kablo için PC tablette Ayarlar'ı açtı: dönünce sürer
+                return;
+            }
+            link.stop();
+        }
+
         SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
 
@@ -1752,6 +1780,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             int videoFormat = decoderRenderer.getActiveVideoFormat();
 
             displayedFailureDialog = true;
+            if (!connected) {
+                conn.abandon();   // kurulmakta olan bağlantı arkada açılıp kalmasın
+            }
             stopConnection();
             String message = null;
             String selectedVideoFormat = "";
@@ -3424,6 +3455,53 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     public void stageComplete(String stage) {
     }
 
+    // ---- Kablo / Wi-Fi geçişi (GameLink) ----
+
+    /** Yayını durdurur ama ekranı, klavyeyi, yakınlaştırmayı ve girişleri olduğu gibi bırakır. */
+    void dropStream() {
+        connected = false;
+        updatePipAutoEnter();
+        timerHandler.removeCallbacks(backgroundPing);
+        conn.abandon();
+    }
+
+    /** Aynı oturumu PC'nin başka adresinden sürdürür. */
+    void connectTo(ComputerDetails.AddressTuple address, int bitrate) {
+        host = address.address;
+        port = address.port;
+        try {
+            httpConn = new NvHTTP(address, httpsPort, uniqueId, serverCert, PlatformBinding.getCryptoProvider(this));
+        } catch (IOException e) {
+            LimeLog.warning("NvHTTP: " + e);
+        }
+        decoderRenderer = decoderFactory.create();
+        decoderRenderer.setRenderTarget(streamContainer.getSurface());
+        streamConfig = streamConfig.withBitrate(bitrate);
+        conn = new NvConnection(getApplicationContext(), address, httpsPort, uniqueId, streamConfig,
+                PlatformBinding.getCryptoProvider(this), serverCert);
+        conn.start(audioRenderer, decoderRenderer, this);
+    }
+
+    /** Süre doldu: eski hata ekranı, "Yeniden bağlan" ile. */
+    void linkLost() {
+        conn.abandon();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        Dialog.displayRetryDialog(this, getResources().getString(R.string.conn_terminated_title),
+                getResources().getString(R.string.conn_terminated_msg), () -> {
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    link.retry();
+                });
+    }
+
+    /** Askıdaki yayına dönülmedi. */
+    void endSuspended() {
+        link.stop();
+        displayedFailureDialog = true;
+        controllerHandler.stop();
+        UiHelper.notifyStreamEnded(this);
+        finish();
+    }
+
     private void stopConnection() {
         if (connecting || connected) {
             connecting = connected = false;
@@ -3458,6 +3536,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean stageFailed(final String stage, final int portFlags, final int errorCode) {
+        if (link != null && link.isReconnecting()) {
+            link.onAttemptFailed(stage, errorCode);
+            return false;
+        }
+
         // Perform a connection test if the failure could be due to a blocked port
         // This does network I/O, so don't do it on the main thread.
         final int portTestResult = MoonBridge.testClientConnectivity(ServerHelper.CONNECTION_TEST_SERVER, 443, portFlags);
@@ -3540,6 +3623,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 stopConnection();
                 finish();
             });
+            return;
+        }
+        if (link != null && link.onTerminated(errorCode)) {
             return;
         }
         // Perform a connection test if the failure could be due to a blocked port
@@ -3667,6 +3753,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 connected = true;
                 connecting = false;
                 updatePipAutoEnter();
+                if (link != null) {
+                    link.onConnected();
+                }
 
                 // Hide the mouse cursor now after a short delay.
                 // Doing it before dismissing the spinner seems to be undone
@@ -3700,7 +3789,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             }
         });
 
-        if (prefConfig.usbDriver) {
+        if (prefConfig.usbDriver && !connectedToUsbDriverService) {
             // Start the USB driver
             bindService(new Intent(this, UsbDriverService.class),
                     usbDriverServiceConnection, Service.BIND_AUTO_CREATE);
@@ -3720,6 +3809,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public void displayMessage(final String message) {
+        if (link != null && link.isReconnecting()) {
+            return;
+        }
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -3730,7 +3822,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public void displayTransientMessage(final String message) {
-        if (!prefConfig.disableWarnings) {
+        if (!prefConfig.disableWarnings && (link == null || !link.isReconnecting())) {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -3833,6 +3925,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         if (attemptedConnection) {
             // Let the decoder know immediately that the surface is gone
             decoderRenderer.prepareForStop();
+
+            if (link != null && link.suspend()) {
+                return;
+            }
 
             if (connected) {
                 stopConnection();

@@ -21,7 +21,9 @@ public sealed class UsbLink
 
     readonly Func<string, string, Task<(string otp, string passphrase)>> _requestOtp;   // (seri, model)
     readonly Func<string, UsbDecision> _decide;     // DevicePolicyService kararı (seri → güven)
+    readonly Func<string, bool> _isStreaming;       // bu kablodaki cihaz şu an yayın alıyor mu (kablo çekilince Wi-Fi'den sürer)
     readonly AppSettings _settings;
+    readonly TetherLoss _tetherLoss = new();
     readonly HashSet<string> _ready = new();      // bu oturumda kurulumu tamamlanan cihazlar
     // Kullanıcının bu takılışta eşleştirmesine izin verdiği yeni cihazlar (seri no). UI iş parçacığından yazılır.
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _approved = new();
@@ -29,6 +31,7 @@ public sealed class UsbLink
     readonly Dictionary<string, string> _models = new();
     readonly ReconnectBackoff _backoff = new();
     readonly SemaphoreSlim _wake = new(0, 1);
+    string? _lastReady;                             // en son kurulan seri; kablo çekildikten sonra durum yazısı için
     string? _attempting;                            // kurulumu sürmekte olan seri (başarısızlık sayacı için)
 
     /// <summary>Son adb taraması (keşif listesi için). Keşif hiçbir kurulum başlatmaz.</summary>
@@ -53,8 +56,10 @@ public sealed class UsbLink
     public string Status { get; private set; } = "";
     public event Action? StatusChanged;
 
-    public UsbLink(AppSettings settings, Func<string, UsbDecision> decide, Func<string, string, Task<(string otp, string passphrase)>> requestOtp)
+    public UsbLink(AppSettings settings, Func<string, UsbDecision> decide, Func<string, string, Task<(string otp, string passphrase)>> requestOtp,
+        Func<string, bool>? isStreaming = null)
     {
+        _isStreaming = isStreaming ?? (_ => false);
         _settings = settings;
         _requestOtp = requestOtp;
         _decide = decide;
@@ -159,6 +164,7 @@ public sealed class UsbLink
         lock (_hold) _hold.RemoveWhere(s => !present.Contains(s));
         foreach (var s in _models.Keys.Where(s => !present.Contains(s)).ToList()) _models.Remove(s);
         _backoff.RetainOnly(present);
+        _tetherLoss.RetainOnly(present);
 
         // Keşif: yetkili her cihazın modelini bir kez oku, listeyi yayınla (kurulum yok)
         foreach (var p in lines.Where(p => p[1] == "device" && !_models.ContainsKey(p[0])))
@@ -170,7 +176,9 @@ public sealed class UsbLink
 
         if (lines.Count == 0)
         {
-            SetStatus("Tableti USB kabloyla tak. (Tablette bir kere: Geliştirici seçenekleri → USB hata ayıklama açık olmalı)");
+            SetStatus(_lastReady is { } last && _isStreaming(last)
+                ? "USB kablo çıkarıldı, yayın Wi-Fi'den sürüyor. Kablo takılınca USB ağı yeniden açılır."
+                : "Tableti USB kabloyla tak. (Tablette bir kere: Geliştirici seçenekleri → USB hata ayıklama açık olmalı)");
             return;
         }
         if (lines.All(p => p[1] == "unauthorized"))
@@ -195,7 +203,8 @@ public sealed class UsbLink
         var model = _models.GetValueOrDefault(serial) ?? serial;
         if (_ready.Contains(serial))
         {
-            if (rndis is null)
+            // Kablo çekilirken ağ, adb'den önce kaybolur: tek boş tarama kopma sayılmaz (cihaz sonraki taramada zaten listeden düşer)
+            if (_tetherLoss.IsLost(serial, rndis is not null))
             {
                 // Tethering koptu: profil izin veriyorsa tekrar kurulur, vermiyorsa kullanıcı "Bağlan" der
                 _ready.Remove(serial);
@@ -240,6 +249,9 @@ public sealed class UsbLink
         }
         _attempting = serial;
 
+        // Yayın Wi-Fi'den sürüyor: kablo ağı, tableti olabildiğince az bölerek açılır
+        var streaming = trusted && _isStreaming(serial);
+
         // 2) Uygulama
         var installed = (await Shell(ct, serial, $"pm list packages {Package}")).Contains($"package:{Package}");
         if (!installed)
@@ -254,7 +266,7 @@ public sealed class UsbLink
             var r = await Adb(ct, "-s", serial, "install", "-r", QrPairingServer.ApkPath);
             if (!r.Contains("Success")) { SetStatus($"{model}: uygulama kurulamadı. {Last(r)}"); Fail(serial); return; }
         }
-        else if (QrPairingServer.HasApk && QrPairingServer.ApkVersion is { } apk &&
+        else if (!streaming && QrPairingServer.HasApk && QrPairingServer.ApkVersion is { } apk &&
                  await InstalledVersionCodeAsync(ct, serial) is { } current && current < apk.code)
         {
             // Tablettaki sürüm PC'dekinden eski: sessizce güncelle (-r ayarları ve eşleşmeyi korur)
@@ -274,7 +286,7 @@ public sealed class UsbLink
             SetStatus($"{model}: USB ağı açılıyor…");
             // "svc usb setFunction(s) rndis" yalnız USB modunu değiştirir, tethering'i (DHCP/IP) başlatmaz ve
             // adb'yi düşürebilir. Her sürümde çalışan yol: Ayarlar'daki "USB tethering" anahtarına dokunmak.
-            if (await TryUiTetherAsync(ct, serial))
+            if (await TryUiTetherAsync(ct, serial, streaming))
                 rndis = await WaitRndisAsync(ct, TimeSpan.FromSeconds(15));
             if (rndis is null)
             {
@@ -295,6 +307,14 @@ public sealed class UsbLink
         Run("netsh.exe", $"interface ipv4 set interface interface=\"{rndis.Value.name}\" metric=9999");
         Run("netsh.exe", $"interface ipv6 set interface interface=\"{rndis.Value.name}\" metric=9999");
 
+        // Yayını süren tablet kabloya kendisi geçer; bağlantı ekranı üstüne açılmaz. Yayın Ayarlar ekranı yüzünden kapandıysa normal akış sürer
+        if (streaming && await WaitStreamingAsync(ct, serial, TimeSpan.FromSeconds(20)))
+        {
+            Complete(serial);
+            SetStatus($"{model}: USB ağı hazır ({rndis.Value.ip}). Yayın sürüyor.");
+            return;
+        }
+
         // 5) Uygulamayı kablodaki adresle aç (ilk seferde OTP ile eşleş)
         var ip = rndis.Value.ip;
         var name = Uri.EscapeDataString(Environment.MachineName);
@@ -311,10 +331,29 @@ public sealed class UsbLink
         }
         await Shell(ct, serial, $"am start -a android.intent.action.VIEW -d '{url}' {Package}");
 
+        Complete(serial);
+        SetStatus($"{model}: USB ile bağlı ({ip}). Tablette bu PC'ye dokun.");
+    }
+
+    void Complete(string serial)
+    {
         _ready.Add(serial);
+        _lastReady = serial;
         _backoff.Reset(serial);
         _attempting = null;
-        SetStatus($"{model}: USB ile bağlı ({ip}). Tablette bu PC'ye dokun.");
+    }
+
+    /// <summary>Cihaz Ayarlar ekranından sonra yayına döndü mü. Motorun listesi 3 sn'de bir yenilendiği için iki kez art arda görülmesi beklenir.</summary>
+    async Task<bool> WaitStreamingAsync(CancellationToken ct, string serial, TimeSpan timeout)
+    {
+        var end = DateTime.UtcNow + timeout;
+        for (int seen = 0; DateTime.UtcNow < end;)
+        {
+            await Task.Delay(3000, ct);
+            seen = _isStreaming(serial) ? seen + 1 : 0;
+            if (seen == 2) return true;
+        }
+        return false;
     }
 
     void Fail(string serial)
@@ -346,8 +385,7 @@ public sealed class UsbLink
         foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (ni.OperationalStatus != OperationalStatus.Up) continue;
-            var d = ni.Description;
-            if (!d.Contains("NDIS", StringComparison.OrdinalIgnoreCase) && !d.Contains("Android", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!LocalAddresses.IsUsbTether(ni.Description)) continue;
             var ip = ni.GetIPProperties().UnicastAddresses
                 .FirstOrDefault(u => u.Address.AddressFamily == AddressFamily.InterNetwork && !u.Address.ToString().StartsWith("169.254."));
             if (ip is not null) return (ni.Name, ip.Address.ToString());
@@ -370,14 +408,17 @@ public sealed class UsbLink
         System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>Tablette Ayarlar → Bağlantı paylaşımı'nı açıp "USB tethering" satırına dokunur (ekran kilidi PIN'siz olmalı).</summary>
-    async Task<bool> TryUiTetherAsync(CancellationToken ct, string serial)
+    async Task<bool> TryUiTetherAsync(CancellationToken ct, string serial, bool streaming)
     {
+        // Yayın sürerken Ayarlar kapatılınca altındaki yayın ekranına dönülür; yoksa ana ekrana
+        var clear = streaming ? "--activity-clear-task " : "";
+        var leave = streaming ? "input keyevent KEYCODE_BACK" : "input keyevent KEYCODE_HOME";
         await Shell(ct, serial, "input keyevent KEYCODE_WAKEUP");
         await Shell(ct, serial, "wm dismiss-keyguard");
         await Shell(ct, serial, "input keyevent 82");
-        var r = await Shell(ct, serial, "am start -W -n com.android.settings/.TetherSettings");
+        var r = await Shell(ct, serial, $"am start -W {clear}-n com.android.settings/.TetherSettings");
         if (r.Contains("Error", StringComparison.OrdinalIgnoreCase))
-            r = await Shell(ct, serial, "am start -W -n 'com.android.settings/.Settings$TetherSettingsActivity'");
+            r = await Shell(ct, serial, $"am start -W {clear}-n 'com.android.settings/.Settings$TetherSettingsActivity'");
         if (r.Contains("Error", StringComparison.OrdinalIgnoreCase)) return false;
         await Task.Delay(1500, ct);
 
@@ -394,10 +435,10 @@ public sealed class UsbLink
             var y = (int.Parse(m.Groups["y1"].Value) + int.Parse(m.Groups["y2"].Value)) / 2;
             await Shell(ct, serial, $"input tap {x} {y}");
             await Task.Delay(2500, ct);
-            await Shell(ct, serial, "input keyevent KEYCODE_HOME");
+            await Shell(ct, serial, leave);
             return true;
         }
-        await Shell(ct, serial, "input keyevent KEYCODE_HOME");
+        await Shell(ct, serial, leave);
         return false;
     }
 

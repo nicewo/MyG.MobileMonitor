@@ -130,6 +130,7 @@ Android ana ekranı mevcut streaming ekranından ayrılmalıdır. `PcView` ve st
 - Şerit (`QuickStripView`): kenardan 12 dp içeride, 84 dp geniş, 24 dp köşe, `myg_card` %90, yüksekliğin en çok %88'i. Dışına dokununca ya da 6 sn sonra kapanır, odak almaz. Yayına bağlı değildir; Deck'te de kullanılabilir.
 - Ekran ve ses seçimi yalnız PC'nin `session.state` mesajıyla değişir; istek sürerken ilgili düğmede ilerleme gösterilir.
 - Tablet sesi kaydırıcısı ve "PC" ses modu yalnız uygulamanın kendi çıkışını kısar. Sistem ses düzeyine dokunulmaz; kaydırıcı her yayında %100'den başlar.
+- Ağ değişirken ekran kapanmaz: son kare %60 siyahla karartılır, ortada tek satır yazı ("Wi-Fi'ye geçiliyor", "Kabloya geçiliyor", "Yeniden bağlanılıyor"). 30 sn sonra hata penceresi "Yeniden bağlan" düğmesiyle açılır.
 
 ### Ayarlar
 - Bağlantı, güvenlik, görünüm, telemetri ve uygulama bilgisi.

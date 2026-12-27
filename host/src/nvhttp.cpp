@@ -1389,6 +1389,12 @@ namespace nvhttp {
       return;
     }
 
+    // MyG: a device streams once at a time. If it resumes while its old session is still alive, the old one is dead
+    // (USB cable pulled, moved to another network): stop it now instead of waiting for the ping timeout.
+    if (find_and_stop_session(named_cert_p->uuid, false)) {
+      BOOST_LOG(info) << "Device ["sv << named_cert_p->name << "] resumed, stopping its previous session"sv;
+    }
+
     // Newer Moonlight clients send localAudioPlayMode on /resume too,
     // so we should use it if it's present in the args and there are
     // no active sessions we could be interfering with.

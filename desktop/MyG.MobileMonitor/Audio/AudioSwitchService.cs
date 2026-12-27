@@ -145,17 +145,19 @@ public sealed class SessionControl : ISessionControl
 {
     readonly ScreenSwitchService _screens;
     readonly AudioSwitchService _audio;
+    readonly Func<SessionState, SessionState> _addNetwork;
 
     public event Action? StateChanged;
 
-    public SessionControl(ScreenSwitchService screens, AudioSwitchService audio)
+    /// <param name="addNetwork">PC'nin adreslerini ve Wi-Fi bit hızı tavanını ekler.</param>
+    public SessionControl(ScreenSwitchService screens, AudioSwitchService audio, Func<SessionState, SessionState>? addNetwork = null)
     {
-        (_screens, _audio) = (screens, audio);
+        (_screens, _audio, _addNetwork) = (screens, audio, addNetwork ?? (s => s));
         screens.StateChanged += () => StateChanged?.Invoke();
         audio.StateChanged += () => StateChanged?.Invoke();
     }
 
-    public SessionState StateFor(string deviceId, bool allowed) => _audio.AddTo(_screens.StateFor(deviceId, allowed), deviceId, allowed);
+    public SessionState StateFor(string deviceId, bool allowed) => _addNetwork(_audio.AddTo(_screens.StateFor(deviceId, allowed), deviceId, allowed));
 
     public async Task SetAsync(string deviceId, SessionSet request)
     {

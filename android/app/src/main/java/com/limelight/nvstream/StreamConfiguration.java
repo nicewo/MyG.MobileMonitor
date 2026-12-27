@@ -3,7 +3,7 @@ package com.limelight.nvstream;
 import com.limelight.nvstream.http.NvApp;
 import com.limelight.nvstream.jni.MoonBridge;
 
-public class StreamConfiguration {
+public class StreamConfiguration implements Cloneable {
     public static final int INVALID_APP_ID = 0;
 
     public static final int STREAM_CFG_LOCAL = 0;
@@ -151,6 +151,17 @@ public class StreamConfiguration {
         }
     }
     
+    /** Aynı ayarlar, başka bit hızı (yayın kablodan Wi-Fi'ye geçerken). */
+    public StreamConfiguration withBitrate(int kbps) {
+        try {
+            StreamConfiguration c = (StreamConfiguration) clone();
+            c.bitrate = kbps;
+            return c;
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     private StreamConfiguration() {
         // Set default attributes
         this.app = new NvApp("Steam");

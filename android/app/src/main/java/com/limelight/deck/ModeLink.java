@@ -84,6 +84,9 @@ public final class ModeLink implements DeckClient.Listener {
 
     static void resume() { if (current != null && current.client != null) current.client.start(); }
 
+    /** Yayın başka ağa geçti: mod oturumu da PC'nin o ağdaki adresine taşınır. */
+    public static void moveTo(String address) { if (current != null && current.client != null) current.client.moveTo(address); }
+
     /** Şarj raporu şu an mod oturumundan mı gidiyor. */
     static boolean isReporting() { return current != null && current.charge != null && current.charge.isRunning(); }
 

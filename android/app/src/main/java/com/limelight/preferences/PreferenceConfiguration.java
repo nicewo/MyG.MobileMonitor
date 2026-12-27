@@ -113,6 +113,7 @@ public class PreferenceConfiguration {
     private static final String CHECKBOX_ENABLE_QUIT_DIALOG = "checkbox_enable_quit_dialog";
 
     private static final String CHECKBOX_SHOW_EDGE_HANDLE = "checkbox_show_edge_handle";
+    private static final String CHECKBOX_RETURN_TO_CABLE = "checkbox_return_to_cable";
 
     private static final String CHECKBOX_SHOW_OVERLAY_ZOOM_TOGGLE_BUTTON = "checkbox_show_overlay_zoom_toggle_button";
 
@@ -193,6 +194,7 @@ public class PreferenceConfiguration {
     private static final boolean DEFAULT_SEND_META_ON_PHYSICAL_BACK = false;
     private static final boolean DEFAULT_IGNORE_SYNTH_EVENTS = false;
     private static final boolean DEFAULT_SHOW_EDGE_HANDLE = true;
+    private static final boolean DEFAULT_RETURN_TO_CABLE = true;
     private static final boolean DEFAULT_SMART_CLIPBOARD_SYNC = false;
     private static final boolean DEFAULT_SMART_CLIPBOARD_SYNC_TOAST = true;
     private static final boolean DEFAULT_HIDE_CLIPBOARD_CONTENT = true;
@@ -281,6 +283,7 @@ public class PreferenceConfiguration {
     public boolean enableLatencyToast;
     public boolean enableBackMenu;
     public boolean showEdgeHandle;
+    public boolean returnToCable;
     public boolean showOverlayZoomToggleButton;
 
     //Invert video width/height
@@ -958,6 +961,7 @@ private static int getFramePacingValue(Context context) {
         config.enableLatencyToast = prefs.getBoolean(LATENCY_TOAST_PREF_STRING, DEFAULT_LATENCY_TOAST);
         config.enableBackMenu = prefs.getBoolean(CHECKBOX_ENABLE_QUIT_DIALOG,true);
         config.showEdgeHandle = prefs.getBoolean(CHECKBOX_SHOW_EDGE_HANDLE, DEFAULT_SHOW_EDGE_HANDLE);
+        config.returnToCable = prefs.getBoolean(CHECKBOX_RETURN_TO_CABLE, DEFAULT_RETURN_TO_CABLE);
         config.showOverlayZoomToggleButton = prefs.getBoolean(CHECKBOX_SHOW_OVERLAY_ZOOM_TOGGLE_BUTTON, DEFAULT_SHOW_OVERLAY_TOGGLE_BUTTON);
         config.autoOrientation = prefs.getBoolean(CHECKBOX_AUTO_ORIENTATION,false);
         config.autoInvertVideoResolution = prefs.getBoolean(AUTO_INVERT_VIDEO_RESOLUTION_PREF_STRING, DEFAULT_AUTO_INVERT_VIDEO_RESOLUTION);

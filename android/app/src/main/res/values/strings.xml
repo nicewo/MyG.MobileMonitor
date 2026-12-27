@@ -468,6 +468,8 @@
     <string name="summary_quit_dialog">Yayında geri tuşu klavye, pano, yakınlaştırma ve oturum menüsünü açar.</string>
     <string name="title_edge_handle">Kenar tutamağı</string>
     <string name="summary_edge_handle">Yayında kenardaki ince çizgi kısayol şeridini açar. Basılı tutup sürükleyerek yerini değiştirebilirsin.</string>
+    <string name="title_return_to_cable">Kablo takılınca kabloya geç</string>
+    <string name="summary_return_to_cable">Yayın Wi-Fi\'den sürerken USB kablo takılırsa kendiliğinden kabloya geçer.</string>
     <string name="dialog_custom_resolution">Çözünürlüğü ayarlayıp ayarlardan çıkınca geçerli olur!</string>
     <string name="summary_custom_resolution">Listede olmayan bir çözünürlük ekle (ör. 1600x900).</string>
     <string name="title_custom_resolution">Özel çözünürlük</string>
@@ -872,6 +874,11 @@
     <string name="myg_strip_no_pc">PC ile bağlantı yok</string>
     <string name="myg_strip_no_reply">PC yanıt vermedi</string>
     <string name="myg_strip_disconnect_confirm">Yayın bağlantısı kesilsin mi?</string>
+    <string name="myg_link_to_wifi">Wi-Fi\'ye geçiliyor</string>
+    <string name="myg_link_to_cable">Kabloya geçiliyor</string>
+    <string name="myg_link_reconnecting">Yeniden bağlanılıyor</string>
+    <string name="myg_link_retry">Yeniden bağlan</string>
+    <string name="myg_link_wifi_off">Wi-Fi kapalı, kablo çekilirse bağlantı kopar</string>
     <string name="myg_switch_to_deck">Deck paneline geç</string>
     <string name="myg_open_deck">Deck\'i aç</string>
     <string name="myg_quit_session">Oturumu kapat</string>

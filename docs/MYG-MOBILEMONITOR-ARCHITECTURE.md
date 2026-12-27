@@ -202,6 +202,31 @@ Windows ekran düzenine (Win+P, `SetDisplayConfig`) dokunulmaz, sanal ekran kald
 
 **PC** (`Audio/`): `AudioHold` süre durum makinesi, `SpeakerSilencer` susturma ve geri açma, `WindowsAudioDevices` Windows çağrıları, `AudioSwitchService` akış, `SessionControl` ekran ve ses isteğini birleştirir.
 
+### 7.3 Kablo / Wi-Fi geçişi (karar, Aralık 2026)
+
+Kablo çekilince yayın ekranı kapanmaz; aynı oturum PC'nin Wi-Fi adresinden sürer (`resume`). Kablo takılınca aynı yoldan geri döner. donanimda dogrulanmadi, motor derlemesi doğrulanmadı.
+
+**Tablet** (`LinkRoaming` durum makinesi, `GameLink` ağ ve ekran)
+
+- Android, USB ağının kapanmasını `NetworkCallback` ile bildirmez. Yayın kablodayken arayüz 0,5 sn'de bir yoklanır (bütün API sürümlerinde aynı). Wi-Fi değişimi `NetworkCallback` ile gelir.
+- İlk deneme hemen, sonra 0,5 / 1 / 2 / 3 sn arayla, toplam 30 sn. Ardından hata ekranı ve "Yeniden bağlan". Yanıtsız kalan deneme 10 sn'de bırakılır. 10 sn'den kısa süren bağlantı süreyi baştan başlatmaz.
+- Adresler: PC'nin bildirdikleri (saklanır), yayının başladığı adres, bulunamazsa mDNS. Hepsi yalnız ipucudur; PC, sabitlenen sertifikayla doğrulanır.
+- Yeniden bağlanılmaz: kullanıcı kestiyse, PC yayını bilerek bitirdiyse, kod çözme hatasında.
+- Kabloya dönüş: USB ağı 5 sn durduktan ve kablodaki PC yanıt verdikten sonra. Son 1 dakikada iki geçiş olduysa ya da kabloya geçiş başarısızsa 5 dakika Wi-Fi'de kalınır. Ayar: "Kablo takılınca kabloya geç".
+- PC, USB ağını açmak için tablette Ayarlar'ı öne getirir. Kablo son 60 sn içinde takıldıysa yayın ekranı kapanmaz, en çok 30 sn askıda bekler (`Game` artık `noHistory` değildir; diğer durumlarda arkada kalınca eskisi gibi kapanır).
+- Bit hızı: Wi-Fi'de tabletin ayarı, PC'nin Wi-Fi tavanını (`wifiMaxKbps`) aşamaz. FEC oranı motorda geneldir, USB modunda %10 kalır.
+
+**Protokol:** `session.state` içine isteğe bağlı `addresses: [...]` ve USB modunda `wifiMaxKbps` eklendi. Eski uygulama yok sayar.
+
+**PC:** `LocalAddresses` adresleri seçer (ağ geçidi olan ya da USB ağına ait IPv4). Karttaki USB / Wi-Fi bilgisi mod oturumunun PC tarafındaki adresinden gelir. `TetherLoss`: ağ kaybı, cihaz adb'de takılıyken art arda iki taramada görülürse kopma sayılır; kablo çekmek hata ya da bekletme değildir. Yayın sürerken uygulama güncellenmez ve bağlantı ekranı açılmaz.
+
+**Motor**
+
+- Sanal ekran için ek süre gerekmedi: "Masaüstü" ve "Virtual Display" uygulamalarında `terminate_on_pause` kapalıdır. Son istemci kopunca oturum duraklar, sanal ekran oturum bitirilene kadar kalır (30 sn'den uzun).
+- `resume` isteyen cihazın eski oturumu varsa beklenmeden kapatılır (`ping_timeout` 10 sn).
+- Aynı cihazın yarım kalmış `resume` isteği yenisiyle değiştirilir; eskiden 10 sn boyunca eski anahtar geçerli kalıyordu.
+- 7.1'deki 10 dakika ve 7.2'deki 30 sn değişmedi: geçiş bu sürelerin içinde kaldığı için ekran seçimi korunur, ses PC'ye dönmez.
+
 ## 8. Deck Mode — hedef mimari
 
 Deck, yayın motorundan bağımsız olmalıdır. Sunshine/Apollo kapalıyken de sistem izleme ve kontrol paneli çalışabilmelidir.

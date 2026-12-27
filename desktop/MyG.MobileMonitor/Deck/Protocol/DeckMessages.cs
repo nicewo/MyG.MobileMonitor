@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MyG.MobileMonitor.Deck.Protocol;
 
@@ -105,9 +106,13 @@ public enum SessionAudio { Both, Pc, Tablet }
 public sealed record SessionScreen(string Id, string Name, bool Primary);
 
 /// <summary><see cref="Screen"/>: yinelenen ekran, Genişlet'te null. <see cref="CanSwitch"/> false: izin yok, yayın yok ya da ikinci bir tablet yayın alıyor.
-/// <see cref="Audio"/> bütün tabletlere ortaktır. <see cref="AudioModes"/>: şu an seçilebilenler; boşsa bu cihaz sesi değiştiremez.</summary>
+/// <see cref="Audio"/> bütün tabletlere ortaktır. <see cref="AudioModes"/>: şu an seçilebilenler; boşsa bu cihaz sesi değiştiremez.
+/// <see cref="Addresses"/>: PC'nin yerel IPv4 adresleri; tablet kablo çekilince Wi-Fi adresini buradan bilir (kimlik yine sertifikayla doğrulanır).
+/// <see cref="WifiMaxKbps"/>: USB modunda, Wi-Fi'ye geçen yayının bit hızı tavanı. İkisi de bilinmiyorsa gönderilmez.</summary>
 public sealed record SessionState(SessionDisplay Display, string? Screen, List<SessionScreen> Screens, bool CanSwitch,
-    SessionAudio Audio = SessionAudio.Both, List<SessionAudio>? AudioModes = null);
+    SessionAudio Audio = SessionAudio.Both, List<SessionAudio>? AudioModes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? Addresses = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? WifiMaxKbps = null);
 
 /// <summary>Ekran, ses ya da ikisi birden; verilmeyen değişmez. <see cref="Screen"/> verilmezse Windows ana ekranı yinelenir.</summary>
 public sealed record SessionSet(SessionDisplay? Display = null, string? Screen = null, SessionAudio? Audio = null)

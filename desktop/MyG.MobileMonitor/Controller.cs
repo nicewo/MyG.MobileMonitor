@@ -42,7 +42,7 @@ public sealed class Controller
         _screens.Switched += () => _ = RefreshDevicesAsync();
         _audio = new AudioSwitchService(() => State == EngineState.Running ? _api : null, SpeakerSilencer.CreateDefault(_audioDevices, s => Deck?.Log(s)),
             () => FindTabletAudioDevice() is not null, log: s => Deck?.Log(s));
-        Deck = new DeckService(Inventory.Store, ChangeModeFromDeviceAsync, new SessionControl(_screens, _audio));
+        Deck = new DeckService(Inventory.Store, ChangeModeFromDeviceAsync, new SessionControl(_screens, _audio, AddNetwork));
         Deck.Changed += () => { _ = RefreshDevicesAsync(); StateChanged?.Invoke(); };
         // Susturulan aygıt o an takılı değilse (çekilen kulaklık) geri takılınca açılır
         _audioRetry = new(_ => RestorePendingAudio(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
@@ -271,7 +271,7 @@ public sealed class Controller
     public async Task RefreshDevicesAsync()
     {
         if (_api is not { } api || State != EngineState.Running) return;
-        var entries = (await Inventory.ReadAsync(api)).Select(WithDeckState).Select(WithAppVersion).Select(WithScreenState).ToList();
+        var entries = (await Inventory.ReadAsync(api)).Select(WithDeckState).Select(WithTransport).Select(WithAppVersion).Select(WithScreenState).ToList();
         _lastKnownIds = entries.Select(e => e.Uuid).ToList();
         Ui(() =>
         {
@@ -281,6 +281,19 @@ public sealed class Controller
         _lastEntries = entries;
         UpdateDiscovered();   // profil/eşleşme değiştiyse keşif listesindeki durumlar da değişir
     }
+
+    /// <summary>Tablet kablo çekilince hangi adrese geçeceğini ve oradaki bit hızı tavanını bilir. Yoklamada değişiklik varsa yeniden gönderilir.</summary>
+    SessionState AddNetwork(SessionState s) => s with
+    {
+        Addresses = LocalAddresses.Current(),
+        WifiMaxKbps = Settings.IsUsbMode ? EngineHost.WifiMaxKbps : null,
+    };
+
+    /// <summary>Bağlı monitörün bağlantı türü: USB ya da Wi-Fi. Mod oturumu yoksa (eski uygulama) yazılmaz.</summary>
+    DeviceEntry WithTransport(DeviceEntry e) =>
+        e.Mode == DeviceMode.Monitor && e.Device.Connected && Deck.LocalAddressOf(e.Uuid) is { } local
+            ? e with { StatusText = $"{e.StatusText} · {(LocalAddresses.IsOnUsb(local) ? "USB" : "Wi-Fi")}" }
+            : e;
 
     /// <summary>Bağlı tabletteki uygulama bu PC'deki APK'dan eskiyse kartta yazar (tablet de aynı anda güncellemeyi önerir).</summary>
     DeviceEntry WithAppVersion(DeviceEntry e) =>
@@ -442,7 +455,7 @@ public sealed class Controller
                 _pendingUsbLink = (serial, _lastEntries.Where(e => e.Device.Connected).Select(e => e.Uuid).ToHashSet(StringComparer.Ordinal),
                     DateTimeOffset.UtcNow + UsbPairingWindow);
             return await _api.RequestOtpAsync(deviceName);   // USB'de cihazın kendi modeliyle eşleşir
-        });
+        }, serial => _lastEntries.Any(e => e.Device.Connected && e.Profile?.UsbSerial == serial));
         u.StatusChanged += () => StateChanged?.Invoke();
         u.ScanChanged += UpdateDiscovered;
         return u;
