@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using System.Windows;
 using MyG.MobileMonitor.Deck;
 using MyG.MobileMonitor.Devices;
+using MyG.MobileMonitor.Deck.Protocol;
+using MyG.MobileMonitor.Screens;
 using MyG.MobileMonitor.Services;
 
 namespace MyG.MobileMonitor;
@@ -25,9 +27,14 @@ public sealed class Controller
     /// <summary>Motordan bağımsız Deck sunucusu ve Deck profilleri.</summary>
     public DeckService Deck { get; }
 
+    /// <summary>Yayın sürerken Genişlet / Yinele geçişi.</summary>
+    readonly ScreenSwitchService _screens;
+
     public Controller()
     {
-        Deck = new DeckService(Inventory.Store, ChangeModeFromDeviceAsync);
+        _screens = new ScreenSwitchService(() => State == EngineState.Running ? _api : null, new DesktopScreens(s => Deck?.Log(s)), log: s => Deck?.Log(s));
+        _screens.Switched += () => _ = RefreshDevicesAsync();
+        Deck = new DeckService(Inventory.Store, ChangeModeFromDeviceAsync, _screens);
         Deck.Changed += () => { _ = RefreshDevicesAsync(); StateChanged?.Invoke(); };
     }
 
@@ -63,7 +70,7 @@ public sealed class Controller
     /// Güncelleme kimseyi bölmeden kurulabilir mi: yayın yok, uygulaması açık tablet yok. Deck'i hep açık tutan sabit
     /// tablet için gece (03-06) yalnız Deck bağlıyken de kurulur; tablet birkaç saniyede kendisi yeniden bağlanır.
     /// </summary>
-    public bool CanUpdateQuietly(DateTime now) => CanUpdateQuietly(_lastEntries.Any(e => e.Device.Connected), Deck.HasClients, now.Hour is >= 3 and < 6);
+    public bool CanUpdateQuietly(DateTime now) => !_screens.IsMirrored && CanUpdateQuietly(_lastEntries.Any(e => e.Device.Connected), Deck.HasClients, now.Hour is >= 3 and < 6);
     public static bool CanUpdateQuietly(bool streaming, bool tabletOpen, bool night) => !streaming && (!tabletOpen || night);
 
     /// <param name="resumeSharing">Sessiz güncellemeden önce paylaşım açıktı; ayar kapalı olsa da yeniden başlat.</param>
@@ -177,6 +184,7 @@ public sealed class Controller
         _qr?.Stop();
         _usb?.Stop();
         await Engine.StopAsync(_api);
+        await _screens.ResetAsync();
         Ui(() => { Devices.Clear(); Discovered.Clear(); });
         Set(EngineState.Stopped, "Paylaşım kapalı");
     }
@@ -197,8 +205,10 @@ public sealed class Controller
                     SetWarning("Yayın motoru beklenmedik şekilde kapandı.", WarningAction.OpenLog);
                     Set(EngineState.Error, "Motor kapandı");
                     Ui(() => Devices.Clear());
+                    await _screens.ResetAsync();
                     break;
                 }
+                try { await _screens.TickAsync(); } catch { }
                 try { await CompleteUserInitiatedPairingsAsync(); } catch { }
                 try { await RefreshDevicesAsync(); } catch { }
                 try { LinkPendingUsbDevice(); } catch { }
@@ -213,7 +223,7 @@ public sealed class Controller
     public async Task RefreshDevicesAsync()
     {
         if (_api is not { } api || State != EngineState.Running) return;
-        var entries = (await Inventory.ReadAsync(api)).Select(WithDeckState).Select(WithAppVersion).ToList();
+        var entries = (await Inventory.ReadAsync(api)).Select(WithDeckState).Select(WithAppVersion).Select(WithScreenState).ToList();
         _lastKnownIds = entries.Select(e => e.Uuid).ToList();
         Ui(() =>
         {
@@ -233,6 +243,13 @@ public sealed class Controller
     public static bool IsOlder(string current, string available) =>
         Version.TryParse(current, out var c) && Version.TryParse(available, out var a) && c < a;
 
+    DeviceEntry WithScreenState(DeviceEntry e) => e.Mode != DeviceMode.Monitor || !_screens.IsAvailableFor(e.Uuid) ? e
+        : e with { CanSwitchScreen = true, IsMirrored = _screens.IsMirrored };
+
+    /// <summary>Cihaz kartındaki Genişlet / Yinele. Yayın kesilmez; Yinele Windows ana ekranını gösterir.</summary>
+    public Task SetScreenAsync(DeviceEntry e, bool mirror) =>
+        _screens.SetAsync(e.Uuid, new SessionSet(mirror ? SessionDisplay.Mirror : SessionDisplay.Extend));
+
     /// <summary>Deck cihazının durumu motordan değil Deck sunucusundan gelir.</summary>
     DeviceEntry WithDeckState(DeviceEntry e)
     {
@@ -245,6 +262,7 @@ public sealed class Controller
     async Task AfterDeviceChangeAsync(string uuid, DeviceMode before)
     {
         var now = Inventory.Store.Get(uuid)?.PreferredMode ?? DeviceMode.None;
+        if (now != DeviceMode.Monitor) try { await _screens.EndAsync(uuid); } catch { }   // olmazsa yoklama yeniden dener
         if (Inventory.Store.Get(uuid) is null) await Deck.CloseDeviceAsync(uuid, "Eşleşme kaldırıldı");
         else if (now == DeviceMode.None) await Deck.CloseSessionsAsync(uuid, "Cihaz artık kullanılmıyor");
         else
@@ -494,7 +512,12 @@ public sealed class Controller
 
     public void CloseQrSession() => _qr?.EndSession();
 
-    public async Task DisconnectAsync(PairedDevice d) { if (_api is not null) await _api.DisconnectAsync(d.Uuid); }
+    public async Task DisconnectAsync(PairedDevice d)
+    {
+        if (_api is null) return;
+        await _api.DisconnectAsync(d.Uuid);
+        await _screens.EndAsync(d.Uuid);   // bilerek kesildi: ekran seçimi saklanmaz
+    }
 
     /// <summary>Eşleşen cihazın yalnızca adını değiştirir; motordaki izinler ve mod ayarları korunur.</summary>
     public async Task RenameAsync(PairedDevice d, string name)

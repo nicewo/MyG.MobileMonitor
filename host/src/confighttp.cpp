@@ -37,8 +37,10 @@
 #include "nvhttp.h"
 #include "platform/common.h"
 #include "process.h"
+#include "rtsp.h"
 #include "utility.h"
 #include "uuid.h"
+#include "video.h"
 
 #ifdef _WIN32
   #include "platform/windows/utils.h"
@@ -1454,6 +1456,68 @@ namespace confighttp {
   }
 
   /**
+   * @brief Get the streamed display: session (virtual) display, picked display, captured display and active session count.
+   * @param response The HTTP response object.
+   * @param request The HTTP request object.
+   *
+   * @api_examples{/api/display| GET| null}
+   */
+  void getDisplay(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    const auto choice = video::display_choice();
+    nlohmann::json output_tree;
+    output_tree["session"] = choice.session;
+    output_tree["selected"] = choice.selected;
+    output_tree["captured"] = choice.captured;
+    output_tree["sessions"] = (int) rtsp_stream::get_all_session_uuids().size();
+    output_tree["status"] = true;
+    send_response(response, output_tree);
+  }
+
+  /**
+   * @brief Switch the streamed display by name. An empty name returns to the session display.
+   * @param response The HTTP response object.
+   * @param request The HTTP request object.
+   *
+   * All sessions share one capture, so the switch is refused while more than one session is active.
+   *
+   * @api_examples{/api/display| POST| {"name":"\\\\.\\DISPLAY1"}}
+   */
+  void setDisplay(resp_https_t response, req_https_t request) {
+    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+
+    try {
+      std::stringstream ss;
+      ss << request->content.rdbuf();
+      nlohmann::json input_tree = nlohmann::json::parse(ss.str());
+      std::string name = input_tree.value("name", "");
+      if (video::display_choice().session.empty()) {
+        throw std::runtime_error("No virtual display session");
+      }
+      if (rtsp_stream::get_all_session_uuids().size() > 1) {
+        throw std::runtime_error("Another session shares the capture");
+      }
+
+      video::select_display(name);
+      nlohmann::json output_tree;
+      output_tree["status"] = true;
+      send_response(response, output_tree);
+    } catch (std::exception &e) {
+      BOOST_LOG(warning) << "SetDisplay: "sv << e.what();
+      bad_request(response, request, e.what());
+    }
+  }
+
+  /**
    * @brief Login the user.
    * @param response The HTTP response object.
    * @param request The HTTP request object.
@@ -1552,6 +1616,8 @@ namespace confighttp {
     server.resource["^/api/clients/update$"]["POST"] = updateClient;
     server.resource["^/api/clients/unpair$"]["POST"] = unpair;
     server.resource["^/api/clients/disconnect$"]["POST"] = disconnect;
+    server.resource["^/api/display$"]["GET"] = getDisplay;
+    server.resource["^/api/display$"]["POST"] = setDisplay;
     server.resource["^/api/covers/upload$"]["POST"] = uploadCover;
     server.resource["^/images/apollo.ico$"]["GET"] = getFaviconImage;
     server.resource["^/images/logo-apollo-45.png$"]["GET"] = getApolloLogoImage;

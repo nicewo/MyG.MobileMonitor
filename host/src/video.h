@@ -347,6 +347,28 @@ namespace video {
     void *channel_data
   );
 
+  /**
+   * @brief Which display is streamed: the one owned by the session, or the one picked by name while streaming.
+   */
+  struct display_choice_t {
+    std::string session;  ///< Virtual display of the running app; empty when there is none.
+    std::string selected;  ///< Display picked by name; empty means "follow the session display".
+    std::string captured;  ///< Display that was last opened for capture.
+  };
+
+  display_choice_t display_choice();
+
+  /**
+   * @brief Start (or end, with an empty name) a display session. Always forgets the picked display.
+   */
+  void begin_display_session(const std::string &name);
+
+  /**
+   * @brief Switch the captured display by name without ending the stream. The choice survives capture reinitialization.
+   * @param name The display name as returned by platf::display_names(), or empty to return to the session display.
+   */
+  void select_display(const std::string &name);
+
   bool validate_encoder(encoder_t &encoder, bool expect_failure);
 
   /**

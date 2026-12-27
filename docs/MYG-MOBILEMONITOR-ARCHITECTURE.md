@@ -166,6 +166,28 @@ Refactor sırasında `Controller.StartAsync()`, `StopAsync()`, `PairAsync()`, `E
 
 `ConfigureAsMonitorAsync()` yalnızca Monitor oturumunun açık kurulum aşamasında kullanılmalıdır. Deck moduna alınan cihaza Monitor izinleri veya `always_use_virtual_display` ayarı otomatik uygulanmamalıdır.
 
+### 7.1 Yayın sürerken Genişlet / Yinele (karar, Aralık 2026)
+
+Windows ekran düzenine (Win+P, `SetDisplayConfig`) dokunulmaz, sanal ekran kaldırılmaz. Yalnız motorun **yakaladığı** ekran değişir; yayın kopmaz.
+
+**Motor.** `GET /api/display` → `{session, selected, captured, sessions}`; `POST /api/display {"name": "\\\\.\\DISPLAY1"}` ekranı adıyla seçer, boş ad sanal ekrana döner. Yalnız bu PC'den ve web API oturumuyla çağrılabilir.
+
+- Seçim, yakalama yeniden başlasa da (UAC, kilit, çözünürlük) korunur. Seçilen ekran bağlı değilse sanal ekrana dönülür, ekran geri gelirse yeniden ona geçilir. Yayın oturumu (`terminate`) bitince silinir; kopan cihazın oturumu ve sanal ekranı sürer.
+- **Tek yakalama:** bütün oturumlar aynı yakalamayı paylaşır, bir tabletin ekranı ayrı değiştirilemez. Bu yüzden ikinci oturum açıkken geçiş reddedilir. Yinele açıkken bağlanan ikinci tablet de aynı ekranı görür. `Ctrl+Alt+Shift+F1..F12` kısayolu bu denetimden geçmez.
+- **Ekran kartı:** kodlayıcı yayın ortasında değişemez. Seçilen ekran, etkin kodlayıcının kullanamadığı başka marka bir karta bağlıysa motor seçimi bırakıp sanal ekrana döner, PC uygulaması hatayı bildirir.
+- Dokunma, fare ve kalem koordinatları (`make_port`) ve siyah şerit, yakalama her açıldığında yeni ekrandan hesaplanır.
+
+**Protokol** (`/mode/v1`): PC → tablet `session.state {display: "extend"|"mirror", screen, screens: [{id, name, primary}], canSwitch}`; tablet → PC `session.set {display, screen?}`. `screen` verilmezse Windows ana ekranı. `session.state` gelmesi yetenek bildirimidir. Yanıt, `replyTo` taşıyan `session.state` ya da `error`'dur.
+
+**İzin.** `CanControlPc` kapalıysa reddedilir. Hiç karar verilmemişse (`null`) Monitör cihazı değiştirebilir, çünkü yayında zaten fare ve klavye izni taşır; Deck cihazı değiştiremez.
+
+**PC** (`Screens/`): `WindowLayout` yerleşim hesabı, `MirrorHold` süre durum makinesi, `DesktopScreens` Windows çağrıları, `ScreenSwitchService` akış.
+
+- Yinele: önce motorun yeni ekranı açtığı doğrulanır, sonra sanal ekrandaki pencereler ve imleç taşınır. Simge durumundaki, tam ekran ve yanıt vermeyen pencereler atlanır.
+- Genişlet: hâlâ açık olan ve kullanıcının yerini değiştirmediği pencereler geri konur.
+- Kopunca seçim 10 dakika saklanır. Hemen Genişlet'e dönülen durumlar: PC'den bağlantıyı kesmek, moddan çıkmak, tabletten uygulamayı sonlandırmak (`cancel`), seçimi yapan yokken başka tabletin bağlanması.
+- Tablet yayın ekranını oturumu sonlandırmadan kapatırsa motor bunu Wi-Fi kopmasından ayıramaz; 10 dakikalık süre işler. Hemen dönmek isteyen istemci önce `session.set {display: "extend"}` gönderir.
+
 ## 8. Deck Mode — hedef mimari
 
 Deck, yayın motorundan bağımsız olmalıdır. Sunshine/Apollo kapalıyken de sistem izleme ve kontrol paneli çalışabilmelidir.

@@ -266,6 +266,18 @@ public partial class MainWindow : Window
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "Mod değiştirilemedi", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
 
+    async void ScreenExtend_Click(object sender, RoutedEventArgs e) => await SetScreenAsync(sender, mirror: false);
+    async void ScreenMirror_Click(object sender, RoutedEventArgs e) => await SetScreenAsync(sender, mirror: true);
+
+    async Task SetScreenAsync(object sender, bool mirror)
+    {
+        if (sender is not Button { Tag: DeviceEntry d } b || d.IsMirrored == mirror) return;
+        b.IsEnabled = false;
+        try { await _c.SetScreenAsync(d, mirror); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Ekran değiştirilemedi", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        finally { b.IsEnabled = true; }
+    }
+
     void Discovered_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as Button)?.Tag is not DiscoveredDevice d) return;

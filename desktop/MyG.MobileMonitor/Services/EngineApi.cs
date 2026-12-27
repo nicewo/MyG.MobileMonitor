@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
+using MyG.MobileMonitor.Screens;
 
 namespace MyG.MobileMonitor.Services;
 
@@ -22,7 +23,7 @@ public sealed record PairedDevice(string Uuid, string Name, uint Perm, bool Alwa
 }
 
 /// <summary>Motorun yerel (sadece bu PC) HTTPS API'si.</summary>
-public sealed class EngineApi : IEngineClient, IDisposable
+public sealed class EngineApi : IEngineClient, IDisplayEngine, IDisposable
 {
     /// <summary>Monitör kullanımı için cihaz izinleri: dokunma, kalem, fare, klavye, pano, listeleme/görüntüleme/başlatma.</summary>
     public const uint MonitorPerm =
@@ -172,6 +173,31 @@ public sealed class EngineApi : IEngineClient, IDisposable
         if (string.IsNullOrEmpty(otp)) throw new InvalidOperationException(node?["message"]?.ToString() ?? "OTP alınamadı");
         return (otp, passphrase);
     }
+
+    // ---- Yayınlanan ekran ----
+
+    public async Task<EngineDisplay?> GetDisplayAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            var n = await CallAsync(HttpMethod.Get, "api/display", null, ct);
+            return n is null ? null : new EngineDisplay(n["session"]?.GetValue<string>() ?? "", n["selected"]?.GetValue<string>() ?? "",
+                n["captured"]?.GetValue<string>() ?? "", n["sessions"]?.GetValue<int>() ?? 0);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return null; }   // eski motor
+    }
+
+    public async Task SelectDisplayAsync(string name, CancellationToken ct = default)
+    {
+        try { await CallAsync(HttpMethod.Post, "api/display", new { name }, ct); }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
+        {
+            throw new InvalidOperationException("Ekran şu an değiştirilemiyor: yayın bitmiş ya da ikinci bir tablet yayın alıyor.", ex);
+        }
+    }
+
+    public async Task<IReadOnlySet<string>> GetStreamingDevicesAsync(CancellationToken ct = default) =>
+        (await GetDevicesAsync(ct)).Where(d => d.Connected).Select(d => d.Uuid).ToHashSet(StringComparer.Ordinal);
 
     public Task DisconnectAsync(string uuid, CancellationToken ct = default) =>
         CallAsync(HttpMethod.Post, "api/clients/disconnect", new { uuid }, ct);

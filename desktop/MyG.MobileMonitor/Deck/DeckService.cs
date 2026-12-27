@@ -25,6 +25,7 @@ public sealed class DeckService : IAsyncDisposable
 
     readonly DeviceProfileStore _devices;
     readonly Func<string, DeviceMode, Task>? _changeMode;
+    readonly Screens.ISessionControl? _session;
     readonly SemaphoreSlim _gate = new(1, 1);
     readonly object _logGate = new();
     DeckApiHost? _host;
@@ -62,8 +63,10 @@ public sealed class DeckService : IAsyncDisposable
     public static bool ShouldListen(bool anyUsed, bool chargeReports, bool anyPaired) => anyUsed || (chargeReports && anyPaired);
 
     /// <param name="changeMode">Tabletten gelen mod isteğini uygular (cihaz kimliği, hedef mod).</param>
-    public DeckService(DeviceProfileStore devices, Func<string, DeviceMode, Task>? changeMode = null)
+    /// <param name="session">Tabletten Genişlet / Yinele geçişi.</param>
+    public DeckService(DeviceProfileStore devices, Func<string, DeviceMode, Task>? changeMode = null, Screens.ISessionControl? session = null)
     {
+        _session = session;
         _devices = devices;
         _changeMode = changeMode;
     }
@@ -104,7 +107,7 @@ public sealed class DeckService : IAsyncDisposable
             _cert = DeckServerCertificate.Load(CertFile, KeyFile);
             _telemetry = new TelemetryCollector(WindowsTelemetrySources.Create());   // yalnız abone varken örnekler
             _clipboard = new Commands.ClipboardHistory();
-            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts, _clipboard, Log), changeMode: _changeMode);
+            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts, _clipboard, Log), changeMode: _changeMode, session: _session);
             host.ConnectionsChanged += () => Changed?.Invoke();
             host.ChargeReported += (id, r) => ChargeReported?.Invoke(id, r);
             host.ChargeLost += id => ChargeLost?.Invoke(id);
@@ -184,7 +187,7 @@ public sealed class DeckService : IAsyncDisposable
     }
 
     /// <summary>Kısa olay kaydı (1 MB'ta döner). Sertifika, anahtar ya da mesaj içeriği yazılmaz.</summary>
-    void Log(string line)
+    public void Log(string line)
     {
         lock (_logGate)
         {

@@ -72,6 +72,13 @@ public sealed class DeckDeviceAuthorizer(string engineStateFile, DeviceProfileSt
     /// <summary>Şarj oturumu açabilecek en az bir eşleşmiş cihaz var mı.</summary>
     public bool AnyPaired() => PairedClientCertificates.Load(engineStateFile).Values.Any(id => profiles.Get(id) is not null);
 
+    /// <summary>
+    /// Yayınlanan ekranı değiştirebilir mi. İzin PC'de kapatıldıysa hayır; hiç karar verilmediyse Monitör cihazı değiştirebilir,
+    /// çünkü yayında zaten fare ve klavye izni taşır.
+    /// </summary>
+    public bool CanSwitchScreen(X509Certificate? clientCert) =>
+        FindProfile(clientCert, out _, out _) is { } p && (p.CanControlPc ?? p.PreferredMode == DeviceMode.Monitor);
+
     DeviceProfile? FindProfile(X509Certificate? clientCert, out string fp, out string reason)
     {
         fp = reason = "";

@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using System.Security.Cryptography.X509Certificates;
 using MyG.MobileMonitor.Deck.Protocol;
 using MyG.MobileMonitor.Devices;
+using MyG.MobileMonitor.Screens;
 
 namespace MyG.MobileMonitor.Deck.Host;
 
@@ -14,7 +15,7 @@ namespace MyG.MobileMonitor.Deck.Host;
 /// </summary>
 public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckDeviceAuthorizer auth, string deviceId, string deviceName,
     Func<string, DeviceMode, Task>? changeMode, TimeProvider time, TimeSpan idleTimeout, Action<string> log, Action? onReady = null,
-    Func<bool>? chargeWanted = null, Action<ChargeReport>? onCharge = null, bool chargeOnly = false) : IDisposable
+    Func<bool>? chargeWanted = null, Action<ChargeReport>? onCharge = null, bool chargeOnly = false, ISessionControl? session = null) : IDisposable
 {
     const int MaxMessageBytes = 4096;
 
@@ -22,6 +23,7 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
     readonly DeckRateLimiter _rate = new(time);
     readonly SemaphoreSlim _send = new(1, 1);
     bool _ready, _chargeSubscribed;
+    string? _sentState;   // _send kilidi içinde okunur ve yazılır
 
     public string DeviceId => deviceId;
     /// <summary>Tabletteki uygulamanın sürümü (session.hello); yalnız gösterim ve güncelleme uyarısı içindir.</summary>
@@ -83,12 +85,14 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
                 _ready = true;
                 await SendAsync(DeckMessageTypes.ModeState, new ModeState(RequireMode(e)), e.MessageId);
                 await SyncChargeAsync();
+                await SyncSessionAsync();
                 onReady?.Invoke();
                 break;
             case DeckMessageTypes.Ping: await SendAsync(DeckMessageTypes.Pong, new Empty(), e.MessageId); break;
             case DeckMessageTypes.Pong: break;
             case DeckMessageTypes.SessionClose: await CloseAsync(WebSocketCloseStatus.NormalClosure, "İstemci kapattı"); break;
             case DeckMessageTypes.ModeSet when !chargeOnly: await SetModeAsync(e); break;
+            case DeckMessageTypes.SessionSet when !chargeOnly && session is not null: await SetSessionAsync(e, session); break;
             case DeckMessageTypes.ChargeReport: HandleCharge(e); break;
             default: throw new DeckProtocolException(DeckErrorCodes.UnknownType, $"Bu oturumda desteklenmeyen tip: '{e.Type}'.", e.MessageId);
         }
@@ -121,6 +125,43 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
                 if (!_ready || (replyTo is null && wanted == _chargeSubscribed)) return;
                 await ws.SendAsync(DeckCodec.Encode(DeckMessageTypes.ChargeSubscribe, new ChargeSubscribe(wanted, Background: true), time, replyTo), WebSocketMessageType.Text, true, cts.Token);
                 _chargeSubscribed = wanted;
+            }
+            finally { _send.Release(); }
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException) { }
+    }
+
+    async Task SetSessionAsync(DeckEnvelope e, ISessionControl control)
+    {
+        var request = DeckCodec.ReadPayload<SessionSet>(e);
+        if (!request.IsValid()) throw new DeckProtocolException(DeckErrorCodes.Invalid, "Geçersiz ekran seçimi.", e.MessageId);
+        if (!auth.CanSwitchScreen(cert)) throw new DeckProtocolException(DeckErrorCodes.Forbidden, "Bu cihazın PC'yi kontrol izni yok. İzin PC'deki cihaz ayarlarından verilir.", e.MessageId);
+        try { await control.SetAsync(deviceId, request); }
+        catch (Exception ex)   // motor zaman aşımı (OperationCanceledException) da yanıtlanır
+        {
+            log($"Ekran: '{deviceName}' değiştiremedi: {ex.Message}");
+            throw new DeckProtocolException(DeckErrorCodes.CommandFailed, ex is InvalidOperationException ? ex.Message : "PC ekranı değiştiremedi.", e.MessageId);
+        }
+        await SyncSessionAsync(e.MessageId);
+    }
+
+    /// <summary>Yayın durumu cihaza son gönderilenden farklıysa gönderilir.</summary>
+    /// <param name="replyTo">Yanıtlanan <c>session.set</c>; verilirse durum aynı olsa da gönderilir.</param>
+    public async Task SyncSessionAsync(string? replyTo = null)
+    {
+        if (session is null || !_ready) return;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await _send.WaitAsync(cts.Token);
+            try
+            {
+                // Durum kilit içinde okunur: son gönderilen hep günceldir
+                var state = session.StateFor(deviceId, auth.CanSwitchScreen(cert));
+                var key = System.Text.Json.JsonSerializer.Serialize(state, DeckCodec.Json);
+                if (replyTo is null && key == _sentState) return;
+                await ws.SendAsync(DeckCodec.Encode(DeckMessageTypes.SessionState, state, time, replyTo), WebSocketMessageType.Text, true, cts.Token);
+                _sentState = key;
             }
             finally { _send.Release(); }
         }

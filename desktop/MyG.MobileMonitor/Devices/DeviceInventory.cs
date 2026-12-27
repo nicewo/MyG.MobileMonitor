@@ -13,6 +13,10 @@ public sealed record DeviceEntry(PairedDevice Device, DeviceProfile? Profile, De
     public bool CanSetupMonitor => State == NeedsAttention && Mode is DeviceMode.None or DeviceMode.Monitor;
     public bool IsMonitorMode => Mode == DeviceMode.Monitor;
     public bool IsDeckMode => Mode == DeviceMode.Deck;
+    /// <summary>Yayın sürüyor ve motor destekliyor: kartta Genişlet / Yinele görünür.</summary>
+    public bool CanSwitchScreen { get; init; }
+    public bool IsMirrored { get; init; }
+    public bool IsExtended => CanSwitchScreen && !IsMirrored;
 }
 
 public sealed record PairingSetupResult(PairedDevice Device, string? Error);

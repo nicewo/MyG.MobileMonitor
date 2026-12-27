@@ -3,9 +3,11 @@
  * @brief Definitions for video.
  */
 // standard includes
+#include <algorithm>
 #include <atomic>
 #include <bitset>
 #include <list>
+#include <mutex>
 #include <thread>
 
 // lib includes
@@ -1143,6 +1145,76 @@ namespace video {
     refresh_displays(dev_type, display_names, current_display_index, empty_str);
   }
 
+  // Written by the HTTP and capture threads
+  static std::mutex current_choice_lock;
+  static display_choice_t current_choice;
+
+  // Value of mail::switch_display when the display was picked by name rather than by index (Ctrl+Alt+Shift+F1..F12)
+  constexpr int SWITCH_BY_NAME = -1;
+
+  display_choice_t display_choice() {
+    std::lock_guard lg {current_choice_lock};
+    return current_choice;
+  }
+
+  void begin_display_session(const std::string &name) {
+    std::lock_guard lg {current_choice_lock};
+    current_choice = display_choice_t {name, {}, {}};
+  }
+
+  void select_display(const std::string &name) {
+    {
+      std::lock_guard lg {current_choice_lock};
+      current_choice.selected = name;
+    }
+    // Nobody listens while the stream is paused; the choice is then applied when capture starts again
+    if (auto switch_display_event = mail::man->event<int>(mail::switch_display)) {
+      switch_display_event->raise(SWITCH_BY_NAME);
+    }
+  }
+
+  /**
+   * @brief Point `current_display_index` at the picked display, or at the session display if the picked one is gone.
+   * @param display_names The current, non-empty list of displays.
+   * @param current_display_index The index to update. Unchanged if neither display is present.
+   * @param request The pending switch request: a display index or SWITCH_BY_NAME.
+   */
+  void apply_display_choice(const std::vector<std::string> &display_names, int &current_display_index, int request) {
+    std::lock_guard lg {current_choice_lock};
+    if (request >= 0) {
+      current_display_index = std::clamp(request, 0, (int) display_names.size() - 1);
+      current_choice.selected = display_names[current_display_index];
+      return;
+    }
+
+    for (const auto &name : {current_choice.selected, current_choice.session}) {
+      if (name.empty()) {
+        continue;
+      }
+      auto it = std::find(display_names.begin(), display_names.end(), name);
+      if (it != display_names.end()) {
+        current_display_index = (int) std::distance(display_names.begin(), it);
+        return;
+      }
+    }
+  }
+
+  /**
+   * @brief Record the opened display, or drop the picked one if the running encoder can't use its GPU.
+   * @details The encoder is negotiated with the client and can't change mid-stream. Keeping such a display would freeze the stream.
+   * @return `true` if the choice was dropped and another display must be opened.
+   */
+  bool drop_unusable_choice(platf::display_t &disp, const encoder_t &encoder, const config_t &config, const std::string &name) {
+    std::lock_guard lg {current_choice_lock};
+    if (name == current_choice.selected && name != current_choice.session && !disp.is_codec_supported(encoder.codec_from_config(config).name, config)) {
+      BOOST_LOG(warning) << "Display ["sv << name << "] is on a GPU the active encoder can't use. Returning to the session display."sv;
+      current_choice.selected.clear();
+      return true;
+    }
+    current_choice.captured = name;
+    return false;
+  }
+
   void captureThread(
     std::shared_ptr<safe::queue_t<capture_ctx_t>> capture_ctx_queue,
     sync_util::sync_t<std::weak_ptr<platf::display_t>> &display_wp,
@@ -1175,8 +1247,19 @@ namespace video {
     std::vector<std::string> display_names;
     int display_p = -1;
     std::shared_ptr<platf::display_t> disp;
-    if (!proc::proc.display_name.empty()) {
-      disp = platf::display(encoder.platform_formats->dev_type, proc::proc.display_name, capture_ctxs.front().config);
+    // The choice may have changed while the stream was paused
+    const auto choice = display_choice();
+    const std::string initial_name = !choice.selected.empty() ? choice.selected :
+                                     !choice.session.empty()  ? choice.session :
+                                                                proc::proc.display_name;
+    if (!initial_name.empty()) {
+      disp = platf::display(encoder.platform_formats->dev_type, initial_name, capture_ctxs.front().config);
+      if (disp && drop_unusable_choice(*disp, encoder, capture_ctxs.front().config, initial_name)) {
+        disp.reset();
+      }
+      if (disp) {
+        proc::proc.display_name = initial_name;
+      }
     }
     if (!disp) {
       // Get all the monitor names now, rather than at boot, to
@@ -1185,6 +1268,7 @@ namespace video {
       disp = platf::display(encoder.platform_formats->dev_type, display_names[display_p], capture_ctxs.front().config);
       if (disp) {
         proc::proc.display_name = display_names[display_p];
+        drop_unusable_choice(*disp, encoder, capture_ctxs.front().config, display_names[display_p]);
       } else {
         return;
       }
@@ -1377,12 +1461,14 @@ namespace video {
               refresh_displays(encoder.platform_formats->dev_type, display_names, display_p, proc::proc.display_name);
 
               // Process any pending display switch with the new list of displays
-              if (switch_display_event->peek()) {
-                display_p = std::clamp(*switch_display_event->pop(), 0, (int) display_names.size() - 1);
-              }
+              int request = switch_display_event->peek() ? *switch_display_event->pop() : SWITCH_BY_NAME;
+              apply_display_choice(display_names, display_p, request);
 
               // reset_display() will sleep between retries
               reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], capture_ctxs.front().config);
+              if (disp && drop_unusable_choice(*disp, encoder, capture_ctxs.front().config, display_names[display_p])) {
+                continue;
+              }
               if (disp) {
                 proc::proc.display_name = display_names[display_p];
                 break;
@@ -2208,12 +2294,14 @@ namespace video {
       refresh_displays(encoder.platform_formats->dev_type, display_names, display_p);
 
       // Process any pending display switch with the new list of displays
-      if (switch_display_event->peek()) {
-        display_p = std::clamp(*switch_display_event->pop(), 0, (int) display_names.size() - 1);
-      }
+      int request = switch_display_event->peek() ? *switch_display_event->pop() : SWITCH_BY_NAME;
+      apply_display_choice(display_names, display_p, request);
 
       // reset_display() will sleep between retries
       reset_display(disp, encoder.platform_formats->dev_type, display_names[display_p], synced_session_ctxs.front()->config);
+      if (disp && drop_unusable_choice(*disp, encoder, synced_session_ctxs.front()->config, display_names[display_p])) {
+        continue;
+      }
       if (disp) {
         break;
       }

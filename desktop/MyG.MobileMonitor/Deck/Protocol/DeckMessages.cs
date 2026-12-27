@@ -38,9 +38,15 @@ public static class DeckMessageTypes
     /// </summary>
     public const string ChargeSubscribe = "charge.subscribe", ChargeReport = "charge.report";
 
+    /// <summary>
+    /// Yalnız mod oturumunda. PC'den <c>session.state</c> (bağlanınca ve değişince), tabletten <c>session.set</c>. Durumun gelmesi yetenek
+    /// bildirimidir: tablet, <c>session.state</c> gelmeden istek göndermez (eski PC hiç göndermez, eski uygulama yok sayar).
+    /// </summary>
+    public const string SessionState = "session.state", SessionSet = "session.set";
+
     /// <summary>İstemcinin gönderebileceği tipler; diğerleri <see cref="DeckErrorCodes.UnknownType"/> ile reddedilir.</summary>
     public static readonly IReadOnlySet<string> FromClient = new HashSet<string>(StringComparer.Ordinal)
-        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe, WidgetCommand, ShortcutList, ModeSet, ClipboardSubscribe, ChargeReport };
+        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe, WidgetCommand, ShortcutList, ModeSet, ClipboardSubscribe, ChargeReport, SessionSet };
 }
 
 public static class DeckErrorCodes
@@ -87,6 +93,23 @@ public sealed record TelemetryDelta(List<TelemetryValue> Values);
 // ---- Kullanım modu ----
 public sealed record ModeSet(Devices.DeviceMode Mode);
 public sealed record ModeState(Devices.DeviceMode Mode);
+
+// ---- Yayın sürerken değiştirilenler ----
+/// <summary>Extend: tablet ek ekran (sanal ekran). Mirror: tablet PC'nin bir ekranını gösterir; Windows düzeni değişmez.</summary>
+public enum SessionDisplay { Extend, Mirror }
+
+/// <summary>Yinelenebilecek PC ekranı. <see cref="Id"/> yalnız <c>session.set</c>'te geri gönderilir.</summary>
+public sealed record SessionScreen(string Id, string Name, bool Primary);
+
+/// <summary><see cref="Screen"/>: yinelenen ekran, Genişlet'te null. <see cref="CanSwitch"/> false: izin yok, yayın yok ya da ikinci bir tablet yayın alıyor.</summary>
+public sealed record SessionState(SessionDisplay Display, string? Screen, List<SessionScreen> Screens, bool CanSwitch);
+
+/// <summary><see cref="Screen"/> verilmezse Windows ana ekranı yinelenir.</summary>
+public sealed record SessionSet(SessionDisplay Display, string? Screen = null)
+{
+    /// <summary>Ekran yalnız Yinele'de verilebilir. Metot: özellik olsaydı mesaj alanı sayılırdı.</summary>
+    public bool IsValid() => Enum.IsDefined(Display) && (Screen is null || (Display == SessionDisplay.Mirror && Screen.Length is > 0 and <= 64));
+}
 
 // ---- Şarj gücü ----
 /// <summary><see cref="Background"/>: bu PC arka plan şarj oturumunu (<c>/charge/v1</c>) tanır; cihaz o yolu yalnız bunu gördüyse dener.</summary>

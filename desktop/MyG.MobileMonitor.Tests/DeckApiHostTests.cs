@@ -396,6 +396,77 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         await Assert.ThrowsAnyAsync<Exception>(() => Connect(_stranger, DeckHostOptions.ModePath));
     }
 
+    sealed class SessionStub : MyG.MobileMonitor.Screens.ISessionControl
+    {
+        public event Action? StateChanged;
+        public readonly List<(string Id, SessionSet Request)> Got = new();
+        public SessionDisplay Display;
+        public string? Fail;
+        public SessionState StateFor(string deviceId, bool allowed) => new(Display, Display == SessionDisplay.Mirror ? "M1" : null, [new("M1", "Ekran 1", true)], allowed);
+        public Task SetAsync(string deviceId, SessionSet request)
+        {
+            if (Fail is { } f) throw new InvalidOperationException(f);
+            Got.Add((deviceId, request));
+            Display = request.Display;
+            return Task.CompletedTask;
+        }
+        public void Raise() => StateChanged?.Invoke();
+    }
+
+    [Fact]
+    public async Task Session_state_is_pushed_and_only_permitted_devices_can_change_it()
+    {
+        await _host.DisposeAsync();
+        var session = new SessionStub();
+        _host = new DeckApiHost(new DeckHostOptions { BindAddress = IPAddress.Loopback, Port = 0 }, _server,
+            new DeckDeviceAuthorizer(_dir.File("sunshine_state.json"), _devices), _profiles, session: session);
+        _host.Start();
+        static (string? Type, string? Display, bool Can) StateOf(JsonElement e) => (e.GetProperty("type").GetString(),
+            e.GetProperty("payload").GetProperty("display").GetString(), e.GetProperty("payload").GetProperty("canSwitch").GetBoolean());
+
+        using var ws = await Connect(_monitor, DeckHostOptions.ModePath);
+        await Hello(ws);
+        Assert.Equal("mode.state", (await Recv(ws)).GetProperty("type").GetString());
+        Assert.Equal(("session.state", "extend", true), StateOf(await Recv(ws)));
+
+        var id = await Send(ws, "session.set", new { display = "mirror" });
+        var reply = await Recv(ws);
+        Assert.Equal(("session.state", "mirror", true), StateOf(reply));
+        Assert.Equal(id, reply.GetProperty("replyTo").GetString());
+        Assert.Equal([("M", new SessionSet(SessionDisplay.Mirror))], session.Got);
+
+        session.Raise();                                        // durum aynı: yeniden gönderilmez
+        await PingPong(ws);
+        session.Display = SessionDisplay.Extend;                // PC'den değiştirildi
+        session.Raise();
+        Assert.Equal(("session.state", "extend", true), StateOf(await Recv(ws)));
+
+        async Task<string?> Code(ClientWebSocket s, object payload)
+        {
+            await Send(s, "session.set", payload);
+            return (await Recv(s)).GetProperty("payload").GetProperty("code").GetString();
+        }
+        Assert.Equal("invalid", await Code(ws, new { display = "extend", screen = "M1" }));
+        session.Fail = "ikinci tablet";
+        Assert.Equal("command_failed", await Code(ws, new { display = "mirror" }));
+        session.Fail = null;
+
+        var p = _devices.Get("M")!;
+        p.CanControlPc = false;                                 // izin oturum açıkken kapatıldı
+        _devices.Upsert(p);
+        Assert.Equal("forbidden", await Code(ws, new { display = "mirror" }));
+
+        using var viewer = await Connect(_viewer, DeckHostOptions.ModePath);   // Deck modunda, izin verilmemiş
+        await Hello(viewer);
+        await Recv(viewer);
+        Assert.Equal(("session.state", "extend", false), StateOf(await Recv(viewer)));
+        Assert.Equal("forbidden", await Code(viewer, new { display = "mirror" }));
+        Assert.Single(session.Got);
+
+        using var charge = await OpenCharge(_monitor, enabled: false);
+        Assert.Equal("unknown_type", await Code(charge, new { display = "mirror" }));
+    }
+
     static object Charge(int ma = 1500, int level = 80) => new { ma, mv = 4000, level, plugged = true, status = "charging", model = "SM-T500" };
 
     [Fact]

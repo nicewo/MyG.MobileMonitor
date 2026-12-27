@@ -40,6 +40,8 @@
         <Style x:Key="ModeChip" TargetType="Button" BasedOn="{StaticResource GhostBtn}"><Setter Property="MinHeight" Value="26"/><Setter Property="Padding" Value="11,3"/><Setter Property="FontSize" Value="11"/><Setter Property="Margin" Value="0,0,6,0"/><Setter Property="Foreground" Value="{StaticResource SubText}"/></Style>
         <Style x:Key="ModeChipMonitor" TargetType="Button" BasedOn="{StaticResource ModeChip}"><Style.Triggers><DataTrigger Binding="{Binding IsMonitorMode}" Value="True"><Setter Property="Background" Value="{StaticResource Blue}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger></Style.Triggers></Style>
         <Style x:Key="ModeChipDeck" TargetType="Button" BasedOn="{StaticResource ModeChip}"><Style.Triggers><DataTrigger Binding="{Binding IsDeckMode}" Value="True"><Setter Property="Background" Value="{StaticResource Blue}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger></Style.Triggers></Style>
+        <Style x:Key="ScreenChipExtend" TargetType="Button" BasedOn="{StaticResource ModeChip}"><Style.Triggers><DataTrigger Binding="{Binding IsExtended}" Value="True"><Setter Property="Background" Value="{StaticResource Blue}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger></Style.Triggers></Style>
+        <Style x:Key="ScreenChipMirror" TargetType="Button" BasedOn="{StaticResource ModeChip}"><Style.Triggers><DataTrigger Binding="{Binding IsMirrored}" Value="True"><Setter Property="Background" Value="{StaticResource Blue}"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/></DataTrigger></Style.Triggers></Style>
     </Window.Resources>
 
     <Border x:Name="RootBorder" BorderBrush="{StaticResource CardBorder}" BorderThickness="1">
@@ -206,6 +208,10 @@
                                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                                         <Button Style="{StaticResource ModeChipMonitor}" Content="Monitör" Tag="{Binding}" Click="ModeMonitor_Click" ToolTip="Ek ekran: dokunma, kalem ve sanal ekran"/>
                                                         <Button Style="{StaticResource ModeChipDeck}" Content="Deck" Tag="{Binding}" Click="ModeDeck_Click" ToolTip="Kontrol paneli: ekran yayını yok, monitör izinleri kapatılır"/>
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding CanSwitchScreen, Converter={StaticResource BoolVis}, FallbackValue=Collapsed}">
+                                                        <Button Style="{StaticResource ScreenChipExtend}" Content="Genişlet" Tag="{Binding}" Click="ScreenExtend_Click" ToolTip="Tablet ek ekran olur; taşınan pencereler geri döner"/>
+                                                        <Button Style="{StaticResource ScreenChipMirror}" Content="Yinele" Tag="{Binding}" Click="ScreenMirror_Click" ToolTip="Tablet PC'nin ana ekranını gösterir; yayın kesilmez"/>
                                                     </StackPanel>
                                                 </StackPanel>
                                                 <WrapPanel Grid.Column="2" VerticalAlignment="Center">

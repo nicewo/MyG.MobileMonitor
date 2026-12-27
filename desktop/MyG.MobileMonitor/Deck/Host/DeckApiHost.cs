@@ -10,6 +10,7 @@ using System.Text;
 using MyG.MobileMonitor.Deck.Protocol;
 using MyG.MobileMonitor.Deck.Telemetry;
 using MyG.MobileMonitor.Devices;
+using MyG.MobileMonitor.Screens;
 
 namespace MyG.MobileMonitor.Deck.Host;
 
@@ -55,14 +56,17 @@ public sealed class DeckApiHost : IAsyncDisposable
     readonly ConcurrentDictionary<string, ModeLinkConnection> _charges = new();
     readonly object _chargeGate = new();
     readonly Func<string, DeviceMode, Task>? _changeMode;
+    readonly ISessionControl? _session;
     readonly CancellationTokenSource _stop = new();
     TcpListener? _listener;
     Task? _acceptLoop;
 
     public DeckApiHost(DeckHostOptions options, X509Certificate2 serverCert, DeckDeviceAuthorizer auth, DeckProfileStore profiles,
-        TimeProvider? time = null, Action<string>? log = null, TelemetryCollector? telemetry = null, Commands.IDeckCommandExecutor? commands = null, Func<string, DeviceMode, Task>? changeMode = null)
+        TimeProvider? time = null, Action<string>? log = null, TelemetryCollector? telemetry = null, Commands.IDeckCommandExecutor? commands = null, Func<string, DeviceMode, Task>? changeMode = null, ISessionControl? session = null)
     {
         _changeMode = changeMode;
+        _session = session;
+        if (_session is not null) _session.StateChanged += OnSessionStateChanged;
         _commands = commands;
         if (_commands?.Clipboard is { } clip) clip.Changed += OnClipboardChanged;
         _telemetry = telemetry;
@@ -210,7 +214,7 @@ public sealed class DeckApiHost : IAsyncDisposable
             if (link is { } l)
             {
                 var mode = new ModeLinkConnection(ws, ssl.RemoteCertificate!, _auth, l.DeviceId, l.Name, _changeMode, _time, _opt.IdleTimeout, _log, () => ConnectionsChanged?.Invoke(),
-                    () => _chargeWanted, r => ChargeReported?.Invoke(l.DeviceId, r));
+                    () => _chargeWanted, r => ChargeReported?.Invoke(l.DeviceId, r), session: _session);
                 _links[mode] = 0;
                 handedOver = true;
                 try { await mode.RunAsync(_stop.Token); }
@@ -350,6 +354,11 @@ public sealed class DeckApiHost : IAsyncDisposable
         foreach (var c in _connections.Keys) _ = c.NotifyForegroundAsync(app);
     }
 
+    void OnSessionStateChanged()
+    {
+        foreach (var l in _links.Keys) _ = l.SyncSessionAsync();
+    }
+
     void OnClipboardChanged()
     {
         foreach (var c in _connections.Keys) _ = c.NotifyClipboardAsync();
@@ -370,6 +379,7 @@ public sealed class DeckApiHost : IAsyncDisposable
     {
         _profiles.Changed -= OnProfileChanged;
         _profiles.Deleted -= OnProfileDeleted;
+        if (_session is not null) _session.StateChanged -= OnSessionStateChanged;
         if (_commands?.Clipboard is { } clip) clip.Changed -= OnClipboardChanged;
         if (_telemetry is not null) _telemetry.Sampled -= OnSampled;
         _stop.Cancel();
