@@ -245,7 +245,8 @@ public sealed class Controller
     async Task AfterDeviceChangeAsync(string uuid, DeviceMode before)
     {
         var now = Inventory.Store.Get(uuid)?.PreferredMode ?? DeviceMode.None;
-        if (now == DeviceMode.None) await Deck.CloseDeviceAsync(uuid, "Cihaz artık kullanılmıyor");
+        if (Inventory.Store.Get(uuid) is null) await Deck.CloseDeviceAsync(uuid, "Eşleşme kaldırıldı");
+        else if (now == DeviceMode.None) await Deck.CloseSessionsAsync(uuid, "Cihaz artık kullanılmıyor");
         else
         {
             if (before == DeviceMode.Deck) await Deck.ClosePanelsAsync(uuid, "Cihaz ayarları değişti");
@@ -301,7 +302,9 @@ public sealed class Controller
     async Task CompleteUserInitiatedPairingsAsync()
     {
         if (_api is not { } api || State != EngineState.Running) return;
-        foreach (var r in await Inventory.CompleteUserInitiatedPairingsAsync(api, _pairingConsent))
+        var paired = await Inventory.CompleteUserInitiatedPairingsAsync(api, _pairingConsent);
+        if (!Deck.IsRunning && paired.Any(r => r.Error is null)) await Deck.SyncAsync();   // ilk eşleşen cihaz: sunucu artık gerekli
+        foreach (var r in paired)
         {
             if (r.Error is not null)
             {

@@ -62,6 +62,37 @@ public sealed class DeckIdentityTests : IDisposable
     }
 
     [Fact]
+    public void Charge_session_needs_only_the_pairing_not_a_mode()
+    {
+        using var a = NewCert("a", out _);
+        using var noProfile = NewCert("n", out _);
+        using var stranger = NewCert("x", out _);
+        var store = new DeviceProfileStore(_dir.File("devices.json"));
+        store.Upsert(new DeviceProfile { DeviceId = "A", DisplayName = "Telefon", PreferredMode = DeviceMode.None });
+        var state = State(("A", a), ("N", noProfile));
+        var auth = new DeckDeviceAuthorizer(state, store);
+
+        Assert.Equal(("A", "Telefon"), auth.AuthorizeCharge(a, out _));
+        Assert.Null(auth.AuthorizeModeLink(a, out _));
+        Assert.Null(auth.AuthorizeCharge(noProfile, out _));
+        Assert.Null(auth.AuthorizeCharge(stranger, out _));
+        Assert.Null(auth.AuthorizeCharge(null, out _));
+        Assert.True(auth.AnyPaired());
+
+        File.WriteAllText(state, """{"root":{"named_devices":[]}}""");   // profil kalsa da eşleşme yok
+        Assert.Null(auth.AuthorizeCharge(a, out _));
+        Assert.False(auth.AnyPaired());
+    }
+
+    [Theory]
+    [InlineData(false, false, true, false)]     // ayar kapalı, kullanılan cihaz yok
+    [InlineData(false, true, true, true)]       // yalnız şarj göstergesi için
+    [InlineData(false, true, false, false)]     // eşleşmiş cihaz yok
+    [InlineData(true, false, true, true)]       // ayar kapansa da cihaz kullanılıyor
+    public void Server_listens_for_used_devices_or_charge_reports(bool used, bool charge, bool paired, bool listen) =>
+        Assert.Equal(listen, MyG.MobileMonitor.Deck.DeckService.ShouldListen(used, charge, paired));
+
+    [Fact]
     public void Server_certificate_loads_from_engine_pem_files_with_private_key()
     {
         using var c = NewCert("pc", out var key);

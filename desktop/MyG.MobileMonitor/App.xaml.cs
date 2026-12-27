@@ -60,10 +60,11 @@ public partial class App : System.Windows.Application
         _charge.Updated += list => Dispatcher.BeginInvoke(() => OnChargeReadings(list));
         Controller.Deck.ChargeReported += _charge.Report;
         Controller.Deck.ChargeLost += _charge.ReportLost;
+        Controller.Deck.ChargeBackgroundChanged += _charge.SetBackground;
         if (Controller.Settings.ShowChargeOverlay)
         {
             _charge.Start();
-            Controller.Deck.SetChargeReports(true);
+            _ = Controller.Deck.SetChargeReportsAsync(true);
         }
 
         _ = Controller.InitializeAsync(resumeSharing: e.Args.Contains("--share"));
@@ -141,7 +142,7 @@ public partial class App : System.Windows.Application
         Controller.Settings.ShowChargeOverlay = on;
         Controller.Settings.Save();
         if (on) _charge.Start(); else _charge.Stop();
-        Controller.Deck.SetChargeReports(on);
+        _ = Task.Run(() => Controller.Deck.SetChargeReportsAsync(on));   // sunucuyu açıp kapatabilir; arayüzü bekletmesin
         if (_chargeItem is not null) _chargeItem.Checked = on;
         _window?.SyncChargeOverlay(on);
     }

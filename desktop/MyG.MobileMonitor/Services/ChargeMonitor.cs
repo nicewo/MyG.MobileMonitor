@@ -92,6 +92,9 @@ public sealed class ChargeMonitor
     /// <summary>Cihazın bağlantısı kapandı.</summary>
     public void ReportLost(string deviceId) => Change(b => b.RemoveReport(deviceId));
 
+    /// <summary>Cihazın arka plan oturumu açıldı ya da kapandı. İzleme kapalıyken de tutulur: oturum ayardan önce açılmış olabilir.</summary>
+    public void SetBackground(string deviceId, bool open) => Change(b => { b.SetBackground(deviceId, open); return false; });
+
     /// <summary>
     /// Değişikliği uygular; <paramref name="change"/> true dönerse listeyi yayınlar. Yayın kilit içindedir ki eski bir liste
     /// yenisinden sonra gelip satırı ekranda bırakmasın (dinleyici beklemez, yalnız arayüz kuyruğuna ekler).

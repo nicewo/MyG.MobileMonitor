@@ -10,23 +10,39 @@ namespace MyG.MobileMonitor.Services;
 public sealed class ChargeBoard(TimeProvider? time = null)
 {
     public static readonly TimeSpan ReportTimeout = TimeSpan.FromSeconds(8);
+    /// <summary>Arka plan oturumu açıkken: rapor 5 sn'de, ekran kapalıyken 15 sn'de bir gelir; tek kayıp rapor satırı silmez.</summary>
+    public static readonly TimeSpan BackgroundReportTimeout = TimeSpan.FromSeconds(40);
     /// <summary>Raporla adb arasındaki gecikme ve yuvarlama payı; fark büyükse aynı modelden iki ayrı cihazdır.</summary>
     const int MaxLevelGap = 5;
 
     readonly TimeProvider _time = time ?? TimeProvider.System;
     readonly Dictionary<string, (ChargeReading Reading, long At)> _reports = new();
     readonly Dictionary<string, ChargeReading> _adb = new();
+    readonly HashSet<string> _background = new();
 
     public void Report(string deviceId, ChargeReport r) => _reports[deviceId] = (ToReading(deviceId, r), _time.GetTimestamp());
     public bool RemoveReport(string deviceId) => _reports.Remove(deviceId);
+
+    /// <summary>
+    /// Zaman aşımı son raporun yoluna değil, arka plan oturumunun açık olmasına bağlıdır: uygulama arka plana geçince
+    /// son rapor mod oturumundandır ve servis birkaç saniye sonra devralır.
+    /// </summary>
+    public void SetBackground(string deviceId, bool open)
+    {
+        if (open) { _background.Add(deviceId); return; }
+        // Kısa süreye dönülürken eski rapor hemen düşmesin; mod oturumu devralana kadar baştan sayılır
+        if (_background.Remove(deviceId) && _reports.TryGetValue(deviceId, out var r)) _reports[deviceId] = (r.Reading, _time.GetTimestamp());
+    }
+
     public void SetAdb(ChargeReading r) => _adb[r.Serial] = r;
     public bool RemoveAdb(string serial) => _adb.Remove(serial);
+    /// <summary>Satırları siler; açık oturum bilgisi kalır.</summary>
     public void Clear() { _reports.Clear(); _adb.Clear(); }
 
     /// <summary>Süresi dolan raporları siler; satır silindiyse true.</summary>
     public bool Expire()
     {
-        var old = _reports.Where(p => _time.GetElapsedTime(p.Value.At) >= ReportTimeout).Select(p => p.Key).ToList();
+        var old = _reports.Where(p => _time.GetElapsedTime(p.Value.At) >= (_background.Contains(p.Key) ? BackgroundReportTimeout : ReportTimeout)).Select(p => p.Key).ToList();
         foreach (var id in old) _reports.Remove(id);
         return old.Count > 0;
     }

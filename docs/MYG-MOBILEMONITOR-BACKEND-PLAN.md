@@ -163,11 +163,21 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 
 #### Şarj gücü (`/mode/v1`)
 
-- `charge.subscribe {"enabled": bool}` (PC → cihaz): "Telefon şarj gücünü göster" açıksa `mode.state` yanıtından sonra `true`; ayar değişince bağlı cihazlara yeniden gider. Ayar kapalıyken bağlanan cihaza gönderilmez (varsayılan: abonelik yok). Abonelik oturumla biter.
+- `charge.subscribe {"enabled": bool, "background": true}` (PC → cihaz): "Telefon şarj gücünü göster" açıksa `mode.state` yanıtından sonra `true`; ayar değişince bağlı cihazlara yeniden gider. Ayar kapalıyken bağlanan cihaza gönderilmez (varsayılan: abonelik yok). Abonelik oturumla biter.
 - `charge.report` (cihaz → PC, 2 sn'de bir): `{"ma": int, "mv": int, "level": int, "plugged": bool, "status": "charging|discharging|full|not_charging", "model": string}`. Tüm alanlar zorunlu, fazladan alan kabul edilmez. `ma`: + bataryaya giriyor, - çıkıyor, |ma| ≤ 15000; `mv`: batarya voltajı, 2500-5000; `level` 0-100; `model`: `Build.MODEL`, 1-64 karakter. Yanıt yoktur; geçersiz ya da abonelik kapalıyken gelen rapor sessizce atlanır. Cihaz kimliği sertifikadan alınır.
 - **Sürüm uyumu:** abonelik yetenek bildirimidir, ayrı sürüm alanı yoktur. Eski uygulama bilinmeyen tipi yok sayar (`DeckClient.handle`, `default`). Eski PC bilinmeyen tipe `unknown_type` hatası döner, bağlantıyı kesmez; ama uygulama her `error`'u süren mod isteğinin reddi sayar (`ModeLink.onError`). Bu yüzden **cihaz `enabled: true` almadan rapor göndermez.**
 - Hız sınırı değişmedi: rapor 1 jeton harcar (0,5/sn), sınır 10/sn.
-- Gösterge (`ChargeBoard`): rapor ve adb aynı listede. Model aynı ve pil yüzdesi farkı en çok 5 ise tek satır (ölçüm rapordan, port türü adb'den); fark büyükse iki ayrı cihaz sayılır. 8 sn rapor gelmezse ya da oturum kapanırsa satır kalkar. Değerler diske yazılmaz.
+- Gösterge (`ChargeBoard`): rapor ve adb aynı listede. Model aynı ve pil yüzdesi farkı en çok 5 ise tek satır (ölçüm rapordan, port türü adb'den); fark büyükse iki ayrı cihaz sayılır. 8 sn rapor gelmezse (arka plan oturumu açıkken 40 sn) ya da cihazın rapor verebilen son oturumu kapanırsa satır kalkar. Değerler diske yazılmaz.
+
+#### Arka plan şarj oturumu (`/charge/v1`)
+
+- Uygulama arka plandayken şarj raporu içindir. Port, karşılıklı TLS, `session.hello`, tekrar koruması, hız sınırı ve 90 sn boşta kalma süresi `/mode/v1` ile aynı (rapor gitmiyorsa 30 sn'de bir `ping`).
+- **Yetenek:** `/mode/v1` üzerindeki `charge.subscribe` içinde `"background": true` (`enabled` false olsa da bulunur). Uygulama `/charge/v1`'i yalnız bunu gördüyse dener: eski PC bilinmeyen yolu Deck yetkisiyle değerlendirir. Eski uygulama yalnız `enabled` alanını okur, fazla alanı yok sayar (`DeckClient.handle`).
+- **Akış:** `session.hello` → yanıt her zaman `charge.subscribe` (`replyTo` ile; ayar kapalıysa `enabled: false`). Ayar değişince yeniden gider. `enabled: true` iken cihaz `charge.report` gönderir; biçim yukarıdakiyle aynı. Oturum mesajları (`ping`, `pong`, `session.close`) dışındaki her tip `unknown_type` alır.
+- **Aralık:** 5 sn; ekran kapalı ve fişteyken 15 sn. PC'de zaman aşımı, bu oturum açık olduğu sürece 40 sn (`ChargeBoard.BackgroundReportTimeout`); mod oturumundan devralırken satır titremez.
+- **Yetki:** motorun eşleşme kaydı + PC'deki cihaz profili; mod aranmaz, "Kullanılmıyor" cihaz da bağlanabilir. Eşleşme yoksa 403. Eşleşme kaldırılınca oturum hemen kapanır, "Kullanılmıyor" seçilince açık kalır.
+- Cihaz başına bir oturum; yenisi eskisinin yerine geçer. Bağlantı sınırı panel ve mod oturumlarından ayrı sayılır, dolunca 503. Cihaz "kullanılıyor" sayılmaz: `HasClients`, cihaz kartı, sessiz güncelleme ve yayın etkilenmez.
+- **Dinleme:** şarj göstergesi açık ve eşleşmiş cihaz varsa Deck sunucusu paylaşım kapalıyken de açıktır. Ayar kapanınca önce `enabled: false` gider, sonra kullanılan cihaz yoksa sunucu durur.
 
 ### 7.2 Günlük kullanım
 

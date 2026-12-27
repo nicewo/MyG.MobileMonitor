@@ -33,7 +33,7 @@ public static class DeckMessageTypes
     /// <summary>Yalnız mod oturumunda: istemciden <c>mode.set</c>, PC'den <c>mode.changing</c> ve <c>mode.state</c>.</summary>
     public const string ModeSet = "mode.set", ModeChanging = "mode.changing", ModeState = "mode.state";
     /// <summary>
-    /// Yalnız mod oturumunda. PC'den <c>charge.subscribe</c>, cihazdan <c>charge.report</c>. Abonelik aynı zamanda yetenek
+    /// Yalnız mod ve arka plan şarj oturumunda. PC'den <c>charge.subscribe</c>, cihazdan <c>charge.report</c>. Abonelik aynı zamanda yetenek
     /// bildirimidir: cihaz, abonelik gelmeden rapor göndermez (eski PC hiç abone olmaz, eski uygulama aboneliği yok sayar).
     /// </summary>
     public const string ChargeSubscribe = "charge.subscribe", ChargeReport = "charge.report";
@@ -89,7 +89,8 @@ public sealed record ModeSet(Devices.DeviceMode Mode);
 public sealed record ModeState(Devices.DeviceMode Mode);
 
 // ---- Şarj gücü ----
-public sealed record ChargeSubscribe(bool Enabled);
+/// <summary><see cref="Background"/>: bu PC arka plan şarj oturumunu (<c>/charge/v1</c>) tanır; cihaz o yolu yalnız bunu gördüyse dener.</summary>
+public sealed record ChargeSubscribe(bool Enabled, bool Background);
 
 /// <summary>
 /// Cihazın batarya ölçümü. <see cref="Ma"/>: + bataryaya giriyor, - bataryadan çıkıyor; <see cref="Mv"/>: batarya voltajı.

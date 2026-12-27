@@ -9,10 +9,12 @@ namespace MyG.MobileMonitor.Deck.Host;
 /// Kullanım modunu iki yönde eşitleyen hafif oturum (<see cref="DeckHostOptions.ModePath"/>). Tablet uygulaması açıkken,
 /// Monitör ya da Deck modunda olması fark etmeden bağlı kalır. Mod okunur, Monitör/Deck arasında değiştirilir ve PC isterse cihaz şarj gücünü bildirir;
 /// Deck profili, telemetri ve komutlar bu oturumdan kullanılamaz. "Kullanılmıyor" cihaz bağlanamaz.
+/// <para><c>chargeOnly</c>: arka plan şarj oturumu (<see cref="DeckHostOptions.ChargePath"/>). Aynı doğrulama ve hız sınırı geçerlidir;
+/// mod okunamaz ve değiştirilemez, yalnız şarj aboneliği ve raporu taşınır.</para>
 /// </summary>
 public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckDeviceAuthorizer auth, string deviceId, string deviceName,
     Func<string, DeviceMode, Task>? changeMode, TimeProvider time, TimeSpan idleTimeout, Action<string> log, Action? onReady = null,
-    Func<bool>? chargeWanted = null, Action<ChargeReport>? onCharge = null) : IDisposable
+    Func<bool>? chargeWanted = null, Action<ChargeReport>? onCharge = null, bool chargeOnly = false) : IDisposable
 {
     const int MaxMessageBytes = 4096;
 
@@ -70,6 +72,14 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
         {
             case DeckMessageTypes.SessionHello:
                 AppVersion = DeckCodec.ReadPayload<SessionHello>(e).AppVersion;
+                if (chargeOnly)
+                {
+                    // Yeniden denetlenir: el sıkışma sürerken eşleşme kaldırılmış olabilir
+                    if (auth.AuthorizeCharge(cert, out var reason) is null) throw new DeckProtocolException(DeckErrorCodes.Forbidden, reason, e.MessageId);
+                    _ready = true;
+                    await SyncChargeAsync(e.MessageId);
+                    break;
+                }
                 _ready = true;
                 await SendAsync(DeckMessageTypes.ModeState, new ModeState(RequireMode(e)), e.MessageId);
                 await SyncChargeAsync();
@@ -78,7 +88,7 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
             case DeckMessageTypes.Ping: await SendAsync(DeckMessageTypes.Pong, new Empty(), e.MessageId); break;
             case DeckMessageTypes.Pong: break;
             case DeckMessageTypes.SessionClose: await CloseAsync(WebSocketCloseStatus.NormalClosure, "İstemci kapattı"); break;
-            case DeckMessageTypes.ModeSet: await SetModeAsync(e); break;
+            case DeckMessageTypes.ModeSet when !chargeOnly: await SetModeAsync(e); break;
             case DeckMessageTypes.ChargeReport: HandleCharge(e); break;
             default: throw new DeckProtocolException(DeckErrorCodes.UnknownType, $"Bu oturumda desteklenmeyen tip: '{e.Type}'.", e.MessageId);
         }
@@ -96,8 +106,9 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
         if (r.IsValid()) onCharge?.Invoke(r);
     }
 
-    /// <summary>Ayarın güncel hali cihaza son bildirilenden farklıysa bildirir. Ayar kapalıyken bağlanan cihaza bir şey gönderilmez.</summary>
-    public async Task SyncChargeAsync()
+    /// <summary>Ayarın güncel hali cihaza son bildirilenden farklıysa bildirir. Mod oturumunda ayar kapalıyken bağlanan cihaza bir şey gönderilmez.</summary>
+    /// <param name="replyTo">Şarj oturumunun <c>session.hello</c> kimliği; verilirse durum değişmemiş (kapalı) olsa da yanıtlanır.</param>
+    public async Task SyncChargeAsync(string? replyTo = null)
     {
         try
         {
@@ -107,8 +118,8 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
             {
                 // Ayar kilit içinde okunur: bağlanma ile ayar değişikliği çakışsa da son gönderilen hep günceldir
                 bool wanted = chargeWanted?.Invoke() == true;
-                if (!_ready || wanted == _chargeSubscribed) return;
-                await ws.SendAsync(DeckCodec.Encode(DeckMessageTypes.ChargeSubscribe, new ChargeSubscribe(wanted), time), WebSocketMessageType.Text, true, cts.Token);
+                if (!_ready || (replyTo is null && wanted == _chargeSubscribed)) return;
+                await ws.SendAsync(DeckCodec.Encode(DeckMessageTypes.ChargeSubscribe, new ChargeSubscribe(wanted, Background: true), time, replyTo), WebSocketMessageType.Text, true, cts.Token);
                 _chargeSubscribed = wanted;
             }
             finally { _send.Release(); }

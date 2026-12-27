@@ -124,6 +124,36 @@ public sealed class ChargeBoardTests
         Assert.Equal("B", Assert.Single(_board.Snapshot()).Serial);
     }
 
+    [Fact]
+    public void Open_background_session_extends_the_timeout_even_for_the_last_foreground_report()
+    {
+        _board.Report("A", App());                              // mod oturumundan; ardından uygulama arka plana geçti
+        _board.SetBackground("A", true);
+        for (int i = 0; i < 4; i++)
+        {
+            _clock.Advance(15);                                 // ekran kapalı, fişte
+            Assert.False(_board.Expire());
+            _board.Report("A", App());
+        }
+        _clock.Advance(39);
+        Assert.False(_board.Expire());
+        _clock.Advance(1);
+        Assert.True(_board.Expire());
+        Assert.Empty(_board.Snapshot());
+    }
+
+    [Fact]
+    public void Closing_the_background_session_returns_to_the_short_timeout_without_dropping_the_row()
+    {
+        _board.SetBackground("A", true);
+        _board.Report("A", App());
+        _clock.Advance(14);
+        _board.SetBackground("A", false);
+        Assert.False(_board.Expire());
+        _clock.Advance(8);
+        Assert.True(_board.Expire());
+    }
+
     [Theory]
     [InlineData(-450, false, "discharging", "-1,8 W")]
     [InlineData(-450, true, "discharging", "▼ 1,8 W")]

@@ -10,7 +10,8 @@ using MyG.MobileMonitor.Services;
 namespace MyG.MobileMonitor.Deck;
 
 /// <summary>
-/// Uygulama içindeki Deck yaşam döngüsü. Sunucu yalnız Monitör ya da Deck olarak kullanılan bir cihaz varken açıktır (Monitör cihazı mod eşitlemesi için bağlanır)
+/// Uygulama içindeki Deck yaşam döngüsü. Sunucu yalnız Monitör ya da Deck olarak kullanılan bir cihaz varken (Monitör cihazı mod eşitlemesi için bağlanır)
+/// ya da şarj göstergesi açık ve eşleşmiş cihaz varken açıktır (<see cref="ShouldListen"/>)
 /// ve yayın motorundan bağımsızdır: motorun sertifika ve eşleşme dosyalarını okur, motorun çalışmasını gerektirmez.
 /// </summary>
 public sealed class DeckService : IAsyncDisposable
@@ -42,18 +43,23 @@ public sealed class DeckService : IAsyncDisposable
     /// <summary>Sunucu durumu ya da bağlı cihazlar değişti.</summary>
     public event Action? Changed;
 
-    /// <summary>Bağlı cihazın şarj raporu (cihaz kimliği, ölçüm). Yalnız <see cref="SetChargeReports"/> açıkken gelir.</summary>
+    /// <summary>Bağlı cihazın şarj raporu (cihaz kimliği, ölçüm). Yalnız <see cref="SetChargeReportsAsync"/> açıkken gelir.</summary>
     public event Action<string, Protocol.ChargeReport>? ChargeReported;
     public event Action<string>? ChargeLost;
+    /// <summary>Cihazın arka plan şarj oturumu açıldı ya da kapandı.</summary>
+    public event Action<string, bool>? ChargeBackgroundChanged;
 
     volatile bool _chargeReports;
 
-    /// <summary>"Telefon şarj gücünü göster" ayarı; sunucu sonradan açılsa da geçerlidir.</summary>
-    public void SetChargeReports(bool wanted)
+    /// <summary>"Telefon şarj gücünü göster" ayarı. Bağlı cihazlara bildirilir; sunucu gerekiyorsa açılır, başka neden kalmadıysa kapanır.</summary>
+    public Task SetChargeReportsAsync(bool wanted)
     {
         _chargeReports = wanted;
-        _ = _host?.SetChargeReportsAsync(wanted);
+        return SyncAsync();
     }
+
+    /// <summary>Sunucunun açık olma nedeni: kullanılan bir cihaz ya da şarj göstergesi açıkken eşleşmiş bir cihaz.</summary>
+    public static bool ShouldListen(bool anyUsed, bool chargeReports, bool anyPaired) => anyUsed || (chargeReports && anyPaired);
 
     /// <param name="changeMode">Tabletten gelen mod isteğini uygular (cihaz kimliği, hedef mod).</param>
     public DeckService(DeviceProfileStore devices, Func<string, DeviceMode, Task>? changeMode = null)
@@ -62,13 +68,16 @@ public sealed class DeckService : IAsyncDisposable
         _changeMode = changeMode;
     }
 
-    /// <summary>Kullanılan cihaz olup olmadığına göre sunucuyu açar ya da kapatır. Mod değişikliklerinden sonra çağrılır.</summary>
+    /// <summary>Sunucuyu gerekliyse açar, değilse kapatır (<see cref="ShouldListen"/>). Mod, eşleşme ve şarj ayarı değişince çağrılır.</summary>
     public async Task SyncAsync()
     {
         await _gate.WaitAsync();
         try
         {
-            bool needed = _devices.GetAll().Any(p => p.PreferredMode is DeviceMode.Deck or DeviceMode.Monitor);
+            // Kapanmadan önce bildirilir: arka plandaki uygulama aboneliğin bittiğini öğrenir, boşuna yeniden bağlanmaz
+            if (_host is { } open) await open.SetChargeReportsAsync(_chargeReports);
+            bool used = _devices.GetAll().Any(p => p.PreferredMode is DeviceMode.Deck or DeviceMode.Monitor);
+            bool needed = ShouldListen(used, _chargeReports, new DeckDeviceAuthorizer(StateFile, _devices).AnyPaired());
             if (needed && _host is null) TryStart();
             else if (!needed && _host is not null)
             {
@@ -76,6 +85,8 @@ public sealed class DeckService : IAsyncDisposable
                 Status = "Deck kapalı (kullanılan cihaz yok)";
             }
             else if (!needed) Status = "Deck kapalı (kullanılan cihaz yok)";
+            // Panel açılmadan önce kopyalananlar da listede olsun; pano widget'ı ya da kullanılan cihaz yoksa pano hiç izlenmez
+            if (used && Profiles.GetAll().Any(p => p.Content.Pages.Any(x => x.Widgets.Any(w => w.Type == DeckWidgetTypes.Clipboard)))) _clipboard?.EnsureStarted();
         }
         finally { _gate.Release(); }
         Changed?.Invoke();
@@ -97,13 +108,12 @@ public sealed class DeckService : IAsyncDisposable
             host.ConnectionsChanged += () => Changed?.Invoke();
             host.ChargeReported += (id, r) => ChargeReported?.Invoke(id, r);
             host.ChargeLost += id => ChargeLost?.Invoke(id);
+            host.ChargeBackgroundChanged += (id, on) => ChargeBackgroundChanged?.Invoke(id, on);
+            _ = host.SetChargeReportsAsync(_chargeReports);   // dinlemeden önce: ilk bağlanan da doğru durumu görür
             host.Start();
             _host = host;
-            _ = host.SetChargeReportsAsync(_chargeReports);
             _foreground = new ForegroundApp();
             _foreground.Changed += host.SetForegroundApp;
-            // Panel açılmadan önce kopyalananlar da listede olsun; pano widget'ı kullanılmıyorsa pano hiç izlenmez
-            if (Profiles.GetAll().Any(p => p.Content.Pages.Any(x => x.Widgets.Any(w => w.Type == DeckWidgetTypes.Clipboard)))) _clipboard.EnsureStarted();
             EnsureFirewallRule(host.Port);
             Status = $"Deck açık · port {host.Port} · yalnız yerel ağ";
             Log(Status);
@@ -136,8 +146,11 @@ public sealed class DeckService : IAsyncDisposable
         _clipboard = null;
     }
 
-    /// <summary>Cihazın Deck oturumlarını kapatır (mod/izin/profil değişti ya da eşleşme kaldırıldı); istemci güncel yetkiyle yeniden bağlanır.</summary>
+    /// <summary>Eşleşme kaldırıldı: cihazın şarj oturumu dahil tüm bağlantıları kapanır.</summary>
     public Task CloseDeviceAsync(string deviceId, string reason) => _host?.CloseDeviceAsync(deviceId, reason) ?? Task.CompletedTask;
+
+    /// <summary>"Kullanılmıyor": panel ve mod oturumu kapanır, arka plan şarj oturumu açık kalır.</summary>
+    public Task CloseSessionsAsync(string deviceId, string reason) => _host?.CloseSessionsAsync(deviceId, reason) ?? Task.CompletedTask;
 
     public string? AppVersionOf(string deviceId) => _host?.AppVersionOf(deviceId);
     public Task ClosePanelsAsync(string deviceId, string reason) => _host?.ClosePanelsAsync(deviceId, reason) ?? Task.CompletedTask;

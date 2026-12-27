@@ -62,6 +62,16 @@ public sealed class DeckDeviceAuthorizer(string engineStateFile, DeviceProfileSt
         return (p.DeviceId, p.DisplayName, p.PreferredMode);
     }
 
+    /// <summary>
+    /// Arka plan şarj oturumu: eşleşmiş ve PC'de profili olan cihaz. "Kullanılmıyor" cihaz da bağlanabilir; bu oturum
+    /// yalnız şarj ölçümü taşır ve ancak PC'de şarj göstergesi açıkken istenir.
+    /// </summary>
+    public (string DeviceId, string Name)? AuthorizeCharge(X509Certificate? clientCert, out string reason) =>
+        FindProfile(clientCert, out _, out reason) is { } p ? (p.DeviceId, p.DisplayName) : null;
+
+    /// <summary>Şarj oturumu açabilecek en az bir eşleşmiş cihaz var mı.</summary>
+    public bool AnyPaired() => PairedClientCertificates.Load(engineStateFile).Values.Any(id => profiles.Get(id) is not null);
+
     DeviceProfile? FindProfile(X509Certificate? clientCert, out string fp, out string reason)
     {
         fp = reason = "";

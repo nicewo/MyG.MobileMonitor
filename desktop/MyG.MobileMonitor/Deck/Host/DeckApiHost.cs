@@ -20,9 +20,12 @@ public sealed record DeckHostOptions
     public const string Path = "/deck/v1";
     /// <summary>Mod eşitleme oturumu; Monitör modundaki cihaz da bağlanır.</summary>
     public const string ModePath = "/mode/v1";
+    /// <summary>Arka plan şarj oturumu; cihaz "kullanılıyor" sayılmaz.</summary>
+    public const string ChargePath = "/charge/v1";
 
     public IPAddress BindAddress { get; init; } = IPAddress.IPv6Any;
     public int Port { get; init; } = DefaultPort;
+    /// <summary>Panel ve mod oturumları için; şarj oturumları aynı sayıyla ama ayrı sınırlanır.</summary>
     public int MaxConnections { get; init; } = 16;
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
     /// <summary>Bu süre içinde hiç mesaj (ping dahil) gelmezse bağlantı kapatılır. İstemci 30 sn'de bir ping gönderir.</summary>
@@ -48,6 +51,9 @@ public sealed class DeckApiHost : IAsyncDisposable
     readonly Commands.IDeckCommandExecutor? _commands;
     readonly ConcurrentDictionary<DeckConnection, byte> _connections = new();
     readonly ConcurrentDictionary<ModeLinkConnection, byte> _links = new();
+    /// <summary>Arka plan şarj oturumları, cihaz başına en çok bir. Değişiklikler ve bildirimleri <see cref="_chargeGate"/> içindedir.</summary>
+    readonly ConcurrentDictionary<string, ModeLinkConnection> _charges = new();
+    readonly object _chargeGate = new();
     readonly Func<string, DeviceMode, Task>? _changeMode;
     readonly CancellationTokenSource _stop = new();
     TcpListener? _listener;
@@ -76,8 +82,10 @@ public sealed class DeckApiHost : IAsyncDisposable
 
     /// <summary>Cihaz (kimliği sertifikadan) sınırları doğrulanmış bir şarj raporu gönderdi.</summary>
     public event Action<string, ChargeReport>? ChargeReported;
-    /// <summary>Cihazın son mod oturumu kapandı; şarj bilgisi artık geçerli değil.</summary>
+    /// <summary>Cihazın rapor verebilen son oturumu (mod ya da şarj) kapandı; şarj bilgisi artık geçerli değil.</summary>
     public event Action<string>? ChargeLost;
+    /// <summary>Cihazın arka plan şarj oturumu açıldı (true) ya da kapandı (false).</summary>
+    public event Action<string, bool>? ChargeBackgroundChanged;
 
     volatile bool _chargeWanted;
 
@@ -85,11 +93,11 @@ public sealed class DeckApiHost : IAsyncDisposable
     public Task SetChargeReportsAsync(bool wanted)
     {
         _chargeWanted = wanted;
-        return Task.WhenAll(_links.Keys.Select(l => l.SyncChargeAsync()));
+        return Task.WhenAll(_links.Keys.Concat(_charges.Values).Select(l => l.SyncChargeAsync()));
     }
 
     public int Port => (_listener?.LocalEndpoint as IPEndPoint)?.Port ?? 0;
-    /// <summary>Uygulaması açık en az bir tablet var (Deck paneli ya da bağlantı ekranı/yayın).</summary>
+    /// <summary>Uygulaması açık en az bir tablet var (Deck paneli ya da bağlantı ekranı/yayın). Arka plan şarj oturumu sayılmaz.</summary>
     public bool HasClients => !_connections.IsEmpty || !_links.IsEmpty;
     public int ConnectionCount => _connections.Count;
     public IReadOnlyCollection<string> ConnectedDevices => _connections.Keys.Select(c => c.Principal.DeviceId).Distinct().ToList();
@@ -105,8 +113,12 @@ public sealed class DeckApiHost : IAsyncDisposable
         _log($"Deck sunucusu dinliyor: {_opt.BindAddress}:{Port}");
     }
 
-    /// <summary>Cihazın mod oturumu dahil tüm bağlantılarını kapatır (eşleşme kaldırıldı ya da "Kullanılmıyor").</summary>
-    public Task CloseDeviceAsync(string deviceId, string reason) => Task.WhenAll(ClosePanelsAsync(deviceId, reason),
+    /// <summary>Cihazın tüm bağlantılarını kapatır (eşleşme kaldırıldı).</summary>
+    public Task CloseDeviceAsync(string deviceId, string reason) => Task.WhenAll(CloseSessionsAsync(deviceId, reason),
+        _charges.TryGetValue(deviceId, out var c) ? c.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason) : Task.CompletedTask);
+
+    /// <summary>Panelleri ve mod oturumunu kapatır ("Kullanılmıyor"); arka plan şarj oturumu açık kalır.</summary>
+    public Task CloseSessionsAsync(string deviceId, string reason) => Task.WhenAll(ClosePanelsAsync(deviceId, reason),
         Task.WhenAll(LinksOf(deviceId).Select(l => l.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason))));
 
     IEnumerable<ModeLinkConnection> LinksOf(string deviceId) => _links.Keys.Where(l => l.DeviceId == deviceId);
@@ -118,6 +130,8 @@ public sealed class DeckApiHost : IAsyncDisposable
     /// <summary>Yalnız açık Deck panellerini kapatır (mod ya da izin değişti); mod oturumu açık kalır.</summary>
     public Task ClosePanelsAsync(string deviceId, string reason) =>
         Task.WhenAll(_connections.Keys.Where(c => c.Principal.DeviceId == deviceId).Select(c => c.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason)));
+
+    bool PanelsFull => _connections.Count + _links.Count >= _opt.MaxConnections;
 
     async Task AcceptLoopAsync()
     {
@@ -140,7 +154,7 @@ public sealed class DeckApiHost : IAsyncDisposable
         try
         {
             if (remote is null || !IsLanAddress(remote)) { _log($"Deck: yerel ağ dışı bağlantı reddedildi ({remote})."); return; }
-            if (_connections.Count + _links.Count >= _opt.MaxConnections) { _log("Deck: bağlantı sınırı dolu."); return; }
+            if (PanelsFull && _charges.Count >= _opt.MaxConnections) { _log("Deck: bağlantı sınırı dolu."); return; }
             tcp.NoDelay = true;
 
             using var hs = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
@@ -161,9 +175,11 @@ public sealed class DeckApiHost : IAsyncDisposable
             string reason;
             DeckPrincipal? principal = null;
             (string DeviceId, string Name, DeviceMode Mode)? link = null;
-            if (path == DeckHostOptions.ModePath) link = _auth.AuthorizeModeLink(ssl.RemoteCertificate, out reason);
+            (string DeviceId, string Name)? charge = null;
+            if (path == DeckHostOptions.ChargePath) charge = _auth.AuthorizeCharge(ssl.RemoteCertificate, out reason);
+            else if (path == DeckHostOptions.ModePath) link = _auth.AuthorizeModeLink(ssl.RemoteCertificate, out reason);
             else principal = _auth.Authorize(ssl.RemoteCertificate, out reason);
-            if (principal is null && link is null)
+            if (principal is null && link is null && charge is null)
             {
                 _log($"Deck: bağlantı reddedildi ({remote}): {reason}");
                 await WriteAsync(ssl, "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", hs.Token);
@@ -174,10 +190,23 @@ public sealed class DeckApiHost : IAsyncDisposable
                 await WriteAsync(ssl, "HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", hs.Token);
                 return;
             }
+            // Hangi sınırın geçerli olduğu yol okununca bellidir; eskisinin yerine geçen şarj oturumu yer kaplamaz
+            if (charge is { } wanted ? _charges.Count >= _opt.MaxConnections && !_charges.ContainsKey(wanted.DeviceId) : PanelsFull)
+            {
+                _log("Deck: bağlantı sınırı dolu.");
+                await WriteAsync(ssl, "HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n", hs.Token);
+                return;
+            }
             await WriteAsync(ssl, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
                                   $"Sec-WebSocket-Accept: {AcceptKey(key)}\r\n\r\n", hs.Token);
 
             var ws = WebSocket.CreateFromStream(ssl, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) });
+            if (charge is { } ch)
+            {
+                handedOver = true;
+                await RunChargeAsync(ws, ssl.RemoteCertificate!, ch.DeviceId, ch.Name);
+                return;
+            }
             if (link is { } l)
             {
                 var mode = new ModeLinkConnection(ws, ssl.RemoteCertificate!, _auth, l.DeviceId, l.Name, _changeMode, _time, _opt.IdleTimeout, _log, () => ConnectionsChanged?.Invoke(),
@@ -189,7 +218,7 @@ public sealed class DeckApiHost : IAsyncDisposable
                 {
                     _links.TryRemove(mode, out _);
                     mode.Dispose();
-                    if (!LinksOf(l.DeviceId).Any()) ChargeLost?.Invoke(l.DeviceId);
+                    NotifyIfChargeLost(l.DeviceId);
                 }
                 return;
             }
@@ -219,6 +248,37 @@ public sealed class DeckApiHost : IAsyncDisposable
         }
     }
 
+    /// <summary>Arka plan şarj oturumu: <see cref="ConnectionsChanged"/> tetiklenmez, cihaz bağlı sayılmaz.</summary>
+    async Task RunChargeAsync(WebSocket ws, X509Certificate cert, string deviceId, string name)
+    {
+        var conn = new ModeLinkConnection(ws, cert, _auth, deviceId, name, null, _time, _opt.IdleTimeout, _log,
+            chargeWanted: () => _chargeWanted, onCharge: r => ChargeReported?.Invoke(deviceId, r), chargeOnly: true);
+        ModeLinkConnection? old;
+        lock (_chargeGate)
+        {
+            _charges.TryGetValue(deviceId, out old);
+            _charges[deviceId] = conn;
+            if (old is null) ChargeBackgroundChanged?.Invoke(deviceId, true);
+        }
+        if (old is not null) _ = old.CloseAsync(WebSocketCloseStatus.NormalClosure, "Yeni oturum açıldı");
+        try { await conn.RunAsync(_stop.Token); }
+        finally
+        {
+            lock (_chargeGate)
+            {
+                // Yerine yenisi geçtiyse kayıt artık onundur
+                if (_charges.TryRemove(KeyValuePair.Create(deviceId, conn))) ChargeBackgroundChanged?.Invoke(deviceId, false);
+            }
+            conn.Dispose();
+            NotifyIfChargeLost(deviceId);
+        }
+    }
+
+    void NotifyIfChargeLost(string deviceId)
+    {
+        if (!LinksOf(deviceId).Any() && !_charges.ContainsKey(deviceId)) ChargeLost?.Invoke(deviceId);
+    }
+
     /// <summary>İstek başı en çok 8 KB; başlıktan sonra fazladan bayt (erken WebSocket çerçevesi) kabul edilmez.</summary>
     static async Task<string?> ReadRequestHeadAsync(Stream s, CancellationToken ct)
     {
@@ -240,7 +300,7 @@ public sealed class DeckApiHost : IAsyncDisposable
         key = "";
         var lines = head.Split("\r\n");
         var first = lines[0].Split(' ');
-        if (first.Length != 3 || first[0] != "GET" || first[1] is not (DeckHostOptions.Path or DeckHostOptions.ModePath) || first[2] != "HTTP/1.1") return false;
+        if (first.Length != 3 || first[0] != "GET" || first[1] is not (DeckHostOptions.Path or DeckHostOptions.ModePath or DeckHostOptions.ChargePath) || first[2] != "HTTP/1.1") return false;
         var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in lines.Skip(1))
         {
@@ -315,7 +375,7 @@ public sealed class DeckApiHost : IAsyncDisposable
         _stop.Cancel();
         _listener?.Stop();
         await Task.WhenAll(_connections.Keys.Select(c => c.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, "Sunucu kapanıyor")));
-        await Task.WhenAll(_links.Keys.Select(l => l.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, "Sunucu kapanıyor")));
+        await Task.WhenAll(_links.Keys.Concat(_charges.Values).Select(l => l.CloseAsync(WebSocketCloseStatus.EndpointUnavailable, "Sunucu kapanıyor")));
         if (_acceptLoop is not null) await _acceptLoop;
         _stop.Dispose();
     }

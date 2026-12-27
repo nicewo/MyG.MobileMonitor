@@ -460,6 +460,134 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         Assert.Equal("unknown_type", (await Recv(ws)).GetProperty("payload").GetProperty("code").GetString());
     }
 
+    async Task<ClientWebSocket> OpenCharge(X509Certificate2 cert, bool enabled)
+    {
+        var ws = await Connect(cert, DeckHostOptions.ChargePath);
+        var id = await Hello(ws);
+        var m = await Recv(ws);
+        Assert.Equal(("charge.subscribe", id), (m.GetProperty("type").GetString(), m.GetProperty("replyTo").GetString()));
+        Assert.Equal(enabled, m.GetProperty("payload").GetProperty("enabled").GetBoolean());
+        return ws;
+    }
+
+    static async Task PingPong(ClientWebSocket ws)
+    {
+        var id = await Send(ws, "ping", new { });
+        Assert.Equal(id, (await Recv(ws)).GetProperty("replyTo").GetString());
+    }
+
+    [Fact]
+    public async Task Charge_session_does_not_count_as_a_device_in_use()
+    {
+        int changed = 0;
+        _host.ConnectionsChanged += () => changed++;
+        var got = new System.Collections.Concurrent.ConcurrentQueue<(string Id, int Ma)>();
+        _host.ChargeReported += (id, r) => got.Enqueue((id, r.Ma));
+        await _host.SetChargeReportsAsync(true);
+        using var ws = await OpenCharge(_monitor, enabled: true);
+        await Send(ws, "charge.report", Charge(1234));
+        await PingPong(ws);
+
+        Assert.Equal([("M", 1234)], got.ToArray());
+        Assert.False(_host.HasClients);
+        Assert.Equal(0, _host.ConnectionCount);
+        Assert.Empty(_host.ConnectedDevices);
+        Assert.Null(_host.AppVersionOf("M"));
+        Assert.Equal(0, changed);
+    }
+
+    [Fact]
+    public async Task Charge_session_rejects_unpaired_devices_and_everything_but_charge()
+    {
+        var ex = await Assert.ThrowsAsync<WebSocketException>(() => Connect(_stranger, DeckHostOptions.ChargePath));
+        Assert.Contains("403", ex.Message);
+
+        _changeMode = (_, _) => throw new InvalidOperationException("çağrılmamalı");
+        using var ws = await OpenCharge(_deck, enabled: false);
+        foreach (var (type, payload) in new (string, object)[]
+        {
+            ("mode.set", new { mode = "monitor" }), ("profile.get", new { profileId = (string?)null }), ("profile.list", new { }),
+            ("telemetry.subscribe", new { metrics = new[] { "cpu.usage" } }), ("widget.command", new { widgetId = "w1", command = "run" }),
+            ("clipboard.subscribe", new { active = true }), ("shortcut.list", new { }),
+        })
+        {
+            await Send(ws, type, payload);
+            Assert.Equal("unknown_type", (await Recv(ws)).GetProperty("payload").GetProperty("code").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task Charge_session_follows_the_setting_and_unpairing()
+    {
+        int got = 0;
+        _host.ChargeReported += (_, _) => Interlocked.Increment(ref got);
+        using var ws = await OpenCharge(_monitor, enabled: false);
+        await Send(ws, "charge.report", Charge());
+        await PingPong(ws);
+        Assert.Equal(0, got);
+        foreach (var on in new[] { true, false })
+        {
+            await _host.SetChargeReportsAsync(on);
+            Assert.Equal(on, (await Recv(ws)).GetProperty("payload").GetProperty("enabled").GetBoolean());
+        }
+        await _host.CloseSessionsAsync("M", "Kullanılmıyor");
+        await PingPong(ws);                                   // kullanım bitti ama eşleşme sürüyor
+        await _host.CloseDeviceAsync("M", "Eşleşme kaldırıldı");
+        await Assert.ThrowsAnyAsync<Exception>(() => Recv(ws));
+    }
+
+    [Fact]
+    public async Task Row_is_lost_only_when_both_sessions_are_closed()
+    {
+        var lost = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var background = new System.Collections.Concurrent.ConcurrentQueue<bool>();
+        _host.ChargeLost += lost.Enqueue;
+        _host.ChargeBackgroundChanged += (_, on) => background.Enqueue(on);
+        static async Task Until(Func<bool> done)
+        {
+            for (int i = 0; i < 200 && !done(); i++) await Task.Delay(50, Ct);
+            Assert.True(done());
+        }
+        await _host.SetChargeReportsAsync(true);
+        using var mode = await Connect(_monitor, DeckHostOptions.ModePath);
+        await Hello(mode);
+        Assert.Equal("mode.state", (await Recv(mode)).GetProperty("type").GetString());
+        var sub = (await Recv(mode)).GetProperty("payload");
+        Assert.True(sub.GetProperty("enabled").GetBoolean());
+        Assert.True(sub.GetProperty("background").GetBoolean());
+
+        using var first = await OpenCharge(_monitor, enabled: true);
+        using var second = await OpenCharge(_monitor, enabled: true);          // yenisi eskisinin yerine geçer
+        await Assert.ThrowsAnyAsync<Exception>(() => Recv(first));
+        await PingPong(second);
+
+        await _host.CloseSessionsAsync("M", "Kapandı");
+        await Until(() => !_host.HasClients);
+        await PingPong(second);
+        Assert.Empty(lost);
+        Assert.Equal([true], background.ToArray());
+
+        await _host.CloseDeviceAsync("M", "Kapandı");
+        await Until(() => !lost.IsEmpty);
+        Assert.Equal(["M"], lost.ToArray());
+        Assert.Equal([true, false], background.ToArray());
+    }
+
+    [Fact]
+    public async Task Charge_sessions_have_their_own_connection_limit()
+    {
+        await _host.DisposeAsync();
+        _host = new DeckApiHost(new DeckHostOptions { BindAddress = IPAddress.Loopback, Port = 0, MaxConnections = 1 }, _server,
+            new DeckDeviceAuthorizer(_dir.File("sunshine_state.json"), _devices), _profiles);
+        _host.Start();
+        using var charge = await OpenCharge(_monitor, enabled: false);
+        using var mode = await Connect(_monitor, DeckHostOptions.ModePath);    // şarj oturumu yer kaplamaz
+        await Hello(mode);
+        await Recv(mode);
+        await Assert.ThrowsAnyAsync<Exception>(() => Connect(_deck, DeckHostOptions.ModePath));
+        await Assert.ThrowsAnyAsync<Exception>(() => Connect(_deck, DeckHostOptions.ChargePath));
+    }
+
     [Fact]
     public async Task Shortcut_list_does_not_reveal_targets()
     {
