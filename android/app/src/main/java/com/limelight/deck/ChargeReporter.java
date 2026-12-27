@@ -15,12 +15,12 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * PC istediği sürece 2 sn'de bir batarya ölçümünü (charge.report) üretir. Root, adb ve wake lock kullanmaz.
+ * PC istediği sürece düzenli aralıkla (mod oturumunda 2 sn) batarya ölçümünü (charge.report) üretir. Root, adb ve wake lock kullanmaz.
  * Öğrenilen birim ve işaret cihazda saklanır. Tüm çağrılar ana iş parçacığındadır.
  */
 final class ChargeReporter {
     static final long PERIOD_MS = 2_000;
-    private static final String PREFS = "myg_charge_current", KEY_LARGEST = "largest", KEY_INVERTED = "inverted";
+    private static final String PREFS = "myg_charge_current", KEY_LARGEST = "largest", KEY_CHARGE_SIGN = "charge_sign", KEY_IDLE_SIGN = "idle_sign";
     private static final int MAX_MODEL = 64;
 
     interface Sender { void send(JSONObject report); }
@@ -30,6 +30,7 @@ final class ChargeReporter {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ChargeCurrent current;
     private boolean running;
+    private long period;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -40,7 +41,7 @@ final class ChargeReporter {
             } catch (JSONException | RuntimeException e) {
                 LimeLog.warning("Şarj ölçümü okunamadı: " + e);
             }
-            if (running) handler.postDelayed(this, PERIOD_MS);
+            if (running) handler.postDelayed(this, period);
         }
     };
 
@@ -49,12 +50,27 @@ final class ChargeReporter {
         this.sender = sender;
     }
 
-    void start() {
-        if (running || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return;   // CURRENT_NOW API 21 ister
+    void start() { start(PERIOD_MS); }
+
+    /** Çalışıyorsa yalnız aralığı değiştirir. */
+    void start(long periodMs) {
+        if (running && period == periodMs) return;
+        period = periodMs;
+        if (running) { reportNow(); return; }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return;   // CURRENT_NOW API 21 ister
         SharedPreferences p = prefs();
-        current = new ChargeCurrent(p.getLong(KEY_LARGEST, 0), p.contains(KEY_INVERTED) ? p.getBoolean(KEY_INVERTED, false) : null);
+        current = new ChargeCurrent(p.getLong(KEY_LARGEST, 0), p.getInt(KEY_CHARGE_SIGN, 0), p.getInt(KEY_IDLE_SIGN, 0));
         running = true;
         handler.post(tick);
+    }
+
+    boolean isRunning() { return running; }
+
+    /** Çalışıyorsa sıradaki raporu beklemeden gönderir. */
+    void reportNow() {
+        if (!running) return;
+        handler.removeCallbacks(tick);
+        tick.run();
     }
 
     void stop() {
@@ -91,14 +107,12 @@ final class ChargeReporter {
 
     private Integer toMa(long raw, boolean plugged, boolean charging) {
         long largest = current.largest();
-        Boolean inverted = current.inverted();
+        int chargeSign = current.chargeSign(), idleSign = current.idleSign();
         Integer ma = current.toMa(raw, plugged, charging);
         boolean unitLearned = largest < ChargeCurrent.MICRO_FROM && current.largest() >= ChargeCurrent.MICRO_FROM;
-        boolean signLearned = current.inverted() != null && !current.inverted().equals(inverted);
-        if (unitLearned || signLearned) {
-            SharedPreferences.Editor e = prefs().edit().putLong(KEY_LARGEST, current.largest());
-            if (current.inverted() != null) e.putBoolean(KEY_INVERTED, current.inverted());
-            e.apply();
+        if (unitLearned || chargeSign != current.chargeSign() || idleSign != current.idleSign()) {
+            prefs().edit().putLong(KEY_LARGEST, current.largest())
+                    .putInt(KEY_CHARGE_SIGN, current.chargeSign()).putInt(KEY_IDLE_SIGN, current.idleSign()).apply();
         }
         return ma;
     }

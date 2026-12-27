@@ -507,6 +507,7 @@ public class ComputerManagerService extends Service {
 
         // Remove it from the database
         dbManager.deleteComputer(computer);
+        com.limelight.deck.ChargeLinkService.forget(this, computer.uuid);
 
         synchronized (pollingTuples) {
             // Remove the computer from the computer list
@@ -625,7 +626,7 @@ public class ComputerManagerService extends Service {
     }
 
     /** Adres, cihazın USB tethering arayüzüyle (rndis, usb, ncm) aynı IPv4 alt ağında mı? */
-    private static boolean isOnUsbTether(String address) {
+    public static boolean isOnUsbTether(String address) {
         try {
             java.net.InetAddress target = java.net.InetAddress.getByName(address);
             if (!(target instanceof Inet4Address)) {

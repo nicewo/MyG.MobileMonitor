@@ -823,6 +823,11 @@
     <string name="myg_cat_app">Açılış ve Deck</string>
     <string name="myg_auto_connect">Açılışta son PC\'ye bağlan</string>
     <string name="myg_auto_connect_summary">PC açıksa monitör ya da Deck kendiliğinden açılır.</string>
+    <string name="myg_background_charge">Şarjı arka planda PC\'ye gönder</string>
+    <string name="myg_background_charge_summary">PC\'de şarj göstergesi açıksa bu uygulama kapalıyken de gönderilir.</string>
+    <string name="myg_charge_channel">Şarj bilgisi</string>
+    <string name="myg_charge_notification">Şarj bilgisi PC\'ye gönderiliyor</string>
+    <string name="myg_charge_off">Kapat</string>
     <string name="myg_deck_follow_app">Deck PC\'deki programa göre değişsin</string>
     <string name="myg_deck_follow_app_summary">Tarayıcı, ISPSoft, TIA Portal gibi programlar öne gelince onların düğmeleri açılır.</string>
     <string name="myg_deck_dim">Deck\'te dokunmayınca ekranı karart</string>

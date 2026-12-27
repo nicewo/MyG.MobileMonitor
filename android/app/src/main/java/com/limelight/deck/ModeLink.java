@@ -25,6 +25,8 @@ public final class ModeLink implements DeckClient.Listener {
         void onModeError(String message);
         /** PC'ye bağlanıldı ya da yeniden bağlanıldı. */
         default void onLinked() { }
+        /** PC şarj ölçümünü istedi ya da bıraktı. background: PC arka plan oturumunu da destekliyor. */
+        default void onChargeSubscribe(boolean enabled, boolean background) { }
     }
 
     private static ModeLink current;
@@ -53,7 +55,21 @@ public final class ModeLink implements DeckClient.Listener {
         client = null;
         connected = false;
         if (current == this) current = null;
+        ChargeLinkService.modeLinkChanged();
     }
+
+    /** Uygulama arka plana geçti: oturum kapanır, {@link #resume()} ile yeniden açılır. */
+    static void suspend() {
+        ModeLink l = current;
+        if (l == null || l.client == null) return;
+        l.client.stop();
+        l.onStatus("", false);
+    }
+
+    static void resume() { if (current != null && current.client != null) current.client.start(); }
+
+    /** Şarj raporu şu an mod oturumundan mı gidiyor. */
+    static boolean isReporting() { return current != null && current.charge != null && current.charge.isRunning(); }
 
     /** PC'deki mod; bağlı değilken ya da PC desteklemiyorken null. */
     public String mode() { return connected ? mode : null; }
@@ -98,6 +114,7 @@ public final class ModeLink implements DeckClient.Listener {
         connected = false;
         requested = null;
         inTransition = false;
+        ChargeLinkService.modeLinkChanged();
         if (was) listener.onModeChanged(null, false);
     }
 
@@ -136,9 +153,11 @@ public final class ModeLink implements DeckClient.Listener {
         listener.onModeChanged(mode, reopen);
     }
 
-    @Override public void onChargeSubscribe(boolean enabled) {
+    @Override public void onChargeSubscribe(boolean enabled, boolean background) {
         if (charge == null) return;
         if (enabled && connected) charge.start(); else charge.stop();
+        ChargeLinkService.modeLinkChanged();
+        listener.onChargeSubscribe(enabled, background);
     }
 
     @Override public void onReady(JSONObject ready) { }

@@ -27,6 +27,7 @@ import com.google.android.material.chip.ChipGroup;
 import com.limelight.binding.crypto.AndroidCryptoProvider;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
+import com.limelight.deck.ChargeLinkService;
 import com.limelight.deck.ModeLink;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.NvApp;
@@ -70,6 +71,9 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
     /** Açılışta son PC'ye kendiliğinden gelindi: PC'deki mod öğrenilince o modun ekranı açılır. */
     public final static String AUTO_OPEN_EXTRA = "AutoOpen";
     public final static String PREF_LAST_PC = "myg_last_pc", PREF_AUTO_CONNECT = "checkbox_auto_connect";
+
+    private static final String PREF_NOTIFICATIONS_ASKED = "myg_notifications_asked";
+    private static final int REQUEST_NOTIFICATIONS = 48;
 
     // PreferenceConfiguration / StreamSettings ile aynı anahtarlar
     private static final String PREF_RESOLUTION = "list_resolution";
@@ -189,6 +193,7 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
         startComputerUpdates();
         bindDisplayOptions();   // Ayarlar'da değişmiş olabilir
         refresh();
+        askNotificationsLater();
     }
 
     @Override
@@ -364,6 +369,34 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
     @Override public void onLinked() {
         ApkUpdater.forget(modeLinkAddress);   // PC uygulaması güncellenip yeniden açılmış olabilir
         checkAppUpdate();
+    }
+
+    @Override public void onChargeSubscribe(boolean enabled, boolean background) {
+        ChargeLinkService.onModeSubscribe(this, computer, enabled, background);
+        askNotificationsLater();
+    }
+
+    /** Şarj servisinin bildirimi için izin bir kez istenir; verilmese de servis çalışır. Yayın ya da Deck açılıyorsa sonraya kalır. */
+    private void askNotificationsLater() {
+        View root = findViewById(R.id.mygModeMonitor);
+        root.removeCallbacks(askNotifications);
+        root.postDelayed(askNotifications, 1_500);
+    }
+
+    private final Runnable askNotifications = () -> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !inForeground || isFinishing() || switching || autoOpenUntil != 0
+                || ModeLink.hasScreen() || !ChargeLinkService.isWanted(this)
+                || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        SharedPreferences p = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this);
+        if (p.getBoolean(PREF_NOTIFICATIONS_ASKED, false)) return;
+        p.edit().putBoolean(PREF_NOTIFICATIONS_ASKED, true).apply();
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
+    };
+
+    @Override
+    public void onRequestPermissionsResult(int code, @androidx.annotation.NonNull String[] permissions, @androidx.annotation.NonNull int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == REQUEST_NOTIFICATIONS) ChargeLinkService.refreshNotification();
     }
 
     /** Sürüm sorusu PC ile aynı bağlantıdan gider: Wi-Fi'de de USB'de de çalışır. "Sonra" denirse şerit kalır. */

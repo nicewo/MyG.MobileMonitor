@@ -178,6 +178,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - **Yetki:** motorun eşleşme kaydı + PC'deki cihaz profili; mod aranmaz, "Kullanılmıyor" cihaz da bağlanabilir. Eşleşme yoksa 403. Eşleşme kaldırılınca oturum hemen kapanır, "Kullanılmıyor" seçilince açık kalır.
 - Cihaz başına bir oturum; yenisi eskisinin yerine geçer. Bağlantı sınırı panel ve mod oturumlarından ayrı sayılır, dolunca 503. Cihaz "kullanılıyor" sayılmaz: `HasClients`, cihaz kartı, sessiz güncelleme ve yayın etkilenmez.
 - **Dinleme:** şarj göstergesi açık ve eşleşmiş cihaz varsa Deck sunucusu paylaşım kapalıyken de açıktır. Ayar kapanınca önce `enabled: false` gider, sonra kullanılan cihaz yoksa sunucu durur.
+- **Uygulama tarafı** (`ChargeLinkService`, kararlar `ChargePolicy`): `background` ve `enabled` gelince PC (kimlik, adresler, sabitlenen sertifika) saklanır ve ön plan servisi uygulama görünürken başlar; cihaz açılınca ve uygulama güncellenince geri açılır. Mod oturumu rapor verirken servis susar, oturumu açık kalır. Ekran kapalı ve fişsizken oturum kapanır. Yeniden deneme 5, 15, 60 sn, sonra 5 dk; bilinen adresler olmazsa mDNS ile bulunanlar denenir, mobil veriden denenmez. `enabled: false` servisi durdurur, uygulama açılınca yeniden sorulur; 403 saklanan PC'yi siler.
 
 ### 7.2 Günlük kullanım
 

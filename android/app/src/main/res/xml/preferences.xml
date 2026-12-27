@@ -51,6 +51,12 @@
             android:defaultValue="true"
             app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat
+            android:key="checkbox_background_charge"
+            android:title="@string/myg_background_charge"
+            android:summary="@string/myg_background_charge_summary"
+            android:defaultValue="true"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
             android:key="checkbox_deck_follow_app"
             android:title="@string/myg_deck_follow_app"
             android:summary="@string/myg_deck_follow_app_summary"

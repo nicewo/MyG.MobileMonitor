@@ -70,16 +70,35 @@ public class ChargeReporterTest {
     }
 
     @Test public void learnedSignSurvivesRestart() throws Exception {
-        battery(400_000, BatteryManager.BATTERY_STATUS_DISCHARGING, 0);
+        battery(-2_000_000, BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_PLUGGED_AC);
         reporter.start();
-        pass(20_000);
+        pass(8_000);   // güçlü şarjda 5 ölçüm
         reporter.stop();
         sent.clear();
+        battery(300_000, BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_PLUGGED_USB);
         ChargeReporter next = new ChargeReporter(context, sent::add);
         next.start();
         pass(0);
         next.stop();
-        assertEquals(-400, sent.get(0).getInt("ma"));
-        assertEquals("discharging", sent.get(0).getString("status"));
+        assertEquals(-300, sent.get(0).getInt("ma"));   // zayıf USB, batarya boşalıyor
+    }
+
+    @Test public void periodChangesAndReportNow() {
+        battery(1_000_000, BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_PLUGGED_USB);
+        reporter.reportNow();
+        assertEquals(0, sent.size());   // çalışmıyor
+        reporter.start(5_000);
+        pass(5_000);
+        assertEquals(2, sent.size());
+        reporter.start(15_000);
+        assertEquals(3, sent.size());
+        pass(14_000);
+        assertEquals(3, sent.size());
+        reporter.reportNow();
+        pass(14_000);
+        assertEquals(4, sent.size());
+        pass(1_000);
+        assertEquals(5, sent.size());
+        reporter.stop();
     }
 }

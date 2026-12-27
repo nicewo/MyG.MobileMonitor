@@ -46,7 +46,7 @@ import okhttp3.WebSocketListener;
 public final class DeckClient {
     public static final int PORT = 48020;
     public static final int PROTOCOL_VERSION = 1;
-    public static final String DECK_PATH = "/deck/v1", MODE_PATH = "/mode/v1";
+    public static final String DECK_PATH = "/deck/v1", MODE_PATH = "/mode/v1", CHARGE_PATH = "/charge/v1";
     private static final long PING_MS = 30_000;
     private static final long[] BACKOFF_MS = {2_000, 5_000, 10_000, 30_000};
 
@@ -63,14 +63,20 @@ public final class DeckClient {
         default void onPageFocus(String pageId) { }
         /** Yalnız mod oturumunda. changing: geçiş başladı; değilse PC'deki gerçek mod. */
         default void onMode(String mode, boolean changing) { }
-        /** Yalnız mod oturumunda. PC şarj ölçümünü istiyor ya da artık istemiyor. */
-        default void onChargeSubscribe(boolean enabled) { }
+        /**
+         * Mod ve şarj oturumunda. PC şarj ölçümünü istiyor ya da artık istemiyor.
+         * @param background PC {@link #CHARGE_PATH} yolunu destekliyor (yalnız mod oturumunda anlamlı)
+         */
+        default void onChargeSubscribe(boolean enabled, boolean background) { }
+        /** Yalnız şarj oturumunda: bağlanılamadı ya da koptu; yeniden denemeye dinleyici karar verir. httpCode bilinmiyorsa 0. */
+        default void onDropped(int httpCode) { }
     }
 
     private final OkHttpClient http;
     private final String url;
     private final String appVersion;
     private final String screenClass;
+    private final boolean once;   // kendiliğinden yeniden bağlanmaz
     private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
     private WebSocket socket;
@@ -92,6 +98,7 @@ public final class DeckClient {
         this.url = "wss://" + host + ":" + PORT + path;
         this.appVersion = appVersion;
         this.screenClass = screenClass;
+        this.once = CHARGE_PATH.equals(path);
         this.listener = listener;
 
         X509TrustManager pinned = new X509TrustManager() {
@@ -152,6 +159,15 @@ public final class DeckClient {
         }
     }
 
+    /** Yanıt vermeyen bağlantıyı beklemeden keser; geri çağrı gelmez. */
+    void abort() {
+        running = false;
+        main.removeCallbacks(pinger);
+        main.removeCallbacks(reconnect);
+        if (socket != null) socket.cancel();
+        socket = null;
+    }
+
     private void open() {
         if (!running) return;
         listener.onStatus("Bağlanıyor…", false);
@@ -175,22 +191,24 @@ public final class DeckClient {
                 ws.close(1000, null);
             }
             @Override public void onClosed(WebSocket ws, int code, String reason) {
-                main.post(() -> dropped(ws, reason == null || reason.isEmpty() ? "Bağlantı kapandı" : reason));
+                main.post(() -> dropped(ws, reason == null || reason.isEmpty() ? "Bağlantı kapandı" : reason, 0));
             }
             @Override public void onFailure(WebSocket ws, Throwable t, Response response) {
                 String why = response != null && response.code() == 403
                         ? "PC bu cihazı Deck olarak kabul etmedi (PC'de cihazı Deck moduna alın)"
                         : "PC'ye ulaşılamadı";
-                main.post(() -> dropped(ws, why));
+                int httpCode = response == null ? 0 : response.code();
+                main.post(() -> dropped(ws, why, httpCode));
             }
         });
     }
 
-    private void dropped(WebSocket ws, String why) {
+    private void dropped(WebSocket ws, String why, int httpCode) {
         if (ws != socket) return;
         socket = null;
         main.removeCallbacks(pinger);
         if (!running) return;
+        if (once) { running = false; listener.onDropped(httpCode); return; }
         long delay = BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)];
         listener.onStatus(why + " · " + (delay / 1000) + " sn sonra yeniden denenecek", false);
         main.postDelayed(reconnect, delay);
@@ -231,7 +249,12 @@ public final class DeckClient {
                     listener.onMode(payload.optString("mode"), changing);
                     break;
                 case "charge.subscribe":
-                    if (payload != null) listener.onChargeSubscribe(payload.optBoolean("enabled"));
+                    if (payload == null) break;
+                    if (once) {   // şarj oturumunun açıldığını da bu yanıt bildirir
+                        main.removeCallbacks(pinger);
+                        main.postDelayed(pinger, PING_MS);
+                    }
+                    listener.onChargeSubscribe(payload.optBoolean("enabled"), payload.optBoolean("background"));
                     break;
                 case "page.focus":
                     if (payload != null) listener.onPageFocus(payload.isNull("pageId") ? null : payload.optString("pageId"));

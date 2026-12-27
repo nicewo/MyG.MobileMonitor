@@ -24,3 +24,23 @@ T95 bitmiş olmalı (`tasks/done/T95-arka-plan-sarj-pc.md`); yoksa BLOCKED yaz. 
 Saf sınıflara ayır ve JUnit yaz: servis çalışmalı mı kararı, rapor aralığı, yeniden bağlanma beklemesi, hangi oturumun raporlayacağı, akım yönü. `ChargeOverlay` ve `BatterySaver` davranışını değiştirme. API 21 korumaları kalsın.
 
 Bitti sayılır: `build.ps1` 0 ile çıkar (runner çalıştırır; Android tarafını yalnız derler, testleri koşmaz. Testlerin koşulmadığını sonuca yaz). Cihazda görülmeyeni "donanimda dogrulanmadi" diye yaz.
+
+
+## Result (2026-12-27 23:25, opus)
+Local build: build.ps1 ok
+
+- `android/app/src/main/java/com/limelight/deck/`:
+  - New: `ChargeLinkService.java`, `ChargePolicy.java`, `ChargeLinkStore.java`, `ChargeBootReceiver.java`, `AppForeground.java`
+  - Changed: `ChargeCurrent.java`, `ChargeReporter.java`, `DeckClient.java`, `ModeLink.java`
+- `android/app/src/main/java/com/limelight/`: `AppView.java`, `ArtemisApplication.java`, `computers/ComputerManagerService.java`
+- `android/app/src/main/`: `AndroidManifest.xml`, `res/values/strings.xml`, `res/xml/preferences.xml`, `res/drawable/ic_stat_charge.xml` (new)
+- `android/app/src/test/java/com/limelight/deck/`: `ChargePolicyTest.java` (new), `ChargeCurrentTest.java`, `ChargeReporterTest.java`
+- `docs/MYG-MOBILEMONITOR-BACKEND-PLAN.md` (7.1)
+Build/Test: not run. `build.ps1` was not permitted here, so the code has not been compiled yet. The JUnit tests were not run either, and `build.ps1` does not compile or run them. To run them, from `android`: `gradlew.bat testNonRoot_gameDebugUnitTest --tests "com.limelight.deck.*"`
+Remaining:
+- **Hardware:** nothing was tried on a device. Service start, restart after boot or update, screen-off reporting, takeover within 5 s, mDNS rediscovery and sign learning are all donanimda dogrulanmadi.
+- **Behaviour change:** if you leave the app while the Deck screen is open, the `/mode/v1` session now closes after about 1 s and reopens when you return. Without this, the new service would keep the process alive and the PC would go on counting the device as in use.
+- **Stored PC data:** the PC's ID, addresses and pinned certificate are kept in a separate preferences file. `ComputerDatabaseManager` deletes the PC database if opening it fails, so the service does not open it a second time.
+- **PC off, phone charging with screen off:** no wake lock is held during the 60 s and 5 min retry waits. Reconnecting can take longer than 5 minutes if the phone is asleep.
+- **Leftover file:** `C:\Users\myusu\AppData\Local\Temp\t96_edit.py`, my temporary edit script, could not be deleted without approval. It is safe to remove.
+- **Not mine:** `tasks/T100-kablodan-wifiye-gecis.md` appeared as an untracked file during the work; I did not create or touch it.
