@@ -32,3 +32,23 @@ T97 ve T98 bitmiş olmalı; yoksa BLOCKED yaz.
 - Saf sınıflara ayır ve JUnit yaz: tutamak konumu ve kenara yapışma, hangi düğmelerin görüneceği, istek/yanıt durumu. API 21 korumaları.
 
 Bitti sayılır: `build.ps1` 0 ile çıkar (runner çalıştırır; Android testlerini koşmaz, bunu sonuca yaz). Cihazda görülmeyen "donanimda dogrulanmadi".
+
+
+## Result (2026-12-27 23:59, opus)
+Local build: build.ps1 ok
+
+- **Kopyala / Yapıştır:** PC'ye Ctrl+C ve Ctrl+V gönderir. Tablet ile PC arasındaki pano aktarımı eskisi gibi menüde.
+- **Bağlantıyı kes:** Yinele açıksa önce PC'ye Genişlet isteği gider, böylece PC 10 dakika beklemez. Geri tuşu menüsündeki "Bağlantıyı kes" için de geçerli.
+- **Geri tuşu:** şerit açıkken önce şeridi kapatır, sonraki basış menüyü açar.
+- **Harici ekran:** yayın harici ekrandayken tutamak varsayılan olarak gösterilmez.
+STATUS: SUCCESS
+Files changed:
+- `android/app/src/main/java/com/limelight/` (yeni): `GameQuickStrip.java`, `deck/SessionState.java`, `deck/SessionRequest.java`, `ui/EdgeHandlePosition.java`, `ui/EdgeHandleView.java`, `ui/QuickStripItems.java`, `ui/QuickStripView.java`
+- `android/app/src/main/java/com/limelight/`: `Game.java`, `GameMenu.java`, `binding/audio/AndroidAudioRenderer.java`, `deck/DeckClient.java`, `deck/ModeLink.java`, `preferences/PreferenceConfiguration.java`
+- `android/app/src/main/res/`: `layout/activity_game.xml`, `values/strings.xml`, `xml/preferences.xml`, `drawable/ic_strip_*.xml` (12 yeni), `drawable/ic_menu.xml` (silindi, kullanılmıyordu)
+- `android/app/src/test/java/com/limelight/` (yeni): `deck/SessionRequestTest.java`, `deck/SessionStateTest.java`, `ui/EdgeHandlePositionTest.java`, `ui/QuickStripItemsTest.java`, `ui/QuickStripViewTest.java`
+- `docs/MYG-MOBILEMONITOR-UI-DESIGN.md`
+Build/Test: not run (`build.ps1` ve gradle için izin yok). `build.ps1` Android testlerini koşmaz; yeni JUnit testleri hiç çalıştırılmadı.
+Remaining:
+- donanimda dogrulanmadi: tutamağın görünümü, taşınması ve titreşimi, sistem geri hareketiyle çakışma, şeridin görünümü, Genişlet / Yinele ve ses geçişi, "PC" modunda tabletin susması
+- geçici düzenleme betiği silinemedi (izin yok): `%TEMP%\t99edit\edit.py`

@@ -9,6 +9,8 @@ import org.json.JSONObject;
 
 import java.lang.ref.WeakReference;
 import java.security.cert.X509Certificate;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Kullanım modunu (Ek monitör / Deck) PC ile iki yönde eşitler. Bağlantı ekranı ({@link com.limelight.AppView}) sahibidir;
@@ -29,7 +31,18 @@ public final class ModeLink implements DeckClient.Listener {
         default void onChargeSubscribe(boolean enabled, boolean background) { }
     }
 
+    /** Yayın ekranı: PC'nin yayın durumu ve {@link #setSession} sonuçları. */
+    public interface SessionListener {
+        /**
+         * @param state   PC'deki gerçek durum; bağlantı yokken null
+         * @param replyTo yanıtlanan isteğin kimliği; bildirimse null
+         */
+        void onSession(SessionState state, String replyTo);
+        void onSessionError(String replyTo, String message);
+    }
+
     private static ModeLink current;
+    private static SessionListener sessionListener;
     private static WeakReference<Activity> screen = new WeakReference<>(null);
     private static volatile boolean leavingMonitor;
 
@@ -38,6 +51,8 @@ public final class ModeLink implements DeckClient.Listener {
     private ChargeReporter charge;
     private boolean connected, openAfter, closedScreen, inTransition;
     private String mode, requested;
+    private SessionState session;
+    private final Set<String> sessionRequests = new HashSet<>();   // bunların hatası mod isteğinin reddi sayılmaz
 
     public ModeLink(Listener listener) { this.listener = listener; }
 
@@ -54,6 +69,7 @@ public final class ModeLink implements DeckClient.Listener {
         if (client != null) client.stop();
         client = null;
         connected = false;
+        dropSession();
         if (current == this) current = null;
         ChargeLinkService.modeLinkChanged();
     }
@@ -98,6 +114,33 @@ public final class ModeLink implements DeckClient.Listener {
     public static boolean isLeavingMonitor() { return leavingMonitor; }
     public static void monitorStarted(Activity a) { leavingMonitor = false; attach(a); }
 
+    // ---- Yayının ekranı ve sesi ----
+
+    public static void setSessionListener(SessionListener l) { sessionListener = l; }
+    /** Yeni yayın ekranı kendini kaydettiyse ona dokunulmaz. */
+    public static void clearSessionListener(SessionListener l) { if (sessionListener == l) sessionListener = null; }
+
+    /** PC'nin bildirdiği yayın durumu; bağlı değilken ya da PC eski sürümken null. */
+    public static SessionState session() { return current == null ? null : current.session; }
+
+    /**
+     * Ekranı ya da sesi değiştirmesini PC'den ister; null olan alan değişmez.
+     * @return isteğin kimliği; gönderilemediyse null
+     */
+    public static String setSession(String display, String screen, String audio) {
+        if (session() == null || current.client == null) return null;
+        String id = current.client.setSession(display, screen, audio);
+        if (id != null) current.sessionRequests.add(id);
+        return id;
+    }
+
+    private void dropSession() {
+        sessionRequests.clear();
+        if (session == null) return;
+        session = null;
+        if (sessionListener != null) sessionListener.onSession(null, null);
+    }
+
     private void closeScreen() {
         Activity a = screen.get();
         if (!alive(a)) return;
@@ -112,6 +155,7 @@ public final class ModeLink implements DeckClient.Listener {
         if (charge != null) charge.stop();   // abonelik oturumla biter; yeniden bağlanınca PC tekrar ister
         boolean was = connected;
         connected = false;
+        dropSession();
         requested = null;
         inTransition = false;
         ChargeLinkService.modeLinkChanged();
@@ -158,6 +202,18 @@ public final class ModeLink implements DeckClient.Listener {
         if (enabled && connected) charge.start(); else charge.stop();
         ChargeLinkService.modeLinkChanged();
         listener.onChargeSubscribe(enabled, background);
+    }
+
+    @Override public void onSession(JSONObject state, String replyTo) {
+        session = SessionState.parse(state);
+        sessionRequests.remove(replyTo);
+        if (sessionListener != null) sessionListener.onSession(session, replyTo);
+    }
+
+    @Override public boolean onReplyError(String replyTo, String message) {
+        if (!sessionRequests.remove(replyTo)) return false;
+        if (sessionListener != null) sessionListener.onSessionError(replyTo, message);
+        return true;
     }
 
     @Override public void onReady(JSONObject ready) { }

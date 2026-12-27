@@ -70,6 +70,16 @@ public final class DeckClient {
         default void onChargeSubscribe(boolean enabled, boolean background) { }
         /** Yalnız şarj oturumunda: bağlanılamadı ya da koptu; yeniden denemeye dinleyici karar verir. httpCode bilinmiyorsa 0. */
         default void onDropped(int httpCode) { }
+        /**
+         * Yalnız mod oturumunda. PC'nin yayın durumu.
+         * @param replyTo yanıtlanan {@link #setSession} kimliği; bildirimse null
+         */
+        default void onSession(JSONObject state, String replyTo) { }
+        /**
+         * Belli bir isteğe gelen hata.
+         * @return işlendi; false ise {@link #onError} çağrılır
+         */
+        default boolean onReplyError(String replyTo, String message) { return false; }
     }
 
     private final OkHttpClient http;
@@ -218,6 +228,7 @@ public final class DeckClient {
         try {
             JSONObject e = new JSONObject(text);
             JSONObject payload = e.optJSONObject("payload");
+            String replyTo = e.isNull("replyTo") ? null : e.optString("replyTo");
             switch (e.optString("type")) {
                 case "session.ready":
                     attempt = 0;
@@ -265,8 +276,12 @@ public final class DeckClient {
                 case "shortcut.list.result":
                     if (payload != null) listener.onShortcuts(payload);
                     break;
+                case "session.state":
+                    if (payload != null) listener.onSession(payload, replyTo);
+                    break;
                 case "error":
-                    if (payload != null) listener.onError(payload.optString("code"), payload.optString("message"));
+                    if (payload == null || (replyTo != null && listener.onReplyError(replyTo, payload.optString("message")))) break;
+                    listener.onError(payload.optString("code"), payload.optString("message"));
                     break;
                 default:
                     break;   // pong ve bilinmeyen tipler
@@ -296,6 +311,20 @@ public final class DeckClient {
 
     public void setMode(String mode) { send("mode.set", object("mode", mode)); }
 
+    /**
+     * Yayınlanan ekranı ya da sesin yönünü değiştirir; null olan alan değişmez. Yalnız PC session.state gönderdiyse.
+     * @return mesaj kimliği; gönderilemediyse null
+     */
+    public String setSession(String display, String screen, String audio) {
+        JSONObject p = new JSONObject();
+        try {
+            if (display != null) p.put("display", display);
+            if (screen != null) p.put("screen", screen);
+            if (audio != null) p.put("audio", audio);
+        } catch (JSONException ignored) { }
+        return send("session.set", p);
+    }
+
     /** Yalnız PC charge.subscribe ile istediyse: eski PC bilinmeyen tipe hata döner, o da mod isteğinin reddi sayılır. */
     public void reportCharge(JSONObject report) { send("charge.report", report); }
 
@@ -313,17 +342,21 @@ public final class DeckClient {
 
     public void requestShortcuts() { send("shortcut.list", new JSONObject()); }
 
-    private void send(String type, JSONObject payload) {
-        if (socket == null) return;
+    /** @return mesaj kimliği; gönderilemediyse null */
+    private String send(String type, JSONObject payload) {
+        if (socket == null) return null;
         try {
+            String id = UUID.randomUUID().toString();
             JSONObject e = new JSONObject();
             e.put("version", PROTOCOL_VERSION);
-            e.put("messageId", UUID.randomUUID().toString());
+            e.put("messageId", id);
             e.put("type", type);
             e.put("timestampUtc", utcNow());
             e.put("payload", payload);
-            socket.send(e.toString());
-        } catch (JSONException ignored) { }
+            return socket.send(e.toString()) ? id : null;
+        } catch (JSONException ignored) {
+            return null;
+        }
     }
 
     private static JSONObject object(String key, Object value) {

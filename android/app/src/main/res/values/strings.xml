@@ -7,7 +7,6 @@
     <string name="scut_invalid_uuid">Tanımlanmış bilgisayar geçerli değil</string>
     <string name="scut_invalid_app_id">Tanımlanmış uygulama geçerli değil</string>
 
-    <string name="menu_button">Menü</string>
     <string name="quick_menu_title">Hızlı Menü</string>
     <string name="configuration_mode_move_buttons">Buton taşıma modu</string>
     <string name="configuration_mode_resize_buttons">Buton boyutlandırma modu</string>
@@ -377,7 +376,7 @@
     <!-- In Game menu -->
     <string name="game_menu_toggle_keyboard">Ekran klavyesini göster</string>
     <string name="game_menu_toggle_hud">Performans bilgisini aç/kapat</string>
-    <string name="game_menu_toggle_floating_button">Yüzen butonu aç/kapat</string>
+    <string name="game_menu_toggle_edge_handle">Kenar tutamağını göster/gizle</string>
     <string name="game_menu_select_mouse_mode">Fare modunu seç</string>
     <string name="game_menu_select_steam_mode">Yayın modunu seç</string>
     <string name="game_menu_enable_zoom_mode">Kaydır/Yakınlaştır aç</string>
@@ -467,8 +466,8 @@
     <string name="title_virtual_trackpad_settings">Sanal dokunmatik yüzey ayarları</string>
     <string name="title_quit_dialog">Geri tuşu menüsü</string>
     <string name="summary_quit_dialog">Yayında geri tuşu klavye, pano, yakınlaştırma ve oturum menüsünü açar.</string>
-    <string name="title_floating_button">Yüzen buton</string>
-    <string name="summary_floating_button">Ekranda yüzen menü butonunu gösterir</string>
+    <string name="title_edge_handle">Kenar tutamağı</string>
+    <string name="summary_edge_handle">Yayında kenardaki ince çizgi kısayol şeridini açar. Basılı tutup sürükleyerek yerini değiştirebilirsin.</string>
     <string name="dialog_custom_resolution">Çözünürlüğü ayarlayıp ayarlardan çıkınca geçerli olur!</string>
     <string name="summary_custom_resolution">Listede olmayan bir çözünürlük ekle (ör. 1600x900).</string>
     <string name="title_custom_resolution">Özel çözünürlük</string>
@@ -848,6 +847,31 @@
         <item>30</item>
     </string-array>
     <string name="myg_switching_mode">Mod değiştiriliyor…</string>
+    <string name="myg_strip_open">Kısayol şeridini aç</string>
+    <string name="myg_strip_all">Tüm menü</string>
+    <string name="myg_strip_extend">Genişlet</string>
+    <string name="myg_strip_mirror">Yinele</string>
+    <string name="myg_strip_audio_pc">Ses: PC</string>
+    <string name="myg_strip_audio_tablet">Ses: Tablet</string>
+    <string name="myg_strip_audio_both">Ses: İkisi</string>
+    <string name="myg_strip_volume">Tablet sesi</string>
+    <string name="myg_strip_keyboard">Klavye</string>
+    <string name="myg_strip_mouse">Fare modu</string>
+    <string name="myg_strip_zoom">Yakınlaştır</string>
+    <string name="myg_strip_win">Win</string>
+    <string name="myg_strip_alt_tab">Alt+Tab</string>
+    <string name="myg_strip_copy">Kopyala</string>
+    <string name="myg_strip_paste">Yapıştır</string>
+    <string name="myg_strip_charge">Şarj göstergesi</string>
+    <string name="myg_strip_deck">Deck\'e geç</string>
+    <string name="myg_strip_now_extend">Ek ekran</string>
+    <string name="myg_strip_now_mirror">PC ana ekranı</string>
+    <string name="myg_strip_pick_screen">Hangi ekran yinelensin?</string>
+    <string name="myg_strip_primary_screen">%1$s, ana ekran</string>
+    <string name="myg_strip_cannot_switch">Ekran şu an değiştirilemiyor</string>
+    <string name="myg_strip_no_pc">PC ile bağlantı yok</string>
+    <string name="myg_strip_no_reply">PC yanıt vermedi</string>
+    <string name="myg_strip_disconnect_confirm">Yayın bağlantısı kesilsin mi?</string>
     <string name="myg_switch_to_deck">Deck paneline geç</string>
     <string name="myg_open_deck">Deck\'i aç</string>
     <string name="myg_quit_session">Oturumu kapat</string>

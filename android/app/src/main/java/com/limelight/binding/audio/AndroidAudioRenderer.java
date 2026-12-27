@@ -19,10 +19,20 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private final boolean enableAudioFx;
 
     private AudioTrack track;
+    private float volume = 1;
+    private boolean released;
 
     public AndroidAudioRenderer(Context context, boolean enableAudioFx) {
         this.context = context;
         this.enableAudioFx = enableAudioFx;
+    }
+
+    /** Yalnız bu çıkışın düzeyi (0-1): sistem ses düzeyi değişmez, akış kesilmez. Her iş parçacığından çağrılabilir. */
+    public synchronized void setOutputVolume(float volume) {
+        this.volume = volume;
+        if (track != null && !released) {
+            track.setVolume(volume);
+        }
     }
 
     private AudioTrack createAudioTrack(int channelConfig, int sampleRate, int bufferSize, boolean lowLatency) {
@@ -159,7 +169,12 @@ public class AndroidAudioRenderer implements AudioRenderer {
             }
 
             try {
-                track = createAudioTrack(channelConfig, sampleRate, bufferSize, lowLatency);
+                AudioTrack created = createAudioTrack(channelConfig, sampleRate, bufferSize, lowLatency);
+                synchronized (this) {
+                    track = created;
+                    released = false;
+                    track.setVolume(volume);
+                }
                 track.play();
 
                 // Successfully created working AudioTrack. We're done here.
@@ -169,9 +184,11 @@ public class AndroidAudioRenderer implements AudioRenderer {
                 // Try to release the AudioTrack if we got far enough
                 e.printStackTrace();
                 try {
-                    if (track != null) {
-                        track.release();
-                        track = null;
+                    synchronized (this) {
+                        if (track != null) {
+                            track.release();
+                            track = null;
+                        }
                     }
                 } catch (Exception ignored) {}
             }
@@ -228,6 +245,9 @@ public class AndroidAudioRenderer implements AudioRenderer {
         track.pause();
         track.flush();
 
-        track.release();
+        synchronized (this) {
+            released = true;
+            track.release();
+        }
     }
 }

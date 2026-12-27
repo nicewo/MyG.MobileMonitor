@@ -125,6 +125,12 @@ Android ana ekranı mevcut streaming ekranından ayrılmalıdır. `PcView` ve st
 - Sayısal metrikler büyük ve okunaklı; birimler küçük.
 - Grafikler sade, grid çizgileri düşük kontrastlı ve legend açık.
 
+### Yayın ekranı: kenar tutamağı ve kısayol şeridi
+- Tutamak: kenara yapışık gri çizgi (5 x 56 dp, %45 opak), dokunma alanı 24 x 72 dp. Dokunma ya da içeri kaydırma açar; basılı tutunca taşınır, yeri dikey ve yatay için ayrı saklanır.
+- Şerit (`QuickStripView`): kenardan 12 dp içeride, 84 dp geniş, 24 dp köşe, `myg_card` %90, yüksekliğin en çok %88'i. Dışına dokununca ya da 6 sn sonra kapanır, odak almaz. Yayına bağlı değildir; Deck'te de kullanılabilir.
+- Ekran ve ses seçimi yalnız PC'nin `session.state` mesajıyla değişir; istek sürerken ilgili düğmede ilerleme gösterilir.
+- Tablet sesi kaydırıcısı ve "PC" ses modu yalnız uygulamanın kendi çıkışını kısar. Sistem ses düzeyine dokunulmaz; kaydırıcı her yayında %100'den başlar.
+
 ### Ayarlar
 - Bağlantı, güvenlik, görünüm, telemetri ve uygulama bilgisi.
 - Cihaz kaldırma/sertifika iptali net onay diyaloğu ile yapılmalı.
