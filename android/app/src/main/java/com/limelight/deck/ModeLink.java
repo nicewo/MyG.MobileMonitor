@@ -1,6 +1,7 @@
 package com.limelight.deck;
 
 import android.app.Activity;
+import android.content.Context;
 
 import com.limelight.nvstream.http.LimelightCryptoProvider;
 
@@ -32,18 +33,22 @@ public final class ModeLink implements DeckClient.Listener {
 
     private final Listener listener;
     private DeckClient client;
+    private ChargeReporter charge;
     private boolean connected, openAfter, closedScreen, inTransition;
     private String mode, requested;
 
     public ModeLink(Listener listener) { this.listener = listener; }
 
-    public void start(String address, X509Certificate cert, LimelightCryptoProvider crypto, String appVersion) throws Exception {
+    public void start(Context context, String address, X509Certificate cert, LimelightCryptoProvider crypto, String appVersion) throws Exception {
         client = new DeckClient(address, cert, crypto, appVersion, "tablet", this, DeckClient.MODE_PATH);
+        charge = new ChargeReporter(context, client::reportCharge);
         current = this;
         client.start();
     }
 
     public void stop() {
+        if (charge != null) charge.stop();
+        charge = null;
         if (client != null) client.stop();
         client = null;
         connected = false;
@@ -88,6 +93,7 @@ public final class ModeLink implements DeckClient.Listener {
 
     @Override public void onStatus(String status, boolean nowConnected) {
         if (nowConnected) return;   // mod bilgisi gelince bağlı sayılır
+        if (charge != null) charge.stop();   // abonelik oturumla biter; yeniden bağlanınca PC tekrar ister
         boolean was = connected;
         connected = false;
         requested = null;
@@ -128,6 +134,11 @@ public final class ModeLink implements DeckClient.Listener {
         closedScreen = false;
         listener.onModeError(message);
         listener.onModeChanged(mode, reopen);
+    }
+
+    @Override public void onChargeSubscribe(boolean enabled) {
+        if (charge == null) return;
+        if (enabled && connected) charge.start(); else charge.stop();
     }
 
     @Override public void onReady(JSONObject ready) { }

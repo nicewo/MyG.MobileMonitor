@@ -63,6 +63,8 @@ public final class DeckClient {
         default void onPageFocus(String pageId) { }
         /** Yalnız mod oturumunda. changing: geçiş başladı; değilse PC'deki gerçek mod. */
         default void onMode(String mode, boolean changing) { }
+        /** Yalnız mod oturumunda. PC şarj ölçümünü istiyor ya da artık istemiyor. */
+        default void onChargeSubscribe(boolean enabled) { }
     }
 
     private final OkHttpClient http;
@@ -228,6 +230,9 @@ public final class DeckClient {
                     }
                     listener.onMode(payload.optString("mode"), changing);
                     break;
+                case "charge.subscribe":
+                    if (payload != null) listener.onChargeSubscribe(payload.optBoolean("enabled"));
+                    break;
                 case "page.focus":
                     if (payload != null) listener.onPageFocus(payload.isNull("pageId") ? null : payload.optString("pageId"));
                     break;
@@ -267,6 +272,9 @@ public final class DeckClient {
     }
 
     public void setMode(String mode) { send("mode.set", object("mode", mode)); }
+
+    /** Yalnız PC charge.subscribe ile istediyse: eski PC bilinmeyen tipe hata döner, o da mod isteğinin reddi sayılır. */
+    public void reportCharge(JSONObject report) { send("charge.report", report); }
 
     /** Pano widget'ı görünürken PC son kopyalananları gönderir. */
     public void subscribeClipboard(boolean active) { send("clipboard.subscribe", object("active", active)); }

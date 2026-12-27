@@ -332,7 +332,7 @@ public class AppView extends AppCompatActivity implements ModeLink.Listener {
         modeLinkAddress = c.activeAddress.address;
         modeLink = new ModeLink(this);
         try {
-            modeLink.start(modeLinkAddress, c.serverCert, new AndroidCryptoProvider(this), BuildConfig.VERSION_NAME);
+            modeLink.start(this, modeLinkAddress, c.serverCert, new AndroidCryptoProvider(this), BuildConfig.VERSION_NAME);
         } catch (Exception e) {
             LimeLog.warning("Mod eşitleme başlatılamadı: " + e.getMessage());
         }

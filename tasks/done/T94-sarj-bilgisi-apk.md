@@ -21,3 +21,19 @@ Uygulama minSdk'sı eski tabletleri de kapsıyor (Android 4.4 cihaz var): API d�
 
 ## Bitti sayılır
 `build.ps1` 0 ile çıkar (runner çalıştırır; masaüstü ve Android derlemesini denetler). Cihazda denenmediyse sonuçta "donanimda dogrulanmadi" yaz.
+
+
+## Result (2026-12-27 20:28, opus)
+Local build: build.ps1 ok
+
+STATUS: SUCCESS
+Files changed:
+- `android/app/src/main/java/com/limelight/deck/`: `ChargeCurrent.java` (yeni, saf birim/işaret kuralı), `ChargeReporter.java` (yeni, 2 sn zamanlayıcı ve okuma), `ModeLink.java`, `DeckClient.java`
+- `android/app/src/main/java/com/limelight/AppView.java` (`ModeLink.start` artık `Context` alıyor)
+- `android/app/src/test/java/com/limelight/deck/`: `ChargeCurrentTest.java` (yeni), `ChargeReporterTest.java` (yeni)
+Build/Test: not run. `build.ps1` ve Gradle test komutu izin istedi, bu yüzden kod henüz derlenmedi.
+Remaining:
+- `build.ps1` Android testlerini derlemiyor ve çalıştırmıyor. Yeni testler için `android` klasöründe: `gradlew.bat testNonRoot_gameDebugUnitTest --tests "com.limelight.deck.*"`
+- Gerçek cihazda akım okuma, işaret öğrenme ve yayın açıkken raporun sürmesi: donanimda dogrulanmadi.
+- `build.gradle` minSdk 21 (Android 5.0), yani bu APK Android 4.4 cihaza kurulmaz. API 21 koruması yine de kondu.
+- İşaretin öğrenilmesi için cihazın PC'ye bağlı ve abonelik açıkken yaklaşık 20 sn fişsiz kalması gerekir. O zamana kadar şarj olurken gelen eksi değer artıya çevrilir, bu yüzden fişteyken pilin azaldığı durum şarj gibi görünebilir.
