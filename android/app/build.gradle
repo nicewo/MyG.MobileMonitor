@@ -4,6 +4,8 @@ android {
     ndkVersion "27.0.12077973"
 
     compileSdk = 36
+    // Yerel build.ps1 kurulu sürümü verir; CI varsayılanı kullanır
+    if (System.getenv("MYG_BUILD_TOOLS")) buildToolsVersion = System.getenv("MYG_BUILD_TOOLS")
 
     namespace 'com.limelight'
 
