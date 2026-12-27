@@ -32,10 +32,15 @@ public static class DeckMessageTypes
 
     /// <summary>Yalnız mod oturumunda: istemciden <c>mode.set</c>, PC'den <c>mode.changing</c> ve <c>mode.state</c>.</summary>
     public const string ModeSet = "mode.set", ModeChanging = "mode.changing", ModeState = "mode.state";
+    /// <summary>
+    /// Yalnız mod oturumunda. PC'den <c>charge.subscribe</c>, cihazdan <c>charge.report</c>. Abonelik aynı zamanda yetenek
+    /// bildirimidir: cihaz, abonelik gelmeden rapor göndermez (eski PC hiç abone olmaz, eski uygulama aboneliği yok sayar).
+    /// </summary>
+    public const string ChargeSubscribe = "charge.subscribe", ChargeReport = "charge.report";
 
     /// <summary>İstemcinin gönderebileceği tipler; diğerleri <see cref="DeckErrorCodes.UnknownType"/> ile reddedilir.</summary>
     public static readonly IReadOnlySet<string> FromClient = new HashSet<string>(StringComparer.Ordinal)
-        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe, WidgetCommand, ShortcutList, ModeSet, ClipboardSubscribe };
+        { SessionHello, SessionClose, Ping, Pong, ProfileList, ProfileGet, ProfileUpdate, TelemetrySubscribe, WidgetCommand, ShortcutList, ModeSet, ClipboardSubscribe, ChargeReport };
 }
 
 public static class DeckErrorCodes
@@ -82,6 +87,24 @@ public sealed record TelemetryDelta(List<TelemetryValue> Values);
 // ---- Kullanım modu ----
 public sealed record ModeSet(Devices.DeviceMode Mode);
 public sealed record ModeState(Devices.DeviceMode Mode);
+
+// ---- Şarj gücü ----
+public sealed record ChargeSubscribe(bool Enabled);
+
+/// <summary>
+/// Cihazın batarya ölçümü. <see cref="Ma"/>: + bataryaya giriyor, - bataryadan çıkıyor; <see cref="Mv"/>: batarya voltajı.
+/// Yalnız gösterilir, diske ve günlüğe yazılmaz.
+/// </summary>
+public sealed record ChargeReport(int Ma, int Mv, int Level, bool Plugged, string Status, string Model)
+{
+    public const string Charging = "charging", Discharging = "discharging", Full = "full", NotCharging = "not_charging";
+    public const int MaxModelLength = 64;
+
+    /// <summary>Değerler sınırlar içinde mi. Metot: özellik olsaydı mesaj alanı sayılırdı.</summary>
+    public bool IsValid() => Ma is >= -15000 and <= 15000 && Mv is >= 2500 and <= 5000 && Level is >= 0 and <= 100
+        && Status is Charging or Discharging or Full or NotCharging
+        && !string.IsNullOrWhiteSpace(Model) && Model.Length <= MaxModelLength && !Model.Any(char.IsControl);
+}
 
 // ---- Komut ----
 /// <summary>

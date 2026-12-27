@@ -161,6 +161,14 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - PC'den değişince tablet yeni modu kendiliğinden açar. Tablette kart seçilince PC değişir, ekranı kullanıcı açar; yayın menüsündeki ve Deck'teki geçiş düğmeleri doğrudan açar.
 - Bu oturumdan profil, telemetri ve komut kullanılamaz. Kullanıcının kapattığı `CanControlPc` izni mod değişimiyle geri açılmaz.
 
+#### Şarj gücü (`/mode/v1`)
+
+- `charge.subscribe {"enabled": bool}` (PC → cihaz): "Telefon şarj gücünü göster" açıksa `mode.state` yanıtından sonra `true`; ayar değişince bağlı cihazlara yeniden gider. Ayar kapalıyken bağlanan cihaza gönderilmez (varsayılan: abonelik yok). Abonelik oturumla biter.
+- `charge.report` (cihaz → PC, 2 sn'de bir): `{"ma": int, "mv": int, "level": int, "plugged": bool, "status": "charging|discharging|full|not_charging", "model": string}`. Tüm alanlar zorunlu, fazladan alan kabul edilmez. `ma`: + bataryaya giriyor, - çıkıyor, |ma| ≤ 15000; `mv`: batarya voltajı, 2500-5000; `level` 0-100; `model`: `Build.MODEL`, 1-64 karakter. Yanıt yoktur; geçersiz ya da abonelik kapalıyken gelen rapor sessizce atlanır. Cihaz kimliği sertifikadan alınır.
+- **Sürüm uyumu:** abonelik yetenek bildirimidir, ayrı sürüm alanı yoktur. Eski uygulama bilinmeyen tipi yok sayar (`DeckClient.handle`, `default`). Eski PC bilinmeyen tipe `unknown_type` hatası döner, bağlantıyı kesmez; ama uygulama her `error`'u süren mod isteğinin reddi sayar (`ModeLink.onError`). Bu yüzden **cihaz `enabled: true` almadan rapor göndermez.**
+- Hız sınırı değişmedi: rapor 1 jeton harcar (0,5/sn), sınır 10/sn.
+- Gösterge (`ChargeBoard`): rapor ve adb aynı listede. Model aynı ve pil yüzdesi farkı en çok 5 ise tek satır (ölçüm rapordan, port türü adb'den); fark büyükse iki ayrı cihaz sayılır. 8 sn rapor gelmezse ya da oturum kapanırsa satır kalkar. Değerler diske yazılmaz.
+
 ### 7.2 Günlük kullanım
 
 - **Pano:** `clipboard` widget'ı, `clipboard.subscribe {active}` → `clipboard.items`. Yalnız `CanControlPc` olan cihaz görür. Son 12 metin PC'de yalnız bellekte tutulur, diske ve günlüğe yazılmaz; parola yöneticilerinin işaretlediği içerik alınmaz. Panellerde bu widget yoksa pano izlenmez. `widget.command paste` değeri kayıt kimliğidir.

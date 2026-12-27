@@ -58,7 +58,13 @@ public partial class App : System.Windows.Application
         if (!e.Args.Contains("--tray")) ShowMainWindow();
 
         _charge.Updated += list => Dispatcher.BeginInvoke(() => OnChargeReadings(list));
-        if (Controller.Settings.ShowChargeOverlay) _charge.Start();
+        Controller.Deck.ChargeReported += _charge.Report;
+        Controller.Deck.ChargeLost += _charge.ReportLost;
+        if (Controller.Settings.ShowChargeOverlay)
+        {
+            _charge.Start();
+            Controller.Deck.SetChargeReports(true);
+        }
 
         _ = Controller.InitializeAsync(resumeSharing: e.Args.Contains("--share"));
         _ = UpdateQuietlyAsync();
@@ -135,6 +141,7 @@ public partial class App : System.Windows.Application
         Controller.Settings.ShowChargeOverlay = on;
         Controller.Settings.Save();
         if (on) _charge.Start(); else _charge.Stop();
+        Controller.Deck.SetChargeReports(on);
         if (_chargeItem is not null) _chargeItem.Checked = on;
         _window?.SyncChargeOverlay(on);
     }

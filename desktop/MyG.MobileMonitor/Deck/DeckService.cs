@@ -42,6 +42,19 @@ public sealed class DeckService : IAsyncDisposable
     /// <summary>Sunucu durumu ya da bağlı cihazlar değişti.</summary>
     public event Action? Changed;
 
+    /// <summary>Bağlı cihazın şarj raporu (cihaz kimliği, ölçüm). Yalnız <see cref="SetChargeReports"/> açıkken gelir.</summary>
+    public event Action<string, Protocol.ChargeReport>? ChargeReported;
+    public event Action<string>? ChargeLost;
+
+    volatile bool _chargeReports;
+
+    /// <summary>"Telefon şarj gücünü göster" ayarı; sunucu sonradan açılsa da geçerlidir.</summary>
+    public void SetChargeReports(bool wanted)
+    {
+        _chargeReports = wanted;
+        _ = _host?.SetChargeReportsAsync(wanted);
+    }
+
     /// <param name="changeMode">Tabletten gelen mod isteğini uygular (cihaz kimliği, hedef mod).</param>
     public DeckService(DeviceProfileStore devices, Func<string, DeviceMode, Task>? changeMode = null)
     {
@@ -82,8 +95,11 @@ public sealed class DeckService : IAsyncDisposable
             _clipboard = new Commands.ClipboardHistory();
             var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts, _clipboard, Log), changeMode: _changeMode);
             host.ConnectionsChanged += () => Changed?.Invoke();
+            host.ChargeReported += (id, r) => ChargeReported?.Invoke(id, r);
+            host.ChargeLost += id => ChargeLost?.Invoke(id);
             host.Start();
             _host = host;
+            _ = host.SetChargeReportsAsync(_chargeReports);
             _foreground = new ForegroundApp();
             _foreground.Changed += host.SetForegroundApp;
             // Panel açılmadan önce kopyalananlar da listede olsun; pano widget'ı kullanılmıyorsa pano hiç izlenmez

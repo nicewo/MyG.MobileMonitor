@@ -23,3 +23,19 @@ Bugün `desktop/MyG.MobileMonitor/Services/ChargeMonitor.cs` gücü yalnız USB 
 
 ## Bitti sayılır
 `build.ps1` 0 ile çıkar (runner çalıştırır).
+
+
+## Result (2026-12-27 20:26, opus)
+Local build: build.ps1 ok
+
+STATUS: SUCCESS
+Files changed:
+- `desktop/MyG.MobileMonitor/`: `Deck/Protocol/DeckMessages.cs`, `Deck/Host/ModeLinkConnection.cs`, `Deck/Host/DeckApiHost.cs`, `Deck/DeckService.cs`, `Services/ChargeMonitor.cs`, `Services/ChargeBoard.cs` (yeni), `ChargeOverlayWindow.cs`, `App.xaml.cs`, `MainWindow.xaml` (yalnız ipucu metni)
+- `desktop/MyG.MobileMonitor.Tests/`: `ChargeBoardTests.cs` (yeni), `DeckApiHostTests.cs`
+- `docs/MYG-MOBILEMONITOR-BACKEND-PLAN.md` (7.1, mesaj sözleşmesi)
+Build/Test: `dotnet build desktop/MyG.MobileMonitor.slnx` 0 hata. Test derlemesi doğrudan çalıştırıldı: 188/188 geçti. `build.ps1` not run (izin verilmedi), Android derlemesi de bu yüzden denetlenmedi; Android koduna dokunulmadı.
+Remaining:
+- Gerçek telefon ve gösterge penceresi: donanimda dogrulanmadi. APK tarafı T94'te.
+- T94 için: APK, `charge.subscribe enabled=true` almadan rapor göndermemeli. Eski PC bilinmeyen mesajda bağlantıyı koparmıyor ama `error` dönüyor; APK bunu süren mod isteğinin reddi sayıyor.
+- Rapor ile adb arasında ortak kimlik yok. Model aynı ve pil farkı en çok 5 puansa tek satır gösteriliyor. Biri yalnız adb'de, diğeri yalnız APK'da olan, pili yakın iki aynı model cihaz tek satıra düşer.
+- Göstergede ondalık ayırıcı artık hep virgül; önceden bu PC'de nokta çıkıyordu.

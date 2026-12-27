@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using MyG.MobileMonitor.Deck.Protocol;
 
 namespace MyG.MobileMonitor.Services;
 
@@ -8,19 +9,32 @@ namespace MyG.MobileMonitor.Services;
 /// <param name="Port">Tabletin portu nasıl tanıdığı: SDP (normal USB, ~0,5 A), CDP (veri+şarj portu, ~1,5 A),
 /// DCP (adaptör, veri yok), "-" (cihaz söylemiyor).</param>
 /// <param name="InputmA">Cihazın kendine koyduğu giriş akımı sınırı (mA), 0 = okunamadı.</param>
+/// <param name="Plugged">Kablo ya da kablosuz şarj takılı. adb yalnız kablodaki cihazı okuduğu için orada hep true.</param>
 public sealed record ChargeReading(string Serial, string Model, double Watts, int Percent, string Status,
-    string Port = "-", int InputmA = 0)
+    string Port = "-", int InputmA = 0, bool Plugged = true)
 {
-    public bool IsCharging => Status == "Charging";
-    public bool IsFull => Status == "Full";
+    /// <summary>GetCultureInfo: Windows'taki kişisel ondalık ayırıcı ayarından etkilenmez, hep virgül.</summary>
+    static readonly CultureInfo Tr = CultureInfo.GetCultureInfo("tr-TR");
+
+    public bool IsCharging => Plugged && Status == "Charging";
+    public bool IsFull => Plugged && Status == "Full";
     /// <summary>Kablodan beslenip pil ne dolup ne boşalıyor (örn. PC portu tam tüketim kadar akım veriyor).</summary>
-    public bool IsHolding => !IsCharging && !IsFull && Watts < 0.3;
-    public bool IsDraining => !IsCharging && !IsFull && Watts >= 0.3;
+    public bool IsHolding => Plugged && !IsCharging && !IsFull && Watts < 0.3;
+    public bool IsDraining => !IsCharging && !IsFull && !IsHolding;
+
+    /// <summary>Göstergedeki durum: "⚡ 7,5 W", "⚡ Dolu"; fişte değilken harcama "-1,8 W".</summary>
+    public string StateText =>
+        !Plugged ? string.Format(Tr, "-{0:0.0} W", Watts)
+        : IsFull ? "⚡ Dolu"
+        : IsCharging ? string.Format(Tr, "⚡ {0:0.0} W", Watts)
+        : IsHolding ? "🔌 USB'den besleniyor"
+        : string.Format(Tr, "▼ {0:0.0} W", Watts);
 }
 
 /// <summary>
-/// USB ile takılı tüm Android cihazların bataryasını adb üzerinden saniyede bir okur (paylaşım gerekmez;
-/// cihazda USB hata ayıklama açık olmalı). Her cihaz için tek bir kalıcı "adb shell" döngüsü kullanılır.
+/// İki kaynağı tek listede toplar (<see cref="ChargeBoard"/>): eşleşmiş cihazdaki uygulamanın raporları ve USB'deki
+/// cihazların adb ile saniyede bir okunan bataryası (USB hata ayıklama açıksa; yoksa raporlar tek başına çalışır).
+/// adb tarafında her cihaz için tek bir kalıcı "adb shell" döngüsü kullanılır.
 /// Root'lu Samsung'larda USB yüksek akım modu da açılır (PC portundan daha hızlı şarj).
 /// </summary>
 public sealed class ChargeMonitor
@@ -28,7 +42,8 @@ public sealed class ChargeMonitor
     /// <summary>Takılı cihazların güncel listesi (boş liste = cihaz yok / izleme kapalı).</summary>
     public event Action<IReadOnlyList<ChargeReading>>? Updated;
 
-    readonly ConcurrentDictionary<string, ChargeReading> _last = new();
+    readonly object _gate = new();
+    readonly ChargeBoard _board = new();
     readonly ConcurrentDictionary<string, CancellationTokenSource> _streams = new();
     CancellationTokenSource? _cts;
 
@@ -45,23 +60,54 @@ public sealed class ChargeMonitor
 
     public void Start()
     {
-        if (_cts is not null || !UsbLink.HasAdb) return;
-        _cts = new CancellationTokenSource();
-        var ct = _cts.Token;
-        _ = Task.Run(() => WatchDevicesAsync(ct));
+        CancellationToken ct;
+        lock (_gate)
+        {
+            if (_cts is not null) return;
+            _cts = new CancellationTokenSource();
+            ct = _cts.Token;
+        }
+        _ = Task.Run(() => ExpireAsync(ct));
+        if (UsbLink.HasAdb) _ = Task.Run(() => WatchDevicesAsync(ct));
     }
 
     public void Stop()
     {
-        _cts?.Cancel();
-        _cts = null;
+        CancellationTokenSource? cts;
+        lock (_gate) { cts = _cts; _cts = null; }
+        cts?.Cancel();
         foreach (var s in _streams.Values) s.Cancel();
         _streams.Clear();
-        _last.Clear();
-        Updated?.Invoke(Array.Empty<ChargeReading>());
+        Change(b => { b.Clear(); return true; });
     }
 
-    void Publish() => Updated?.Invoke(_last.Values.OrderBy(r => r.Model).ToList());
+    /// <summary>Uygulamanın doğrulanmış raporu; izleme kapalıyken yok sayılır.</summary>
+    public void Report(string deviceId, ChargeReport report) => Change(b =>
+    {
+        if (_cts is null) return false;
+        b.Report(deviceId, report);
+        return true;
+    });
+
+    /// <summary>Cihazın bağlantısı kapandı.</summary>
+    public void ReportLost(string deviceId) => Change(b => b.RemoveReport(deviceId));
+
+    /// <summary>
+    /// Değişikliği uygular; <paramref name="change"/> true dönerse listeyi yayınlar. Yayın kilit içindedir ki eski bir liste
+    /// yenisinden sonra gelip satırı ekranda bırakmasın (dinleyici beklemez, yalnız arayüz kuyruğuna ekler).
+    /// </summary>
+    void Change(Func<ChargeBoard, bool> change)
+    {
+        lock (_gate) { if (change(_board)) Updated?.Invoke(_board.Snapshot()); }
+    }
+
+    /// <summary>Raporu kesilen cihazın satırını kaldırır.</summary>
+    async Task ExpireAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try { while (await timer.WaitForNextTickAsync(ct)) Change(b => b.Expire()); }
+        catch (OperationCanceledException) { }
+    }
 
     /// <summary>Takılan cihaz için akış başlatır, çıkarılanınkini kapatır.</summary>
     async Task WatchDevicesAsync(CancellationToken ct)
@@ -80,7 +126,7 @@ public sealed class ChargeMonitor
                 foreach (var gone in _streams.Keys.Where(k => !serials.Contains(k)).ToList())
                 {
                     if (_streams.TryRemove(gone, out var c)) c.Cancel();
-                    if (_last.TryRemove(gone, out _)) Publish();
+                    Change(b => b.RemoveAdb(gone));
                 }
             }
             catch (OperationCanceledException) { break; }
@@ -124,8 +170,12 @@ public sealed class ChargeMonitor
             {
                 var r = Parse(serial, line);
                 if (r is null) continue;
-                _last[serial] = r;
-                Publish();
+                Change(b =>
+                {
+                    if (ct.IsCancellationRequested) return false;
+                    b.SetAdb(r);
+                    return true;
+                });
             }
         }
         catch { /* çıkarıldı ya da adb düştü */ }
@@ -133,7 +183,7 @@ public sealed class ChargeMonitor
         {
             // Akış bitti: izleyici cihaz hâlâ takılıysa yeniden başlatır
             _streams.TryRemove(serial, out _);
-            if (_last.TryRemove(serial, out _)) Publish();
+            Change(b => b.RemoveAdb(serial));
         }
     }
 

@@ -7,18 +7,19 @@ namespace MyG.MobileMonitor.Deck.Host;
 
 /// <summary>
 /// Kullanım modunu iki yönde eşitleyen hafif oturum (<see cref="DeckHostOptions.ModePath"/>). Tablet uygulaması açıkken,
-/// Monitör ya da Deck modunda olması fark etmeden bağlı kalır. Yalnız mod okunur ve Monitör/Deck arasında değiştirilir;
+/// Monitör ya da Deck modunda olması fark etmeden bağlı kalır. Mod okunur, Monitör/Deck arasında değiştirilir ve PC isterse cihaz şarj gücünü bildirir;
 /// Deck profili, telemetri ve komutlar bu oturumdan kullanılamaz. "Kullanılmıyor" cihaz bağlanamaz.
 /// </summary>
 public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckDeviceAuthorizer auth, string deviceId, string deviceName,
-    Func<string, DeviceMode, Task>? changeMode, TimeProvider time, TimeSpan idleTimeout, Action<string> log, Action? onReady = null) : IDisposable
+    Func<string, DeviceMode, Task>? changeMode, TimeProvider time, TimeSpan idleTimeout, Action<string> log, Action? onReady = null,
+    Func<bool>? chargeWanted = null, Action<ChargeReport>? onCharge = null) : IDisposable
 {
     const int MaxMessageBytes = 4096;
 
     readonly ReplayGuard _replay = new(time);
     readonly DeckRateLimiter _rate = new(time);
     readonly SemaphoreSlim _send = new(1, 1);
-    bool _ready;
+    bool _ready, _chargeSubscribed;
 
     public string DeviceId => deviceId;
     /// <summary>Tabletteki uygulamanın sürümü (session.hello); yalnız gösterim ve güncelleme uyarısı içindir.</summary>
@@ -71,14 +72,48 @@ public sealed class ModeLinkConnection(WebSocket ws, X509Certificate cert, DeckD
                 AppVersion = DeckCodec.ReadPayload<SessionHello>(e).AppVersion;
                 _ready = true;
                 await SendAsync(DeckMessageTypes.ModeState, new ModeState(RequireMode(e)), e.MessageId);
+                await SyncChargeAsync();
                 onReady?.Invoke();
                 break;
             case DeckMessageTypes.Ping: await SendAsync(DeckMessageTypes.Pong, new Empty(), e.MessageId); break;
             case DeckMessageTypes.Pong: break;
             case DeckMessageTypes.SessionClose: await CloseAsync(WebSocketCloseStatus.NormalClosure, "İstemci kapattı"); break;
             case DeckMessageTypes.ModeSet: await SetModeAsync(e); break;
+            case DeckMessageTypes.ChargeReport: HandleCharge(e); break;
             default: throw new DeckProtocolException(DeckErrorCodes.UnknownType, $"Bu oturumda desteklenmeyen tip: '{e.Type}'.", e.MessageId);
         }
+    }
+
+    /// <summary>
+    /// Geçersiz ya da istenmeyen rapor sessizce atlanır: tablet her <c>error</c> yanıtını süren mod isteğinin reddi sayar.
+    /// </summary>
+    void HandleCharge(DeckEnvelope e)
+    {
+        if (chargeWanted?.Invoke() != true) return;
+        ChargeReport r;
+        try { r = DeckCodec.ReadPayload<ChargeReport>(e); }
+        catch (DeckProtocolException) { return; }
+        if (r.IsValid()) onCharge?.Invoke(r);
+    }
+
+    /// <summary>Ayarın güncel hali cihaza son bildirilenden farklıysa bildirir. Ayar kapalıyken bağlanan cihaza bir şey gönderilmez.</summary>
+    public async Task SyncChargeAsync()
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await _send.WaitAsync(cts.Token);
+            try
+            {
+                // Ayar kilit içinde okunur: bağlanma ile ayar değişikliği çakışsa da son gönderilen hep günceldir
+                bool wanted = chargeWanted?.Invoke() == true;
+                if (!_ready || wanted == _chargeSubscribed) return;
+                await ws.SendAsync(DeckCodec.Encode(DeckMessageTypes.ChargeSubscribe, new ChargeSubscribe(wanted), time), WebSocketMessageType.Text, true, cts.Token);
+                _chargeSubscribed = wanted;
+            }
+            finally { _send.Release(); }
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException or ObjectDisposedException) { }
     }
 
     /// <summary>Güncel mod her seferinde PC kaydından okunur; eşleşme kalktıysa oturum hata alır.</summary>

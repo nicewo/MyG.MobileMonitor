@@ -74,6 +74,20 @@ public sealed class DeckApiHost : IAsyncDisposable
     /// <summary>Bağlantı açıldı ya da kapandı.</summary>
     public event Action? ConnectionsChanged;
 
+    /// <summary>Cihaz (kimliği sertifikadan) sınırları doğrulanmış bir şarj raporu gönderdi.</summary>
+    public event Action<string, ChargeReport>? ChargeReported;
+    /// <summary>Cihazın son mod oturumu kapandı; şarj bilgisi artık geçerli değil.</summary>
+    public event Action<string>? ChargeLost;
+
+    volatile bool _chargeWanted;
+
+    /// <summary>Bağlı ve sonradan bağlanacak cihazlardan şarj raporu istenir ya da bırakılır.</summary>
+    public Task SetChargeReportsAsync(bool wanted)
+    {
+        _chargeWanted = wanted;
+        return Task.WhenAll(_links.Keys.Select(l => l.SyncChargeAsync()));
+    }
+
     public int Port => (_listener?.LocalEndpoint as IPEndPoint)?.Port ?? 0;
     /// <summary>Uygulaması açık en az bir tablet var (Deck paneli ya da bağlantı ekranı/yayın).</summary>
     public bool HasClients => !_connections.IsEmpty || !_links.IsEmpty;
@@ -166,11 +180,17 @@ public sealed class DeckApiHost : IAsyncDisposable
             var ws = WebSocket.CreateFromStream(ssl, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) });
             if (link is { } l)
             {
-                var mode = new ModeLinkConnection(ws, ssl.RemoteCertificate!, _auth, l.DeviceId, l.Name, _changeMode, _time, _opt.IdleTimeout, _log, () => ConnectionsChanged?.Invoke());
+                var mode = new ModeLinkConnection(ws, ssl.RemoteCertificate!, _auth, l.DeviceId, l.Name, _changeMode, _time, _opt.IdleTimeout, _log, () => ConnectionsChanged?.Invoke(),
+                    () => _chargeWanted, r => ChargeReported?.Invoke(l.DeviceId, r));
                 _links[mode] = 0;
                 handedOver = true;
                 try { await mode.RunAsync(_stop.Token); }
-                finally { _links.TryRemove(mode, out _); mode.Dispose(); }
+                finally
+                {
+                    _links.TryRemove(mode, out _);
+                    mode.Dispose();
+                    if (!LinksOf(l.DeviceId).Any()) ChargeLost?.Invoke(l.DeviceId);
+                }
                 return;
             }
             var conn = new DeckConnection(ws, principal!, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log, _telemetry, _commands);

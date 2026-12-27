@@ -396,6 +396,70 @@ public sealed class DeckApiHostTests : IAsyncLifetime
         await Assert.ThrowsAnyAsync<Exception>(() => Connect(_stranger, DeckHostOptions.ModePath));
     }
 
+    static object Charge(int ma = 1500, int level = 80) => new { ma, mv = 4000, level, plugged = true, status = "charging", model = "SM-T500" };
+
+    [Fact]
+    public async Task Charge_reports_follow_the_setting_and_carry_the_certificate_identity()
+    {
+        var got = new System.Collections.Concurrent.ConcurrentQueue<(string Id, int Ma)>();
+        var lost = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _host.ChargeReported += (id, r) => got.Enqueue((id, r.Ma));
+        _host.ChargeLost += id => lost.TrySetResult(id);
+        using var ws = await Connect(_monitor, DeckHostOptions.ModePath);
+        await Hello(ws);
+        Assert.Equal("mode.state", (await Recv(ws)).GetProperty("type").GetString());
+
+        async Task Ping()
+        {
+            var id = await Send(ws, "ping", new { });
+            var pong = await Recv(ws);
+            Assert.Equal(("pong", id), (pong.GetProperty("type").GetString(), pong.GetProperty("replyTo").GetString()));   // arada abonelik ya da hata yok
+        }
+        async Task Subscribed(bool enabled)
+        {
+            var m = await Recv(ws);
+            Assert.Equal("charge.subscribe", m.GetProperty("type").GetString());
+            Assert.Equal(enabled, m.GetProperty("payload").GetProperty("enabled").GetBoolean());
+        }
+
+        await Send(ws, "charge.report", Charge());             // ayar kapalı: abonelik gelmedi, rapor atlanır
+        await Ping();
+        Assert.Empty(got);
+
+        await _host.SetChargeReportsAsync(true);
+        await Subscribed(true);
+        await Send(ws, "charge.report", Charge(level: 101));   // geçersizler hatasız atlanır, bağlantı sürer
+        await Send(ws, "charge.report", new { ma = 1 });
+        await Send(ws, "charge.report", Charge(1234));
+        await Ping();
+        Assert.Equal([("M", 1234)], got.ToArray());
+
+        using var late = await Connect(_deck, DeckHostOptions.ModePath);   // ayar açıkken bağlanan hemen abone edilir
+        await Hello(late);
+        await Recv(late);
+        Assert.Equal("charge.subscribe", (await Recv(late)).GetProperty("type").GetString());
+
+        await _host.SetChargeReportsAsync(false);
+        await Subscribed(false);
+        await Send(ws, "charge.report", Charge());
+        await Ping();
+        Assert.Single(got);
+
+        await _host.CloseDeviceAsync("M", "Kapandı");
+        Assert.Equal("M", await lost.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+    }
+
+    [Fact]
+    public async Task Charge_report_is_not_accepted_on_the_deck_session()
+    {
+        await _host.SetChargeReportsAsync(true);
+        using var ws = await Connect(_deck);
+        await Hello(ws);
+        await Recv(ws);
+        await Send(ws, "charge.report", Charge());
+        Assert.Equal("unknown_type", (await Recv(ws)).GetProperty("payload").GetProperty("code").GetString());
+    }
+
     [Fact]
     public async Task Shortcut_list_does_not_reveal_targets()
     {

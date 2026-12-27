@@ -15,7 +15,7 @@ namespace MyG.MobileMonitor;
 public sealed class ChargeOverlayWindow : Window
 {
     readonly StackPanel _lines;
-    static readonly System.Globalization.CultureInfo Tr = new("tr-TR");
+    static readonly System.Globalization.CultureInfo Tr = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
     static readonly Brush Orange = new SolidColorBrush(Color.FromRgb(0xFF, 0xA5, 0x3A));
     static readonly Brush Red = new SolidColorBrush(Color.FromRgb(0xFF, 0x5A, 0x5A));
 
@@ -66,16 +66,12 @@ public sealed class ChargeOverlayWindow : Window
         _lines.Children.Clear();
         foreach (var r in list)
         {
-            string state; Brush color = Brushes.White;
-            if (r.IsFull) state = "⚡ Dolu";
-            else if (r.IsCharging) state = string.Format(Tr, "⚡ {0:0.0} W", r.Watts);
-            else if (r.IsHolding) state = "🔌 USB'den besleniyor";
-            else { state = string.Format(Tr, "▼ {0:0.0} W", r.Watts); color = Orange; }
+            Brush color = r.IsDraining ? Orange : Brushes.White;
             if (!r.IsCharging && !r.IsFull && r.Percent < 15) color = Red;
 
             _lines.Children.Add(new TextBlock
             {
-                Text = $"{r.Model}  {state}  %{r.Percent}{PortText(r)}",
+                Text = $"{r.Model}  {r.StateText}  %{r.Percent}{PortText(r)}",
                 FontFamily = new FontFamily("Segoe UI Semibold"),
                 FontSize = 13,
                 Foreground = color,
