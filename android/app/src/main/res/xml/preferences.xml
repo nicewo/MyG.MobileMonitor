@@ -56,12 +56,14 @@
             android:summary="@string/myg_background_charge_summary"
             android:defaultValue="true"
             app:iconSpaceReserved="false" />
-        <SwitchPreferenceCompat
-            android:key="checkbox_deck_follow_app"
+        <ListPreference
+            android:key="list_deck_follow"
             android:title="@string/myg_deck_follow_app"
-            android:summary="@string/myg_deck_follow_app_summary"
-            android:defaultValue="true"
-            app:iconSpaceReserved="false" />
+            android:defaultValue="suggest"
+            android:entries="@array/myg_deck_follow_names"
+            android:entryValues="@array/myg_deck_follow_values"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
         <ListPreference
             android:key="list_deck_dim"
             android:title="@string/myg_deck_dim"

@@ -75,8 +75,10 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String pageId;
     private View tabRow;
-    private boolean followApp, canEdit;
-    private String focusedPage, returnPage;   // PC'deki programın sayfası; ondan önce bakılan sayfa
+    private boolean canEdit, windowFocused = true;
+    private String followMode = DeckPageFollow.SUGGEST;
+    private final DeckPageFollow follow = new DeckPageFollow();
+    private String focusedPage, returnPage;   // PC'deki programın sayfası (geçerli sayılan); ondan önce bakılan sayfa
     private JSONObject editing;               // düzenlenen içerik kopyası; null: düzenleme kapalı
     private final Map<View, String> tileIds = new java.util.HashMap<>();
     private final DeckClipboardView.Items clipboard = new DeckClipboardView.Items();
@@ -97,6 +99,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             if (dimAfterMs > 0 && !dimmed && SystemClock.uptimeMillis() - lastTouch > dimAfterMs) setDimmed(true);
             for (View v : widgetViews) if (v instanceof DeckTimerView || v instanceof DeckClockView) v.invalidate();
             if (errorUntil != 0 && SystemClock.uptimeMillis() > errorUntil) { errorUntil = 0; showStatus(); }
+            tickFollow();
             handler.postDelayed(this, 250);
         }
     };
@@ -132,6 +135,8 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         ModeLink.attach(this);
         status = text("Hazırlanıyor…", 13, R.color.myg_subtext);
         status.setPadding(dp(12), 0, 0, 0);
+        status.setMaxLines(2);   // yatayda başlık satırı büyüyüp yerleşimi kaydırmasın
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.addView(status, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         if (ModeLink.available()) {
             TextView toMonitor = text("Monitöre geç", 13, R.color.myg_text);
@@ -193,6 +198,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         lastTouch = SystemClock.uptimeMillis();
         int action = e.getActionMasked();
+        follow.touch(action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL, lastTouch);
         if (action == MotionEvent.ACTION_DOWN) {
             wakingTouch = dimmed;                       // karanlıkta ilk dokunuş yalnız uyandırır, düğmeye basmaz
             swipeBlocked = editing != null || touches(e, DeckSliderView.class) || touches(e, DeckMixerView.class) || touches(e, HorizontalScrollView.class);
@@ -225,6 +231,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             while (to >= 0 && to < pages.length() && !tabVisible(pages.optJSONObject(to))) to += by;
             if (to < 0 || to >= pages.length()) return false;
             pageId = pages.optJSONObject(to).optString("id");
+            follow.manual(SystemClock.uptimeMillis());
             render(currentProfile, currentFromCache);
             content.setTranslationX(by * root.getWidth() / 4f);
             content.setAlpha(0.3f);
@@ -253,11 +260,13 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     }
 
     @Override protected void onStart() { super.onStart(); dimAfterMs = dimMinutes(this) * 60_000;
-        followApp = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).getBoolean("checkbox_deck_follow_app", true); wake(); if (client != null) client.start(); handler.post(ticker); }
+        followMode = followMode(this); wake(); if (client != null) client.start(); handler.post(ticker); }
     @Override protected void onStop() { if (client != null) client.stop(); handler.removeCallbacks(ticker); super.onStop(); }
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
+        if (focused && !windowFocused) follow.touch(false, SystemClock.uptimeMillis());   // pencereyle uğraşmak da dokunmadır
+        windowFocused = focused;
         if (focused) fullScreen();
     }
 
@@ -297,6 +306,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         com.limelight.utils.ApkUpdater.check(this, address);   // PC'deki sürüm yeniyse önerir
         canEdit = ready != null && ready.optBoolean("canEditDeck");
         focusedPage = null;
+        follow.reset();
         canControl = ready != null && ready.optBoolean("canControlPc");
         tabletAudio = ready != null && ready.optBoolean("tabletAudio");
         telemetry.deviceId = ready == null ? "" : ready.optString("deviceId");
@@ -369,14 +379,52 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     // ---- PC'deki programa göre sayfa ----
 
     @Override public void onPageFocus(String id) {
-        focusedPage = id;
-        if (!followApp || editing != null || currentProfile == null) return;
-        if (id != null) {
-            if (id.equals(pageId)) { render(currentProfile, currentFromCache); return; }
-            if (!isAppPage(pageId)) returnPage = pageId;
-            show(id);
-        } else if (isAppPage(pageId)) show(returnPage);   // kullanıcı bu arada başka sayfaya geçtiyse dokunulmaz
-        else render(currentProfile, currentFromCache);     // program sekmesi listeden kalkar
+        follow.focus(id, SystemClock.uptimeMillis());
+        tickFollow();
+    }
+
+    private void tickFollow() {
+        if (currentProfile == null) return;
+        long now = SystemClock.uptimeMillis();
+        String program = follow.program(now);
+        boolean changed = !java.util.Objects.equals(program, focusedPage);
+        focusedPage = program;
+        if (DeckPageFollow.AUTO.equals(followMode) && follow.due(now, editing != null || !windowFocused)) {
+            if (program != null && !program.equals(pageId) && isAppPage(program)) {
+                if (!isAppPage(pageId)) returnPage = pageId;
+                show(program);
+                return;
+            }
+            if (program == null && isAppPage(pageId)) { show(returnPage); return; }
+        }
+        if (changed && editing == null) renderTabs();   // karolar yeniden kurulmaz
+    }
+
+    /** Seçili mod; eski açık/kapalı ayarı bir kez taşınır (kapalı → Kapalı, açık → Öner). */
+    public static String followMode(Context c) {
+        android.content.SharedPreferences p = androidx.preference.PreferenceManager.getDefaultSharedPreferences(c);
+        if (p.contains("checkbox_deck_follow_app")) {
+            android.content.SharedPreferences.Editor e = p.edit();
+            if (!p.getBoolean("checkbox_deck_follow_app", true)) e.putString("list_deck_follow", DeckPageFollow.OFF);
+            e.remove("checkbox_deck_follow_app").apply();
+        }
+        return p.getString("list_deck_follow", DeckPageFollow.SUGGEST);
+    }
+
+    private void chooseFollowMode() {
+        String[] values = getResources().getStringArray(R.array.myg_deck_follow_values);
+        int selected = java.util.Arrays.asList(values).indexOf(followMode);
+        new AlertDialog.Builder(this).setTitle(R.string.myg_deck_follow_app)
+                .setSingleChoiceItems(R.array.myg_deck_follow_names, selected, (d, i) -> {
+                    setFollowMode(values[i]);
+                    d.dismiss();
+                }).show();
+    }
+
+    private void setFollowMode(String mode) {
+        followMode = mode;
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit().putString("list_deck_follow", mode).apply();
+        if (currentProfile != null) render(currentProfile, currentFromCache);
     }
 
     private void show(String id) {
@@ -399,10 +447,11 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         return c == null ? null : c.optJSONArray("pages");
     }
 
-    /** Program sayfaları yalnız o program öndeyken sekmede durur; özellik kapalıysa ya da düzenlerken hepsi görünür. */
+    /** Program sayfaları yalnız açıkken (otomatikte program öndeyken de) sekmede durur; özellik kapalıysa ya da düzenlerken hepsi görünür. */
     private boolean tabVisible(JSONObject page) {
         String id = page.optString("id");
-        return !followApp || editing != null || !hasApps(page) || id.equals(focusedPage) || id.equals(pageId);
+        return DeckPageFollow.OFF.equals(followMode) || editing != null || !hasApps(page) || id.equals(pageId)
+                || DeckPageFollow.AUTO.equals(followMode) && id.equals(focusedPage);
     }
 
     // ---- Telefonda düzenleme ----
@@ -526,7 +575,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         grid = null;
         boolean hadClipboard = clipboardWanted;
         clipboardWanted = false;
-        if (tabRow != null) head.removeView(tabRow);
+        if (tabRow != null && tabRow.getParent() != null) ((ViewGroup) tabRow.getParent()).removeView(tabRow);
         tabRow = null;
         widgetViews.clear();
         JSONObject c = editing != null ? editing : profile.optJSONObject("content");
@@ -542,8 +591,8 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         boolean low = getResources().getConfiguration().screenHeightDp < 480;
         head.setPadding(0, 0, 0, low ? dp(10) : 0);
         if (pages.length() > 1 || editing != null) {
-            View t = tabs(pages, low);
-            if (low) { tabRow = t; head.addView(t, 1); } else content.addView(t);
+            tabRow = tabs(pages, low);
+            if (low) head.addView(tabRow, 1); else content.addView(tabRow, wrap());
         }
         if (fromCache && !connected) content.addView(text("Çevrimdışı: son alınan panel gösteriliyor", 12, R.color.myg_subtext));
         JSONArray widgets = page.optJSONArray("widgets");
@@ -563,6 +612,41 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         }
     }
 
+    /** Program değişince yalnız sekme satırı yenilenir. */
+    private void renderTabs() {
+        JSONObject c = currentProfile.optJSONObject("content");
+        if (tabRow == null || c == null || c.optJSONArray("pages") == null) return;
+        ViewGroup parent = (ViewGroup) tabRow.getParent();
+        int at = parent.indexOfChild(tabRow);
+        parent.removeViewAt(at);
+        tabRow = tabs(c.optJSONArray("pages"), parent == head);
+        if (parent == head) parent.addView(tabRow, at); else parent.addView(tabRow, at, wrap());
+    }
+
+    private static LinearLayout.LayoutParams wrap() {
+        return new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
+    /** "Öner" modunda sekmelerin yanındaki küçük düğme; öndeki programın sayfası yoksa ya da açıksa null. */
+    private View suggestion(JSONArray pages) {
+        if (!DeckPageFollow.SUGGEST.equals(followMode) || editing != null || focusedPage == null || focusedPage.equals(pageId)) return null;
+        for (int i = 0; i < pages.length(); i++) {
+            JSONObject p = pages.optJSONObject(i);
+            String id = p.optString("id");
+            if (!id.equals(focusedPage) || !hasApps(p)) continue;
+            TextView t = chip(p.optString("title") + " ›", R.color.myg_surface_elevated, v -> {
+                follow.manual(SystemClock.uptimeMillis());
+                show(id);
+            });
+            t.setTag("deck-suggest");
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            t.setMaxWidth(dp(160));
+            return t;
+        }
+        return null;
+    }
+
     private View tabs(JSONArray pages, boolean inHeader) {
         LinearLayout row = new LinearLayout(this);
         View active = null;
@@ -580,15 +664,19 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             bg.setCornerRadius(dp(10));
             bg.setColor(color(on ? R.color.myg_blue_pressed : R.color.myg_card));
             t.setBackground(bg);
-            t.setOnClickListener(v -> { pageId = id; render(currentProfile, currentFromCache); });
+            t.setOnClickListener(v -> { pageId = id; follow.manual(SystemClock.uptimeMillis()); render(currentProfile, currentFromCache); });
             t.setOnLongClickListener(v -> { if (editing == null) startEditing(); return true; });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.setMarginEnd(dp(8));
             row.addView(t, lp);
             if (on) active = t;
         }
-        if (editing == null) row.addView(chip("Düzenle", R.color.myg_card, v -> startEditing()));
-        else {
+        if (editing == null) {
+            row.addView(chip("Düzenle", R.color.myg_card, v -> startEditing()));
+            TextView menu = chip("⋮", R.color.myg_card, v -> chooseFollowMode());
+            menu.setContentDescription(getString(R.string.myg_deck_follow_app));
+            row.addView(menu);
+        } else {
             row.addView(chip("+ Ekle", R.color.myg_surface_elevated, v -> addTile()), 0);
             row.addView(chip("Vazgeç", R.color.myg_surface_elevated, v -> finishEditing(false)), 0);
             row.addView(chip("Kaydet", R.color.myg_green, v -> finishEditing(true)), 0);
@@ -599,7 +687,12 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         hs.addView(row);
         View current = active;
         if (current != null && editing == null) hs.post(() -> hs.scrollTo(Math.max(0, current.getRight() + dp(24) - hs.getWidth()), 0));   // açık sekme görünsün
-        return hs;
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(hs, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        View suggest = suggestion(pages);
+        if (suggest != null) bar.addView(suggest);
+        return bar;
     }
 
     private TextView chip(String s, int bgColor, View.OnClickListener click) {

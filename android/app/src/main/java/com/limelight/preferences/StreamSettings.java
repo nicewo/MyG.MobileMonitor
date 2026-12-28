@@ -411,6 +411,7 @@ public class StreamSettings extends AppCompatActivity {
         }
 
         public void initializePreferences() {
+            com.limelight.deck.DeckActivity.followMode(requireContext());   // eski Deck ayarı, varsayılan yazılmadan taşınır
             addPreferencesFromResource(R.xml.preferences);
             PreferenceScreen screen = getPreferenceScreen();
 

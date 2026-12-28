@@ -13,3 +13,23 @@ Tabletteki mevcut açık/kapalı ayar üç seçeneğe döner: **Kapalı / Öner 
 
 Karar mantığı saf sınıfta, JUnit testli. PC protokolü (`page.focus`) değişmez.
 Bitti sayılır: `build.ps1` 0 ile çıkar (runner çalıştırır; Android testlerini koşmaz, sonuca yaz).
+
+
+## Result (2026-12-28 07:45, sonnet)
+Local build: build.ps1 ok
+
+- **Menü:** Deck ekranında menü yoktu; "Düzenle"nin yanına "⋮" ekledim. Sayfa sekmeleri yoksa (tek sayfa) bu düğme de görünmez.
+- **Eski ayar:** kapalıysa Kapalı kalır, açıksa Öner'e geçer.
+- **Öner'de program sekmesi:** program sayfasının sekmesi yalnız o sayfa açıkken görünür; diğer zamanlarda düğmeyle gidilir.
+STATUS: SUCCESS
+Files changed:
+- `android/app/src/main/java/com/limelight/deck/DeckPageFollow.java` (yeni)
+- `android/app/src/main/java/com/limelight/deck/DeckActivity.java`
+- `android/app/src/main/java/com/limelight/preferences/StreamSettings.java`
+- `android/app/src/main/res/xml/preferences.xml`
+- `android/app/src/main/res/values/strings.xml`
+- `android/app/src/test/java/com/limelight/deck/DeckPageFollowTest.java` (yeni)
+- `android/app/src/test/java/com/limelight/DeckScreensTest.java`
+- `docs/MYG-MOBILEMONITOR-BACKEND-PLAN.md`
+Build/Test: not run (Gradle test komutu izin istedi; `build.ps1` runner'da çalışacak ve Android testlerini koşmuyor)
+Remaining: Android birim testleri (`DeckPageFollowTest`, `DeckScreensTest`) çalıştırılmadı. Tabletteki davranış ve düğmenin yerleşimi donanimda dogrulanmadi.

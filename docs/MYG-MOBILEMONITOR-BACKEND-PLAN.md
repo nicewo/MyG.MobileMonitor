@@ -189,7 +189,7 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 
 ### 7.3 Programa göre sayfa, zincir, telefonda düzenleme, uygulama sesleri
 
-- **Programa göre sayfa:** `DeckPage.Apps` süreç adları. `ForegroundApp` 0,5 sn'de bir öndeki sürecin yalnız adını okur; `page.focus {pageId|null}` gider. Tablet ayarı (varsayılan açık) kapalıysa yok sayılır. Program sayfaları yalnız ilgili program öndeyken sekmede görünür. Hazır sayfalarda PLC'ye yükleme ve çalıştır/durdur bilerek yoktur. ISPSoft kısayolları ISPSoft kullanım kılavuzundan alınmıştır.
+- **Programa göre sayfa:** `DeckPage.Apps` süreç adları. `ForegroundApp` 0,5 sn'de bir öndeki sürecin yalnız adını okur; `page.focus {pageId|null}` gider. Tablet ayarı Kapalı / Öner (varsayılan) / Otomatik: Öner'de sayfa kendiliğinden değişmez, sekmelerin yanında "program ›" düğmesi çıkar; Otomatik'te program 8 sn önde kalınca ve 15 sn dokunulmadıysa geçilir (`DeckPageFollow`). Kapalı'da program sayfaları hep sekmededir; diğerlerinde yalnız açıkken (Otomatik'te ilgili program öndeyken de). Hazır sayfalarda PLC'ye yükleme ve çalıştır/durdur bilerek yoktur. ISPSoft kısayolları ISPSoft kullanım kılavuzundan alınmıştır.
 - **Çoklu işlem:** `DeckShortcutKind.Macro`, `Steps`: eylem, `shortcut:<kimlik>`, `wait:<ms>`. En çok 20 adım; onay isteyen eylem ve iç içe zincir yasak.
 - **Hazır metin:** `DeckShortcutKind.Text`, Unicode tuş olarak yazılır, pano değişmez.
 - **Tuş dizisi:** `Ctrl+K Ctrl+C` (boşlukla, en çok 4).

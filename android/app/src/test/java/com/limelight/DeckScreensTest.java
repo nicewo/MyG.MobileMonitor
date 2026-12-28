@@ -149,21 +149,48 @@ public class DeckScreensTest {
     }
     private static String page(DeckActivity a) throws Exception { java.lang.reflect.Field f = DeckActivity.class.getDeclaredField("pageId"); f.setAccessible(true); return (String) f.get(a); }
 
+    private static void follow(String mode) {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(ApplicationProvider.<Context>getApplicationContext()).edit().putString("list_deck_follow", mode).commit();
+    }
+
+    private static void focus(DeckActivity a, String id, int seconds) {
+        a.onPageFocus(id);
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(seconds));
+    }
+
+    @Test public void suggestModeNeverSwitchesByItself() throws Exception {
+        DeckActivity a = deck();
+        View root = a.getWindow().getDecorView();
+        focus(a, "app-isp", 30);
+        assertEquals("main", page(a));
+        assertEquals("ISPSoft ›", ((TextView) root.findViewWithTag("deck-suggest")).getText().toString());
+        shot(a, "deck-oneri");
+        focus(a, null, 5);
+        assertNull(root.findViewWithTag("deck-suggest"));
+        focus(a, "app-web", 5);
+        root.findViewWithTag("deck-suggest").performClick();
+        assertEquals("app-web", page(a));
+        assertNull(root.findViewWithTag("deck-suggest"));
+    }
+
     @Test public void deckFollowsForegroundProgramAndReturns() throws Exception {
+        follow("auto");
         DeckActivity a = deck();
         assertEquals(Arrays.asList("Ana", "Araçlar"), tabs(a));            // program sayfaları yer kaplamaz
-        a.onPageFocus("app-web");
+        focus(a, "app-web", 5);
+        assertEquals("main", page(a));                                     // 8 sn dolmadı
+        focus(a, "app-web", 4);
         assertEquals("app-web", page(a));
         assertEquals(Arrays.asList("Ana", "Araçlar", "Tarayıcı"), tabs(a));
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500));
         shot(a, "deck-program");
-        a.onPageFocus("app-isp");
+        focus(a, "app-isp", 9);
         assertEquals("app-isp", page(a));
-        a.onPageFocus(null);
+        focus(a, null, 9);
         assertEquals("main", page(a));
-        a.onPageFocus("app-web");
+        focus(a, "app-web", 4);
         tab(a, "Araçlar");                                                // kullanıcı kendisi geçti
-        a.onPageFocus(null);
+        focus(a, "app-web", 30);
         assertEquals("tools", page(a));
     }
 

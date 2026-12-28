@@ -833,8 +833,17 @@
     <string name="myg_pc_audio_playing">PC sesi çalınıyor</string>
     <string name="myg_pc_audio_connecting">PC sesi için bağlanılıyor</string>
     <string name="myg_pc_audio_release">PC\'ye ver</string>
-    <string name="myg_deck_follow_app">Deck PC\'deki programa göre değişsin</string>
-    <string name="myg_deck_follow_app_summary">Tarayıcı, ISPSoft, TIA Portal gibi programlar öne gelince onların düğmeleri açılır.</string>
+    <string name="myg_deck_follow_app">Deck\'te programa göre sayfa</string>
+    <string-array name="myg_deck_follow_names">
+        <item>Kapalı</item>
+        <item>Öner</item>
+        <item>Otomatik</item>
+    </string-array>
+    <string-array name="myg_deck_follow_values" translatable="false">
+        <item>off</item>
+        <item>suggest</item>
+        <item>auto</item>
+    </string-array>
     <string name="myg_deck_dim">Deck\'te dokunmayınca ekranı karart</string>
     <string-array name="myg_deck_dim_names">
         <item>Kapalı</item>
