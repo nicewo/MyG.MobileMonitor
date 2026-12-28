@@ -9,6 +9,10 @@ public interface IDeckCommandExecutor
 {
     /// <summary>Komutu çalıştırır; başarısızsa kullanıcıya gösterilecek mesajla <see cref="InvalidOperationException"/> atar.</summary>
     void Execute(DeckCommand command);
+    /// <param name="owner">Komutu gönderen bağlantı; geçici durumlar ("yalnız bunu duy") onunla birlikte biter.</param>
+    void Execute(DeckCommand command, object owner) => Execute(command);
+    /// <summary>Bağlantı kapandı: açık bıraktığı geçici durumlar geri alınır.</summary>
+    void Closed(object owner) { }
     IReadOnlyList<DeckShortcut> Shortcuts { get; }
     /// <summary>null: bu ortamda pano yok (testler).</summary>
     IClipboardHistory? Clipboard => null;
@@ -17,10 +21,12 @@ public interface IDeckCommandExecutor
 /// <summary>Doğrulanmış komut: hazır eylem ya da kısayol kimliği; <see cref="Value"/> düzey (0-100) ya da pano kaydının kimliği.</summary>
 public sealed record DeckCommand(string Action, double? Value = null, string? Target = null)
 {
-    public const string SetVolume = "volume.set", ToggleMic = "mic.toggle", SetBrightness = "brightness.set", PasteClip = "clipboard.paste", MixerSet = "mixer.set", MixerMute = "mixer.mute";
+    public const string SetVolume = "volume.set", ToggleMic = "mic.toggle", SetBrightness = "brightness.set", PasteClip = "clipboard.paste", MixerSet = "mixer.set", MixerMute = "mixer.mute", MixerSolo = "mixer.solo", SelectOutput = "output.select";
 
-    /// <summary>Karıştırıcı düğmesi hangi uygulama için: <c>set:chrome</c>, <c>mute:chrome</c>.</summary>
-    static readonly System.Text.RegularExpressions.Regex MixerCommand = new(@"^(set|mute):([\w .()+-]{1,64})$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    /// <summary>Karıştırıcı düğmesi hangi uygulama için: <c>set:chrome</c>, <c>mute:chrome</c>, <c>solo:chrome</c>.</summary>
+    static readonly System.Text.RegularExpressions.Regex MixerCommand = new(@"^(set|mute|solo):([\w .()+-]{1,64})\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    /// <summary>Windows ses çıkışı kimliği; o an listede olup olmadığına <see cref="DeckOutputs.Select"/> bakar.</summary>
+    static readonly System.Text.RegularExpressions.Regex OutputCommand = new(@"^select:(\{[0-9.]{1,32}\}\.\{[0-9A-Fa-f-]{36}\})\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Tablette onay istenmesi gereken eylem (kapatma, uyku…).</summary>
     public bool NeedsConfirm => DeckCatalog.Find(Action)?.Confirm == true;
@@ -33,7 +39,13 @@ public sealed record DeckCommand(string Action, double? Value = null, string? Ta
     {
         double? level = value is { } v && double.IsFinite(v) ? Math.Clamp(v, 0, 100) : null;
         if (w.Type == DeckWidgetTypes.Mixer && MixerCommand.Match(command) is { Success: true } m)
-            return m.Groups[1].Value == "mute" ? new(MixerMute, null, m.Groups[2].Value) : level is not null ? new(MixerSet, level, m.Groups[2].Value) : null;
+            return m.Groups[1].Value switch
+            {
+                "mute" => new(MixerMute, null, m.Groups[2].Value),
+                "solo" => new(MixerSolo, null, m.Groups[2].Value),
+                _ => level is not null ? new(MixerSet, level, m.Groups[2].Value) : null,
+            };
+        if (w.Type == DeckWidgetTypes.Outputs && OutputCommand.Match(command) is { Success: true } o) return new(SelectOutput, null, o.Groups[1].Value);
         return (w.Type, command) switch
         {
             (DeckWidgetTypes.Action, "run") when w.Action is not null => new(w.Action),
@@ -48,17 +60,40 @@ public sealed record DeckCommand(string Action, double? Value = null, string? Ta
     }
 }
 
-public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts, IClipboardHistory? clipboard = null, Action<string>? log = null) : IDeckCommandExecutor
+public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts, IClipboardHistory? clipboard = null, Action<string>? log = null, AudioMixer? mixer = null, DeckOutputs? outputs = null) : IDeckCommandExecutor
 {
     public IReadOnlyList<DeckShortcut> Shortcuts => shortcuts.GetAll();
     public IClipboardHistory? Clipboard => clipboard;
 
-    public void Execute(DeckCommand c)
+    public void Closed(object owner) => mixer?.Release(owner);
+
+    public void Execute(DeckCommand c) => Execute(c, this);
+
+    public void Execute(DeckCommand c, object owner)
     {
-        try { Run(c); }
+        try
+        {
+            if (c.Target is { } target) RunAudio(c, target, owner);
+            else Run(c);
+        }
         catch (Exception ex) when (ex is COMException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
         {
             throw new InvalidOperationException("Komut çalıştırılamadı: " + ex.Message, ex);
+        }
+    }
+
+    /// <summary>Hedefi olan komutlar: bir uygulamanın sesi ya da bir ses çıkışı.</summary>
+    void RunAudio(DeckCommand c, string target, object owner)
+    {
+        const string notReady = "Ses denetimi hazır değil.";
+        if (c.Action == DeckCommand.SelectOutput) { (outputs ?? throw new InvalidOperationException(notReady)).Select(target); return; }
+        var m = mixer ?? throw new InvalidOperationException(notReady);
+        switch (c.Action)
+        {
+            case DeckCommand.MixerSet: m.SetVolume(target, c.Value ?? 0); break;
+            case DeckCommand.MixerMute: m.ToggleMute(target); break;
+            case DeckCommand.MixerSolo: m.ToggleSolo(target, owner); break;
+            default: throw new InvalidOperationException("PC bu eylemi tanımıyor.");
         }
     }
 
@@ -75,7 +110,6 @@ public sealed class DeckCommandExecutor(DeckShortcutStore shortcuts, IClipboardH
             return;
         }
         var sys = Environment.SystemDirectory;
-        if (c is { Target: { } app }) { if (c.Action == DeckCommand.MixerSet) AudioMixer.SetVolume(app, c.Value ?? 0); else AudioMixer.ToggleMute(app); return; }
         switch (c.Action)
         {
             case DeckCommand.SetVolume: AudioEndpoint.SetSpeakerVolume(c.Value ?? 0); break;

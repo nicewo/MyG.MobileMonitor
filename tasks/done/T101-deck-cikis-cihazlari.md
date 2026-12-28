@@ -27,3 +27,23 @@ T98 bitmiş olmalı; yoksa BLOCKED yaz. "Uygulama sesleri" (`mixer`) widget'ı Z
 
 Testler: komut doğrulama, ad sadeleştirme, sıralama, "yalnız bunu duy" geri alma, şablon geçişi. Android'de saf sınıflar için JUnit.
 Bitti sayılır: `build.ps1` 0 ile çıkar (runner çalıştırır; Android testlerini koşmaz, sonuca yaz).
+
+
+## Result (2026-12-28 07:09, opus)
+Local build: build.ps1 ok
+
+- **Bu oturumda, belge:** `docs/MYG-MOBILEMONITOR-BACKEND-PLAN.md` 7.3
+- **Önceden yapılmış, korunan masaüstü işi:**
+  - Ses: `AudioMixer`, `AudioSessions`, `DeckCommandExecutor`, `IAudioDevices`, `WindowsAudioDevices`
+  - Deck: `DeckConnection`, `DeckService`, `DeckTemplates`, `DeckProfileModels`, `DeckEditorWindow`
+  - Diğer: telemetri kaynakları, `Controller`, `MainWindow`, `AudioSwitchTests`, `DeckActionTests`, `TelemetryTests`
+Build/Test:
+- `dotnet build desktop/MyG.MobileMonitor.Tests/MyG.MobileMonitor.Tests.csproj`: başarılı, 0 hata (1 WFO0003 uyarısı)
+- `dotnet test` (kök klasörden): SDK'nın VSTest hatasıyla durdu, hiçbir test koşmadı
+- Test exe'si, `build.ps1` ve gradle: not run (izin yok)
+Remaining:
+- `build.ps1` Android'i yalnız derler. `DeckAudioListsTest` ve `DeckScreensTest` ayrıca koşulmalı.
+- donanimda dogrulanmadi: çalan sesin kesilmeden yeni çıkışa geçmesi, cihaz takıp çıkarınca 1-2 sn'de güncelleme, "yalnız bunu duy" geri alma, tablette kaydırma ve uzun basma.
+- Eski APK bilinmeyen türde çökmüyor: koddan bakıldı, tür adını yazan boş bir karo çiziyor.
+- "Tablet" satırı Deck'te bilerek yok (T102); yeri için kod eklenmedi.
+- Ses göstergesi saniyede bir güncellenir (telemetri aralığı).

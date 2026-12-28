@@ -193,7 +193,10 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - **Çoklu işlem:** `DeckShortcutKind.Macro`, `Steps`: eylem, `shortcut:<kimlik>`, `wait:<ms>`. En çok 20 adım; onay isteyen eylem ve iç içe zincir yasak.
 - **Hazır metin:** `DeckShortcutKind.Text`, Unicode tuş olarak yazılır, pano değişmez.
 - **Tuş dizisi:** `Ctrl+K Ctrl+C` (boşlukla, en çok 4).
-- **Uygulama sesleri:** `mixer` widget'ı, `audio.apps` metin ölçümü (JSON), `set:<uygulama>` / `mute:<uygulama>` komutları.
+- **Uygulama sesleri:** `mixer` widget'ı, `audio.apps` metin ölçümü (JSON: `id, name, volume, muted, level, active, solo`), `set:<uygulama>` / `mute:<uygulama>` / `solo:<uygulama>` komutları. Bütün etkin çıkışların oturumları okunur, program tek satırdır. Oturumu kapanan satır 30 sn durur. Ses çıkaranlar üstte; tablette parmak listedeyken sıra değişmez.
+- **Yalnız bunu duy** (`solo`, satırı basılı tut): diğer oturumlar susturulur, önceki durumları önce `mixer-restore.json`'a yazılır. İkinci basış, isteyen bağlantının kapanması, Deck'in ya da programın kapanması geri verir; çökmede sonraki açılış, o sırada kapalı olan programda yeniden açılışı düzeltir. Kullanıcının bu arada elle değiştirdiği uygulamaya dokunulmaz.
+- **Ses çıkışı:** `outputs` widget'ı, `audio.outputs` metin ölçümü (JSON: `id, name, kind, selected, hidden`), `select:<aygıt kimliği>` komutu. Yalnız o an listelenen kimlik kabul edilir; bütün roller birlikte geçer. PC'deki düzenleyicide gizlenen çıkışlar `deck-outputs.json`'dadır, kullanımdayken yine görünür. "Tablet" satırı Deck'te yoktur (Deck cihazı yayın almaz; T102).
+- **Eski APK:** bilinmeyen widget türü `DeckWidgetView`'a düşer: adı yazan boş karo, ölçüm istemez.
 - **Telefonda düzenleme:** `CanEditDeck` ister; içerik kopyası üzerinde taşı/sil/ekle, `profile.update` ile kaydedilir, çakışmada PC'deki hal yeniden alınır.
 
 ## Faz 8 — USB aksesuar (AOA): iptal

@@ -292,7 +292,7 @@ public partial class MainWindow : Window
         _c.ConnectDiscovered(d);
     }
 
-    void EditDeck_Click(object sender, RoutedEventArgs e) => new DeckEditorWindow(this, _c.Deck.Profiles, _c.Deck.Shortcuts).ShowDialog();
+    void EditDeck_Click(object sender, RoutedEventArgs e) => new DeckEditorWindow(this, _c.Deck.Profiles, _c.Deck.Shortcuts, outputs: _c.Deck.Outputs).ShowDialog();
 
     async void Refresh_Click(object sender, RoutedEventArgs e)
     {

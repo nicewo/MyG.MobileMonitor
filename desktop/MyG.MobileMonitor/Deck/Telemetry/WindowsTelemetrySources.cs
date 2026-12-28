@@ -6,9 +6,9 @@ namespace MyG.MobileMonitor.Deck.Telemetry;
 /// <summary>Bu PC'nin gerçek kaynakları. Sıcaklık için güvenilir ve sürücü gerektirmeyen bir Windows API'si yoktur: unavailable.</summary>
 public static class WindowsTelemetrySources
 {
-    public static IReadOnlyList<ITelemetrySource> Create() =>
+    public static IReadOnlyList<ITelemetrySource> Create(Commands.AudioMixer mixer, Commands.DeckOutputs outputs) =>
         [new CpuSource(), new MemorySource(), new NetworkSource(), PdhSource.Create(),
-         new AudioSource(), new SystemStateSource(), new BrightnessSource(), new TopProcessSource(), new MediaSource(), new FixedUnavailableSource(TelemetryMetrics.CpuTemperature, TelemetryMetrics.GpuTemperature)];
+         new AudioSource(mixer, outputs), new SystemStateSource(), new BrightnessSource(), new TopProcessSource(), new MediaSource(), new FixedUnavailableSource(TelemetryMetrics.CpuTemperature, TelemetryMetrics.GpuTemperature)];
 }
 
 /// <summary>CPU kullanımı: GetSystemTimes farkı (Görev Yöneticisi ile aynı temel).</summary>

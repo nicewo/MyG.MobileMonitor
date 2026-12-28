@@ -34,6 +34,10 @@ public final class DeckTelemetry {
     }
 
     private final Map<String, Metric> metrics = new HashMap<>();
+    private boolean offline;
+
+    /** Bağlantı yok; bu durumda "unavailable", PC'de kaynak bulunmadığı anlamına gelmez. */
+    public boolean offline() { return offline; }
 
     public Metric get(String id) {
         Metric m = metrics.get(id);
@@ -45,10 +49,12 @@ public final class DeckTelemetry {
 
     /** Bağlantı koptu: son değerler güncel değildir, "veri yok" gösterilir (geçmiş grafiği korunur). */
     public void markOffline() {
+        offline = true;
         for (Metric m : metrics.values()) { m.status = "unavailable"; m.value = null; m.text = ""; }
     }
 
     public void applySnapshot(JSONObject payload) {
+        offline = false;
         JSONArray arr = payload.optJSONArray("metrics");
         for (int i = 0; arr != null && i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
@@ -94,6 +100,7 @@ public final class DeckTelemetry {
             case "volume": l.add("audio.volume"); l.add("audio.muted"); break;
             case "mic": l.add("mic.muted"); break;
             case "mixer": l.add("audio.apps"); break;
+            case "outputs": l.add("audio.outputs"); break;
             case "brightness": l.add("display.brightness"); break;
             case "media": l.add("media.playing"); l.add("media.title"); l.add("media.artist"); l.add("media.position"); l.add("media.duration"); break;
             default: break;

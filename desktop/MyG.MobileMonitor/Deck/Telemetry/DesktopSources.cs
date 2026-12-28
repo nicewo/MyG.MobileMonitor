@@ -6,27 +6,33 @@ using MyG.MobileMonitor.Deck.Commands;
 
 namespace MyG.MobileMonitor.Deck.Telemetry;
 
-/// <summary>Ses düzeyi, sessiz ve mikrofon durumu (1 = sessiz); uygulama sesleri JSON metni olarak.</summary>
-public sealed class AudioSource : ITelemetrySource
+/// <summary>Ses düzeyi, sessiz ve mikrofon durumu (1 = sessiz); uygulama sesleri ve ses çıkışları JSON metni olarak.</summary>
+public sealed class AudioSource(AudioMixer mixer, DeckOutputs outputs) : ITelemetrySource
 {
-    public IReadOnlyList<string> Metrics { get; } = [TelemetryMetrics.Volume, TelemetryMetrics.VolumeMuted, TelemetryMetrics.MicMuted, TelemetryMetrics.AudioApps];
+    const int MaxApps = 40;
+
+    public IReadOnlyList<string> Metrics { get; } = [TelemetryMetrics.Volume, TelemetryMetrics.VolumeMuted, TelemetryMetrics.MicMuted, TelemetryMetrics.AudioApps, TelemetryMetrics.AudioOutputs];
+
+    static string Json<T>(IEnumerable<T> items) => System.Text.Json.JsonSerializer.Serialize(items, Protocol.DeckCodec.Json);
 
     public IEnumerable<MetricSample> Sample()
     {
         var sp = AudioEndpoint.Speaker();
         var mic = AudioEndpoint.Microphone();
-        var apps = AudioMixer.List();
+        var apps = mixer.List();
+        var outs = outputs.List();
         return
         [
             sp is null ? MetricSample.Unavailable(TelemetryMetrics.Volume) : MetricSample.Ok(TelemetryMetrics.Volume, sp.Volume),
             sp is null ? MetricSample.Unavailable(TelemetryMetrics.VolumeMuted) : MetricSample.Ok(TelemetryMetrics.VolumeMuted, sp.Muted ? 1 : 0),
             mic is null ? MetricSample.Unavailable(TelemetryMetrics.MicMuted) : MetricSample.Ok(TelemetryMetrics.MicMuted, mic.Muted ? 1 : 0),
             apps is null ? MetricSample.Unavailable(TelemetryMetrics.AudioApps)
-                : MetricSample.Ok(TelemetryMetrics.AudioApps, apps.Count, System.Text.Json.JsonSerializer.Serialize(apps.Take(10), Protocol.DeckCodec.Json)),
+                : MetricSample.Ok(TelemetryMetrics.AudioApps, apps.Count, Json(apps.Take(MaxApps))),
+            outs.Count == 0 ? MetricSample.Unavailable(TelemetryMetrics.AudioOutputs) : MetricSample.Ok(TelemetryMetrics.AudioOutputs, outs.Count, Json(outs)),
         ];
     }
 
-    public void Reset() { }
+    public void Reset() => mixer.ResetRows();
 }
 
 /// <summary>Pil, açık kalma süresi ve sistem sürücüsünün doluluğu.</summary>

@@ -36,6 +36,9 @@ public sealed class DeckService : IAsyncDisposable
 
     public DeckProfileStore Profiles { get; } = new(DeckProfileStore.DefaultPath);
     public DeckShortcutStore Shortcuts { get; } = new(DeckShortcutStore.DefaultPath);
+    public Commands.DeckOutputs Outputs { get; } = new(new Audio.WindowsAudioDevices(), Commands.DeckOutputs.DefaultPath);
+    /// <summary>Sunucudan uzun yaşar: susturulmuş kalan uygulamaları sunucu kapalıyken de geri açar.</summary>
+    public Commands.AudioMixer Mixer { get; }
     public string Status { get; private set; } = "Deck kapalı";
     public bool HasClients => _host?.HasClients == true;
     public bool IsRunning => _host is not null;
@@ -69,6 +72,7 @@ public sealed class DeckService : IAsyncDisposable
         _session = session;
         _devices = devices;
         _changeMode = changeMode;
+        Mixer = new(new Commands.WindowsAudioSessions(), Commands.AudioMixer.DefaultPath, log: Log);
     }
 
     /// <summary>Sunucuyu gerekliyse açar, değilse kapatır (<see cref="ShouldListen"/>). Mod, eşleşme ve şarj ayarı değişince çağrılır.</summary>
@@ -105,9 +109,9 @@ public sealed class DeckService : IAsyncDisposable
         try
         {
             _cert = DeckServerCertificate.Load(CertFile, KeyFile);
-            _telemetry = new TelemetryCollector(WindowsTelemetrySources.Create());   // yalnız abone varken örnekler
+            _telemetry = new TelemetryCollector(WindowsTelemetrySources.Create(Mixer, Outputs));   // yalnız abone varken örnekler
             _clipboard = new Commands.ClipboardHistory();
-            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts, _clipboard, Log), changeMode: _changeMode, session: _session);
+            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts, _clipboard, Log, Mixer, Outputs), changeMode: _changeMode, session: _session);
             host.ConnectionsChanged += () => Changed?.Invoke();
             host.ChargeReported += (id, r) => ChargeReported?.Invoke(id, r);
             host.ChargeLost += id => ChargeLost?.Invoke(id);
@@ -141,6 +145,7 @@ public sealed class DeckService : IAsyncDisposable
         _foreground = null;
         if (_host is not null) await _host.DisposeAsync();
         _host = null;
+        Mixer.Release();   // bağlantıların kapanması beklenmeden
         _cert?.Dispose();
         _cert = null;
         _telemetry?.Dispose();

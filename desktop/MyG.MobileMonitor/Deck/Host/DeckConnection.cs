@@ -217,7 +217,7 @@ public sealed class DeckConnection : IDisposable
         if (DeckCommand.Resolve(w, c.Command, c.Value) is not { } cmd) { await Reject(DeckErrorCodes.Invalid, "Bu widget bu komutu desteklemiyor."); return; }
         if (cmd.NeedsConfirm && !c.Confirmed) { await Reject(DeckErrorCodes.ConfirmRequired, "Bu eylem onay ister."); return; }
 
-        try { _commands.Execute(cmd); }
+        try { _commands.Execute(cmd, this); }
         catch (InvalidOperationException ex)
         {
             _log($"Deck: '{fresh.DeviceName}' {cmd.Action} başarısız: {ex.Message}");
@@ -352,6 +352,7 @@ public sealed class DeckConnection : IDisposable
     public void Dispose()
     {
         lock (_subGate) SetDemand(false);
+        _commands?.Closed(this);
         _ws.Dispose();
         _send.Dispose();
     }

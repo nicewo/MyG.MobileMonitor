@@ -88,6 +88,14 @@ public sealed class DeckActionTests : IDisposable
         Assert.Contains(new DeckProfileStore(f).Get("default")!.Content.Pages, x => x.Id == "app-isp");
         Save(DeckTemplates.V3());
         Assert.Contains("NewISPSoft", new DeckProfileStore(f).Get("default")!.Content.Pages.First(x => x.Id == "app-isp").Apps!);
+        Save(DeckTemplates.V4());
+        var pages = new DeckProfileStore(f).Get("default")!.Content.Pages;
+        Assert.Equal(["volume", "media", "outputs", "mixer"], pages.Single(x => x.Id == "audio").Widgets.Select(w => w.Type));
+        Assert.Single(pages.SelectMany(x => x.Widgets), w => w.Type == "mixer");      // Araçlar'dan taşındı, iki kez görünmez
+        var mine = DeckTemplates.V4();
+        mine.Pages[0].Widgets.RemoveAt(0);
+        Save(mine);
+        Assert.DoesNotContain(new DeckProfileStore(f).Get("default")!.Content.Pages, x => x.Id == "audio");
         Save(DeckTemplates.V1() with { Name = "Benim" });
         Assert.DoesNotContain(new DeckProfileStore(f).Get("default")!.Content.Pages, x => x.Id == "clipboard");
     }
@@ -138,13 +146,22 @@ public sealed class DeckActionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("set:chrome", 30.0, "mixer.set")] [InlineData("mute:chrome", null, "mixer.mute")] [InlineData("set:chrome", null, null)]
+    [InlineData("set:chrome", 30.0, "mixer.set")] [InlineData("mute:chrome", null, "mixer.mute")] [InlineData("solo:chrome", null, "mixer.solo")] [InlineData("set:chrome", null, null)] [InlineData("solo:chrome\n", null, null)]
     [InlineData("run", 1.0, null)] [InlineData("set:a/b", 10.0, null)]
     public void Mixer_commands_are_resolved(string command, double? value, string? action)
     {
         var c = DeckCommand.Resolve(new DeckWidget { Id = "w", Type = "mixer" }, command, value);
         Assert.Equal(action, c?.Action);
         if (c is not null) Assert.Equal("chrome", c.Target);
+    }
+
+    [Theory]
+    [InlineData("outputs", "select:{0.0.0.00000000}.{3f2a1b4c-0000-4d5e-8f90-aabbccddeeff}", true)] [InlineData("mixer", "select:{0.0.0.00000000}.{3f2a1b4c-0000-4d5e-8f90-aabbccddeeff}", false)]
+    [InlineData("outputs", "select:", false)] [InlineData("outputs", @"select:C:\x.exe", false)] [InlineData("outputs", "mute:chrome", false)]
+    public void Output_commands_are_resolved(string type, string command, bool ok)
+    {
+        var c = DeckCommand.Resolve(new DeckWidget { Id = "w", Type = type }, command, null);
+        Assert.Equal(ok ? new DeckCommand("output.select", null, command["select:".Length..]) : null, c);
     }
 
     [Fact]

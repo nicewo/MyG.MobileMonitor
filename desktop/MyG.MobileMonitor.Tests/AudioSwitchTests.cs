@@ -32,6 +32,12 @@ sealed class FakeAudioDevices : IAudioDevices
         if (Default == from) Default = to;
         return true;
     }
+    public bool SetDefault(string id)
+    {
+        if (GetOutputs().All(o => o.Id != id)) return false;
+        Default = id;
+        return true;
+    }
     public bool? HearsTone(string id)
     {
         Tones++;

@@ -434,7 +434,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     };
 
     private static final String[][] WIDGETS = {
-            {"clipboard", "Son kopyalananlar"}, {"mixer", "Uygulama sesleri"}, {"media", "Çalan medya"}, {"volume", "Ses düzeyi"}, {"mic", "Mikrofon"}, {"brightness", "Ekran parlaklığı"},
+            {"clipboard", "Son kopyalananlar"}, {"mixer", "Uygulama sesleri"}, {"outputs", "Ses çıkışı"},{"media", "Çalan medya"}, {"volume", "Ses düzeyi"}, {"mic", "Mikrofon"}, {"brightness", "Ekran parlaklığı"},
             {"clock", "Saat"}, {"timer", "Geri sayım"}, {"stopwatch", "Kronometre"}, {"cpu", "CPU"}, {"gpu", "GPU"}, {"ram", "RAM"}, {"disk", "Disk hızı"}, {"network", "Ağ hızı"},
             {"storage", "Boş alan (C:)"}, {"process", "En çok CPU kullanan"}, {"uptime", "Açık kalma süresi"}, {"battery", "PC pili"}};
 
@@ -637,14 +637,14 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     static int defaultSpan(String type) {
         switch (type) {
             case "action": case "mic": return 1;
-            case "media": case "volume": case "brightness": return 4;
+            case "media": case "volume": case "brightness": case "outputs": return 4;
             case "clipboard": case "mixer": return 8;
             default: return 2;
         }
     }
 
     /** PC'deki DeckWidgetTypes.Rows ile aynı. */
-    static int rowsOf(String type, int cols) { return "clipboard".equals(type) || "mixer".equals(type) ? cols == 4 ? 3 : 2 : 1; }
+    static int rowsOf(String type, int cols) { return "clipboard".equals(type) || "mixer".equals(type) || "outputs".equals(type) ? cols == 4 ? 3 : 2 : 1; }
 
     private View create(JSONObject w) {
         String id = w.optString("id"), type = w.optString("type"), title = w.isNull("title") ? "" : w.optString("title");
@@ -662,6 +662,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
                 clipboardWanted = true;
                 return new DeckClipboardView(this, id, title, clipboard, this);
             case "mixer": return new DeckMixerView(this, id, title, telemetry, this);
+            case "outputs": return new DeckOutputsView(this, id, title, telemetry, this);
             case "clock": return new DeckClockView(this, id, this);
             default: return new DeckWidgetView(this, type, title, telemetry);
         }

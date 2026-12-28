@@ -82,7 +82,9 @@ public sealed class TelemetryTests
     [Fact]
     public void Windows_sources_return_real_values_or_unavailable()
     {
-        var sources = WindowsTelemetrySources.Create();
+        using var dir = new TempDir();
+        var sources = WindowsTelemetrySources.Create(new MyG.MobileMonitor.Deck.Commands.AudioMixer(new MyG.MobileMonitor.Deck.Commands.WindowsAudioSessions(), dir.File("m.json")),
+            new MyG.MobileMonitor.Deck.Commands.DeckOutputs(new MyG.MobileMonitor.Audio.WindowsAudioDevices(), dir.File("o.json")));
         foreach (var s in sources) _ = s.Sample().ToList();   // fark tabanlı sayaçları hazırla
         Thread.Sleep(300);
         var all = sources.SelectMany(s => s.Sample()).ToList();

@@ -54,13 +54,17 @@ public sealed class Controller
     {
         try { _audio.RestorePending(); }
         catch (Exception ex) { Deck.Log($"Ses geri açılamadı: {ex.Message}"); }
+        try { Deck.Mixer.Tick(); }
+        catch (Exception ex) { Deck.Log($"Uygulama sesleri geri açılamadı: {ex.Message}"); }
     }
 
-    /// <summary>Program kapanıyor: PC hoparlörünü hemen geri açar ve bir daha susturmaz.</summary>
+    /// <summary>Program kapanıyor: PC hoparlörünü ve susturulan uygulamaları hemen geri açar, bir daha susturmaz.</summary>
     public void RestoreAudio()
     {
         try { _audio.Shutdown(); }
         catch (Exception ex) { Deck.Log($"Ses geri açılamadı: {ex.Message}"); }   // aygıt dosyada kayıtlı; sonraki açılışta düzelir
+        try { Deck.Mixer.Close(); }
+        catch (Exception ex) { Deck.Log($"Uygulama sesleri geri açılamadı: {ex.Message}"); }
     }
 
     // ---- Tablet ses cihazı ----

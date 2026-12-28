@@ -4,10 +4,28 @@ namespace MyG.MobileMonitor.Deck;
 public static class DeckTemplates
 {
     /// <summary>Önceki sürümlerin hazır panelleri. Kayıtlı profil bunlardan biriyle birebir aynıysa kullanıcı düzenlememiştir ve yenisiyle değişir.</summary>
-    public static readonly IReadOnlyList<Func<DeckProfileContent>> Previous = [V1, V2, V3];
+    public static readonly IReadOnlyList<Func<DeckProfileContent>> Previous = [V1, V2, V3, V4];
+
+    /// <summary>V4 + ses sayfası; uygulama sesleri Araçlar'dan oraya taşındı.</summary>
+    public static DeckProfileContent Default()
+    {
+        var c = V4();
+        c.Pages.First(p => p.Id == "tools").Widgets.RemoveAll(w => w.Type == DeckWidgetTypes.Mixer);
+        c.Pages.Insert(2, new DeckPage
+        {
+            Id = "audio", Title = "Ses",
+            Widgets =
+            [
+                // 8 sütunda iki satır: üstte ana ses ve medya, altında iki liste yan yana. Telefonda alt alta dizilir
+                new() { Id = "a1", Type = DeckWidgetTypes.Volume }, new() { Id = "a2", Type = DeckWidgetTypes.Media },
+                new() { Id = "a3", Type = DeckWidgetTypes.Outputs }, new() { Id = "a4", Type = DeckWidgetTypes.Mixer, Span = 4 },
+            ],
+        });
+        return c;
+    }
 
     /// <summary>V2 + uygulama sesleri + programa göre açılan sayfalar. PLC'ye yükleme ve çalıştır/durdur bilerek yoktur.</summary>
-    public static DeckProfileContent Default() => WithApps("NewISPSoft", "ISPSoft");   // ISPSoft 3.x'in süreci NewISPSoft.exe
+    public static DeckProfileContent V4() => WithApps("NewISPSoft", "ISPSoft");   // ISPSoft 3.x'in süreci NewISPSoft.exe
 
     /// <summary>1.0.68: ISPSoft sayfası yanlış süreç adına bağlıydı.</summary>
     public static DeckProfileContent V3() => WithApps("ISPSoft");

@@ -19,6 +19,7 @@ public sealed class DeckEditorWindow : Window
 
     readonly DeckProfileStore _store;
     readonly DeckShortcutStore _shortcuts;
+    readonly Deck.Commands.DeckOutputs? _outputs;
     readonly string _profileId;
     long _revision;
     string _name = "";
@@ -36,8 +37,9 @@ public sealed class DeckEditorWindow : Window
     readonly WrapPanel _props = new() { MinHeight = 40, Margin = new Thickness(0, 12, 0, 0) };
     readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
 
-    public DeckEditorWindow(Window owner, DeckProfileStore store, DeckShortcutStore shortcuts, string profileId = DeckProfileStore.DefaultProfileId)
+    public DeckEditorWindow(Window owner, DeckProfileStore store, DeckShortcutStore shortcuts, string profileId = DeckProfileStore.DefaultProfileId, Deck.Commands.DeckOutputs? outputs = null)
     {
+        _outputs = outputs;
         _store = store;
         _shortcuts = shortcuts;
         _profileId = profileId;
@@ -436,11 +438,34 @@ public sealed class DeckEditorWindow : Window
                 _props.Children.Add(b);
             }
         }
+        if (w.Type == DeckWidgetTypes.Outputs && _outputs is { } outputs)
+        {
+            _props.Children.Add(PropLabel("Listede göster"));
+            foreach (var o in outputs.All()) _props.Children.Add(OutputToggle(outputs, o));
+        }
         _props.Children.Add(Small("←", () => MoveTo(w.Id, index - 1)));
         _props.Children.Add(Small("→", () => MoveTo(w.Id, index + 1)));
         var del = Small("Sil", () => { _selected = null; SetWidgets(_pages[_page].Widgets.Where(x => x.Id != w.Id).ToList()); });
         del.Foreground = Res("Red");
         _props.Children.Add(del);
+    }
+
+    /// <summary>Çıkışı bütün tabletlerin listesinden gizler; kısayollar gibi hemen kaydedilir.</summary>
+    CheckBox OutputToggle(Deck.Commands.DeckOutputs outputs, Deck.Commands.DeckOutput o)
+    {
+        var box = new CheckBox
+        {
+            Content = new TextBlock { Text = o.Name }, IsChecked = !outputs.IsHidden(o.Id), Foreground = Foreground, Margin = new Thickness(0, 4, 14, 4),
+            VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+            ToolTip = "Hemen uygulanır. Gizlenen çıkış kullanımdayken yine görünür.",
+        };
+        box.Click += (_, _) =>
+        {
+            try { outputs.SetHidden(o.Id, box.IsChecked != true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Warn("Kaydedilemedi: " + ex.Message); }
+            box.IsChecked = !outputs.IsHidden(o.Id);
+        };
+        return box;
     }
 
     void BuildGallery()
@@ -467,7 +492,7 @@ public sealed class DeckEditorWindow : Window
         }
 
         _gallery.Children.Add(Header("WIDGET'LAR"));
-        foreach (var t in new[] { DeckWidgetTypes.Clipboard, DeckWidgetTypes.Mixer, DeckWidgetTypes.Media, DeckWidgetTypes.Volume, DeckWidgetTypes.Mic, DeckWidgetTypes.Brightness, DeckWidgetTypes.Clock, DeckWidgetTypes.Timer, DeckWidgetTypes.Stopwatch,
+        foreach (var t in new[] { DeckWidgetTypes.Clipboard, DeckWidgetTypes.Mixer, DeckWidgetTypes.Outputs, DeckWidgetTypes.Media, DeckWidgetTypes.Volume, DeckWidgetTypes.Mic, DeckWidgetTypes.Brightness, DeckWidgetTypes.Clock, DeckWidgetTypes.Timer, DeckWidgetTypes.Stopwatch,
                      DeckWidgetTypes.Cpu, DeckWidgetTypes.Gpu, DeckWidgetTypes.Ram, DeckWidgetTypes.Disk, DeckWidgetTypes.Network, DeckWidgetTypes.Storage, DeckWidgetTypes.Process, DeckWidgetTypes.Uptime, DeckWidgetTypes.Battery })
             _gallery.Children.Add(Item(DeckWidgetTypes.Label(t), t == DeckWidgetTypes.Media ? "music" : t, ((SolidColorBrush)Res("Blue")).Color, null, () => AddWidget(new DeckWidget { Id = NewId(), Type = t })));
 

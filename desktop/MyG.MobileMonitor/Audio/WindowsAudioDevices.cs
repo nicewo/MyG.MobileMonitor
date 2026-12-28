@@ -21,7 +21,7 @@ public sealed class WindowsAudioDevices : IAudioDevices
             com.Add(d);
             if (d.GetId(out var id) < 0 || d.OpenPropertyStore(0, out var props) < 0) continue;
             com.Add(props);
-            list.Add(AudioOutput.Classify(id, Text(props, FriendlyName) ?? "Ses çıkışı", Text(props, AdapterName) ?? "", Text(props, EnumeratorName) ?? ""));
+            list.Add(AudioOutput.Classify(id, Text(props, FriendlyName) ?? "Ses çıkışı", Text(props, AdapterName) ?? "", Text(props, EnumeratorName) ?? "", Number(props, FormFactor)));
         }
         return list;
     });
@@ -53,6 +53,15 @@ public sealed class WindowsAudioDevices : IAudioDevices
             if (policy is null) com.Add(policy = (IPolicyConfig)Create("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9"));
             ok &= policy.SetDefaultEndpoint(to, role) >= 0;
         }
+        return ok;
+    });
+
+    public bool SetDefault(string id) => Run(false, (en, com) =>
+    {
+        var policy = (IPolicyConfig)Create("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9");
+        com.Add(policy);
+        bool ok = true;
+        for (int role = 0; role < Roles; role++) ok &= policy.SetDefaultEndpoint(id, role) >= 0;
         return ok;
     });
 
@@ -161,6 +170,15 @@ public sealed class WindowsAudioDevices : IAudioDevices
     {
         if (props.GetValue(ref key, out var v) < 0) return null;
         try { return v.Type == 31 ? Marshal.PtrToStringUni(v.Value) : null; }   // 31: VT_LPWSTR
+        finally { PropVariantClear(ref v); }
+    }
+
+    static readonly PropertyKey FormFactor = new(new("1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E"), 0);
+
+    static int? Number(IPropertyStore props, PropertyKey key)
+    {
+        if (props.GetValue(ref key, out var v) < 0) return null;
+        try { return v.Type == 19 ? unchecked((int)(long)v.Value) : null; }   // 19: VT_UI4
         finally { PropVariantClear(ref v); }
     }
 
