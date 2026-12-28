@@ -27,6 +27,7 @@ public sealed class DeckConnection : IDisposable
     readonly SemaphoreSlim _send = new(1, 1);
     readonly TelemetryCollector? _telemetry;
     readonly IDeckCommandExecutor? _commands;
+    readonly Audio.IDeckAudio? _audio;
     bool _clipboard;
     string? _foreground, _focusSent;
     readonly object _subGate = new();
@@ -41,8 +42,9 @@ public sealed class DeckConnection : IDisposable
     public DeckScreenClass ScreenClass { get; private set; }
 
     public DeckConnection(WebSocket ws, DeckPrincipal principal, X509Certificate cert, DeckDeviceAuthorizer auth, DeckProfileStore profiles,
-        TimeProvider time, TimeSpan idleTimeout, Action<string> log, TelemetryCollector? telemetry = null, IDeckCommandExecutor? commands = null)
+        TimeProvider time, TimeSpan idleTimeout, Action<string> log, TelemetryCollector? telemetry = null, IDeckCommandExecutor? commands = null, Audio.IDeckAudio? audio = null)
     {
+        _audio = audio;
         _commands = commands;
         _telemetry = telemetry;
         _ws = ws; Principal = principal; _cert = cert; _auth = auth; _profiles = profiles; _time = time; _idle = idleTimeout; _log = log;
@@ -126,7 +128,7 @@ public sealed class DeckConnection : IDisposable
                 _ready = true;
                 var p = _profiles.Resolve(Principal.DeckProfileId);
                 await SendAsync(DeckMessageTypes.SessionReady,
-                    new SessionReady(DeckCodec.CurrentVersion, Principal.DeviceId, Principal.DeviceName, Principal.CanEditDeck, p.Id, p.Revision, Principal.CanControlPc), e.MessageId);
+                    new SessionReady(DeckCodec.CurrentVersion, Principal.DeviceId, Principal.DeviceName, Principal.CanEditDeck, p.Id, p.Revision, Principal.CanControlPc, _audio is not null), e.MessageId);
                 break;
             }
             case DeckMessageTypes.SessionClose:
@@ -217,7 +219,16 @@ public sealed class DeckConnection : IDisposable
         if (DeckCommand.Resolve(w, c.Command, c.Value) is not { } cmd) { await Reject(DeckErrorCodes.Invalid, "Bu widget bu komutu desteklemiyor."); return; }
         if (cmd.NeedsConfirm && !c.Confirmed) { await Reject(DeckErrorCodes.ConfirmRequired, "Bu eylem onay ister."); return; }
 
-        try { _commands.Execute(cmd, this); }
+        try
+        {
+            if (cmd.Action == DeckCommand.SelectTablet)
+                await (_audio ?? throw new InvalidOperationException("Bu PC sesi tablete veremiyor.")).SelectAsync(fresh.DeviceId, fresh.DeviceName);
+            else
+            {
+                _commands.Execute(cmd, this);
+                if (cmd.Action == DeckCommand.SelectOutput && _audio is not null) await _audio.ReleaseAsync();   // çıkış geçtikten sonra: geçemezse ses tablette kalır
+            }
+        }
         catch (InvalidOperationException ex)
         {
             _log($"Deck: '{fresh.DeviceName}' {cmd.Action} başarısız: {ex.Message}");

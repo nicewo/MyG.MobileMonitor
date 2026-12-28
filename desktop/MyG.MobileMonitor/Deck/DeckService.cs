@@ -26,6 +26,8 @@ public sealed class DeckService : IAsyncDisposable
     readonly DeviceProfileStore _devices;
     readonly Func<string, DeviceMode, Task>? _changeMode;
     readonly Screens.ISessionControl? _session;
+    readonly Audio.IDeckAudio? _audio;
+    readonly Audio.ILoopbackCapture? _capture;
     readonly SemaphoreSlim _gate = new(1, 1);
     readonly object _logGate = new();
     DeckApiHost? _host;
@@ -36,7 +38,7 @@ public sealed class DeckService : IAsyncDisposable
 
     public DeckProfileStore Profiles { get; } = new(DeckProfileStore.DefaultPath);
     public DeckShortcutStore Shortcuts { get; } = new(DeckShortcutStore.DefaultPath);
-    public Commands.DeckOutputs Outputs { get; } = new(new Audio.WindowsAudioDevices(), Commands.DeckOutputs.DefaultPath);
+    public Commands.DeckOutputs Outputs { get; }
     /// <summary>Sunucudan uzun yaşar: susturulmuş kalan uygulamaları sunucu kapalıyken de geri açar.</summary>
     public Commands.AudioMixer Mixer { get; }
     public string Status { get; private set; } = "Deck kapalı";
@@ -67,8 +69,12 @@ public sealed class DeckService : IAsyncDisposable
 
     /// <param name="changeMode">Tabletten gelen mod isteğini uygular (cihaz kimliği, hedef mod).</param>
     /// <param name="session">Tabletten Genişlet / Yinele geçişi.</param>
-    public DeckService(DeviceProfileStore devices, Func<string, DeviceMode, Task>? changeMode = null, Screens.ISessionControl? session = null)
+    /// <param name="audio">PC sesinin Deck tabletine verilmesi; <paramref name="capture"/> ile birlikte verilir.</param>
+    public DeckService(DeviceProfileStore devices, Func<string, DeviceMode, Task>? changeMode = null, Screens.ISessionControl? session = null,
+        Audio.IDeckAudio? audio = null, Audio.ILoopbackCapture? capture = null)
     {
+        (_audio, _capture) = (audio, capture);
+        Outputs = new(new Audio.WindowsAudioDevices(), Commands.DeckOutputs.DefaultPath, audio);
         _session = session;
         _devices = devices;
         _changeMode = changeMode;
@@ -111,7 +117,7 @@ public sealed class DeckService : IAsyncDisposable
             _cert = DeckServerCertificate.Load(CertFile, KeyFile);
             _telemetry = new TelemetryCollector(WindowsTelemetrySources.Create(Mixer, Outputs));   // yalnız abone varken örnekler
             _clipboard = new Commands.ClipboardHistory();
-            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts, _clipboard, Log, Mixer, Outputs), changeMode: _changeMode, session: _session);
+            var host = new DeckApiHost(new DeckHostOptions(), _cert, new DeckDeviceAuthorizer(StateFile, _devices), Profiles, log: Log, telemetry: _telemetry, commands: new Commands.DeckCommandExecutor(Shortcuts, _clipboard, Log, Mixer, Outputs), changeMode: _changeMode, session: _session, audio: _audio, capture: _capture);
             host.ConnectionsChanged += () => Changed?.Invoke();
             host.ChargeReported += (id, r) => ChargeReported?.Invoke(id, r);
             host.ChargeLost += id => ChargeLost?.Invoke(id);

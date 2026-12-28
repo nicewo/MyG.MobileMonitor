@@ -11,7 +11,7 @@ Pop-Location
 if ($k -ne 0) { Write-Output $o; exit 1 }
 Write-Output "masaustu ok"
 Push-Location android
-$o = cmd /c "gradlew.bat compileNonRoot_gameDebugJavaWithJavac --console=plain -q 2>&1" | Out-String; $k = $LASTEXITCODE
+$o = cmd /c "gradlew.bat --no-daemon compileNonRoot_gameDebugJavaWithJavac --console=plain -q 2>&1" | Out-String; $k = $LASTEXITCODE
 Pop-Location
 if ($k -ne 0) { Write-Output $o; exit 1 }
 Write-Output "android ok"

@@ -11,9 +11,9 @@ public sealed class AudioSource(AudioMixer mixer, DeckOutputs outputs) : ITeleme
 {
     const int MaxApps = 40;
 
-    public IReadOnlyList<string> Metrics { get; } = [TelemetryMetrics.Volume, TelemetryMetrics.VolumeMuted, TelemetryMetrics.MicMuted, TelemetryMetrics.AudioApps, TelemetryMetrics.AudioOutputs];
+    public IReadOnlyList<string> Metrics { get; } = [TelemetryMetrics.Volume, TelemetryMetrics.VolumeMuted, TelemetryMetrics.MicMuted, TelemetryMetrics.AudioApps, TelemetryMetrics.AudioOutputs, TelemetryMetrics.AudioTablet];
 
-    static string Json<T>(IEnumerable<T> items) => System.Text.Json.JsonSerializer.Serialize(items, Protocol.DeckCodec.Json);
+    static string Json<T>(T value) => System.Text.Json.JsonSerializer.Serialize(value, Protocol.DeckCodec.Json);
 
     public IEnumerable<MetricSample> Sample()
     {
@@ -21,6 +21,7 @@ public sealed class AudioSource(AudioMixer mixer, DeckOutputs outputs) : ITeleme
         var mic = AudioEndpoint.Microphone();
         var apps = mixer.List();
         var outs = outputs.List();
+        var tablet = outputs.Tablet();
         return
         [
             sp is null ? MetricSample.Unavailable(TelemetryMetrics.Volume) : MetricSample.Ok(TelemetryMetrics.Volume, sp.Volume),
@@ -29,6 +30,7 @@ public sealed class AudioSource(AudioMixer mixer, DeckOutputs outputs) : ITeleme
             apps is null ? MetricSample.Unavailable(TelemetryMetrics.AudioApps)
                 : MetricSample.Ok(TelemetryMetrics.AudioApps, apps.Count, Json(apps.Take(MaxApps))),
             outs.Count == 0 ? MetricSample.Unavailable(TelemetryMetrics.AudioOutputs) : MetricSample.Ok(TelemetryMetrics.AudioOutputs, outs.Count, Json(outs)),
+            tablet is null ? MetricSample.Unavailable(TelemetryMetrics.AudioTablet) : MetricSample.Ok(TelemetryMetrics.AudioTablet, tablet.Selected ? 1 : 0, Json(tablet)),
         ];
     }
 

@@ -20,7 +20,16 @@ final class DeckOutputList {
             selected = o.optBoolean("selected");
             hidden = o.optBoolean("hidden");
         }
+        private Output(String name, boolean selected) {
+            id = kind = TABLET;
+            this.name = name;
+            this.selected = selected;
+            hidden = true;   // satırın kalkması (yayın başladı) cihaz kopması değildir
+        }
     }
+
+    /** "Tablet" satırının kimliği, türü ve PC'ye giden komutu. */
+    static final String TABLET = "tablet";
 
     private List<Output> items = new ArrayList<>();
     private String latest = "", notice;
@@ -39,10 +48,19 @@ final class DeckOutputList {
         return null;
     }
 
-    void update(String json, long now) {
-        if (json.equals(latest)) return;
-        latest = json;
+    void update(String json, long now) { update(json, "", "", now); }
+
+    /**
+     * @param tablet   audio.tablet ölçümü; boş: PC desteklemiyor ya da ses yayından gidiyor, satır yok
+     * @param deviceId bu cihazın PC'deki kimliği
+     */
+    void update(String json, String tablet, String deviceId, long now) {
+        String all = json + '\n' + tablet + '\n' + deviceId;
+        if (all.equals(latest)) return;
+        latest = all;
         List<Output> next = parse(json);
+        Output row = next.isEmpty() ? null : tabletRow(tablet, deviceId);
+        if (row != null) next.add(row);
         Output was = selected(items), is = selected(next), wanted = pending(now);
         if (!next.isEmpty()) {   // boş liste: bağlantı koptu ya da hiç çıkış yok; onu ayrı yazı anlatır
             boolean done = is != null && wanted != null && is.id.equals(wanted.id);
@@ -67,6 +85,16 @@ final class DeckOutputList {
 
     Output pending(long now) { return now < pendingUntil ? pending : null; }
     String notice(long now) { return now < noticeUntil ? notice : null; }
+
+    /** Ses başka tabletteyse satır seçili görünmez, o tabletin adını yazar; dokununca ses buraya geçer. */
+    private static Output tabletRow(String json, String deviceId) {
+        if (json.isEmpty()) return null;
+        try {
+            JSONObject o = new JSONObject(json);
+            boolean selected = o.optBoolean("selected"), own = selected && deviceId.equals(o.optString("device"));
+            return new Output(selected && !own ? o.getString("name") + " · " + o.optString("deviceName") : o.getString("name"), own);
+        } catch (JSONException e) { return null; }
+    }
 
     private static List<Output> parse(String json) {
         List<Output> l = new ArrayList<>();

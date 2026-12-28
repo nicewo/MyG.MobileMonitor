@@ -200,6 +200,8 @@ Windows ekran düzenine (Win+P, `SetDisplayConfig`) dokunulmaz, sanal ekran kald
 - **Kullanıcının ayarı:** ses düzeyine dokunulmaz. Kullanıcının önceden susturduğu aygıt sonunda da susturulmuş kalır. Kullanıcı (ya da Deck'teki ses düğmesi) susturmayı kaldırırsa durum `both` olur. Çıkış aygıtı değişirse 3 sn içinde yenisi susturulur, eskisi açılır; yenisi susturulamıyorsa `both`'a dönülür.
 - **Tablet ses cihazı** (Uygulama tercihleri): seçilen sanal çıkış motora `capture_sink` ile verilir; motor varsayılanı değiştirmeden yalnız onu yakalar, aygıt yoksa varsayılan çıkışa döner. Seçim değişince paylaşım yeniden başlar. Bu durumda `tablet` seçeneği yoktur: PC hoparlöründeki sesi zaten tablet duymaz.
 
+- **Deck modu:** yayın yokken ses ayrı bir oturumdan (`/audio/v1`) gider; motor çalışmaz. Seçim, susturma, geri açma ve süreler yukarıdakiyle aynı durum makinesidir. Aynı anda tek tablet dinler; yayın başlayınca Deck oturumu kapanır. Protokol: backend planı 7.4. Ses ve gecikme donanimda dogrulanmadi.
+
 **PC** (`Audio/`): `AudioHold` süre durum makinesi, `SpeakerSilencer` susturma ve geri açma, `WindowsAudioDevices` Windows çağrıları, `AudioSwitchService` akış, `SessionControl` ekran ve ses isteğini birleştirir.
 
 ### 7.3 Kablo / Wi-Fi geçişi (karar, Aralık 2026)

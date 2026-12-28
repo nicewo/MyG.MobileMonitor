@@ -23,10 +23,12 @@ public sealed record DeckHostOptions
     public const string ModePath = "/mode/v1";
     /// <summary>Arka plan şarj oturumu; cihaz "kullanılıyor" sayılmaz.</summary>
     public const string ChargePath = "/charge/v1";
+    /// <summary>PC sesi, yalnız PC'den tablete; cihaz "kullanılıyor" sayılmaz.</summary>
+    public const string AudioPath = "/audio/v1";
 
     public IPAddress BindAddress { get; init; } = IPAddress.IPv6Any;
     public int Port { get; init; } = DefaultPort;
-    /// <summary>Panel ve mod oturumları için; şarj oturumları aynı sayıyla ama ayrı sınırlanır.</summary>
+    /// <summary>Panel, mod ve ses oturumları için; şarj oturumları aynı sayıyla ama ayrı sınırlanır.</summary>
     public int MaxConnections { get; init; } = 16;
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
     /// <summary>Bu süre içinde hiç mesaj (ping dahil) gelmezse bağlantı kapatılır. İstemci 30 sn'de bir ping gönderir.</summary>
@@ -52,6 +54,9 @@ public sealed class DeckApiHost : IAsyncDisposable
     readonly Commands.IDeckCommandExecutor? _commands;
     readonly ConcurrentDictionary<DeckConnection, byte> _connections = new();
     readonly ConcurrentDictionary<ModeLinkConnection, byte> _links = new();
+    readonly ConcurrentDictionary<AudioConnection, byte> _audios = new();
+    readonly Audio.IDeckAudio? _audio;
+    readonly Audio.ILoopbackCapture? _capture;
     /// <summary>Arka plan şarj oturumları, cihaz başına en çok bir. Değişiklikler ve bildirimleri <see cref="_chargeGate"/> içindedir.</summary>
     readonly ConcurrentDictionary<string, ModeLinkConnection> _charges = new();
     readonly object _chargeGate = new();
@@ -62,8 +67,10 @@ public sealed class DeckApiHost : IAsyncDisposable
     Task? _acceptLoop;
 
     public DeckApiHost(DeckHostOptions options, X509Certificate2 serverCert, DeckDeviceAuthorizer auth, DeckProfileStore profiles,
-        TimeProvider? time = null, Action<string>? log = null, TelemetryCollector? telemetry = null, Commands.IDeckCommandExecutor? commands = null, Func<string, DeviceMode, Task>? changeMode = null, ISessionControl? session = null)
+        TimeProvider? time = null, Action<string>? log = null, TelemetryCollector? telemetry = null, Commands.IDeckCommandExecutor? commands = null, Func<string, DeviceMode, Task>? changeMode = null, ISessionControl? session = null,
+        Audio.IDeckAudio? audio = null, Audio.ILoopbackCapture? capture = null)
     {
+        if (audio is not null && capture is not null) (_audio, _capture) = (audio, capture);
         _changeMode = changeMode;
         _session = session;
         if (_session is not null) _session.StateChanged += OnSessionStateChanged;
@@ -102,7 +109,7 @@ public sealed class DeckApiHost : IAsyncDisposable
     }
 
     public int Port => (_listener?.LocalEndpoint as IPEndPoint)?.Port ?? 0;
-    /// <summary>Uygulaması açık en az bir tablet var (Deck paneli ya da bağlantı ekranı/yayın). Arka plan şarj oturumu sayılmaz.</summary>
+    /// <summary>Uygulaması açık en az bir tablet var (Deck paneli ya da bağlantı ekranı/yayın). Arka plan şarj ve ses oturumları sayılmaz.</summary>
     public bool HasClients => !_connections.IsEmpty || !_links.IsEmpty;
     public int ConnectionCount => _connections.Count;
     public IReadOnlyCollection<string> ConnectedDevices => _connections.Keys.Select(c => c.Principal.DeviceId).Distinct().ToList();
@@ -124,7 +131,8 @@ public sealed class DeckApiHost : IAsyncDisposable
 
     /// <summary>Panelleri ve mod oturumunu kapatır ("Kullanılmıyor"); arka plan şarj oturumu açık kalır.</summary>
     public Task CloseSessionsAsync(string deviceId, string reason) => Task.WhenAll(ClosePanelsAsync(deviceId, reason),
-        Task.WhenAll(LinksOf(deviceId).Select(l => l.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason))));
+        Task.WhenAll(LinksOf(deviceId).Select(l => l.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason))),
+        Task.WhenAll(_audios.Keys.Where(a => a.DeviceId == deviceId).Select(a => a.CloseAsync(reason))));
 
     IEnumerable<ModeLinkConnection> LinksOf(string deviceId) => _links.Keys.Where(l => l.DeviceId == deviceId);
     /// <summary>Açık mod oturumundaki tablet uygulamasının sürümü; bağlı değilse null.</summary>
@@ -138,7 +146,7 @@ public sealed class DeckApiHost : IAsyncDisposable
     public Task ClosePanelsAsync(string deviceId, string reason) =>
         Task.WhenAll(_connections.Keys.Where(c => c.Principal.DeviceId == deviceId).Select(c => c.CloseAsync(WebSocketCloseStatus.PolicyViolation, reason)));
 
-    bool PanelsFull => _connections.Count + _links.Count >= _opt.MaxConnections;
+    bool PanelsFull => _connections.Count + _links.Count + _audios.Count >= _opt.MaxConnections;
 
     async Task AcceptLoopAsync()
     {
@@ -186,6 +194,8 @@ public sealed class DeckApiHost : IAsyncDisposable
             if (path == DeckHostOptions.ChargePath) charge = _auth.AuthorizeCharge(ssl.RemoteCertificate, out reason);
             else if (path == DeckHostOptions.ModePath) link = _auth.AuthorizeModeLink(ssl.RemoteCertificate, out reason);
             else principal = _auth.Authorize(ssl.RemoteCertificate, out reason);
+            if (path == DeckHostOptions.AudioPath && principal is not null && (_audio is null || !principal.CanControlPc))
+                (principal, reason) = (null, "Cihazın PC'yi kontrol izni yok ya da ses sunulmuyor.");
             if (principal is null && link is null && charge is null)
             {
                 _log($"Deck: bağlantı reddedildi ({remote}): {reason}");
@@ -207,7 +217,13 @@ public sealed class DeckApiHost : IAsyncDisposable
             await WriteAsync(ssl, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
                                   $"Sec-WebSocket-Accept: {AcceptKey(key)}\r\n\r\n", hs.Token);
 
-            var ws = WebSocket.CreateFromStream(ssl, new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) });
+            var options = new WebSocketCreationOptions { IsServer = true, KeepAliveInterval = TimeSpan.FromSeconds(20) };
+            if (path == DeckHostOptions.AudioPath)
+            {
+                (options.KeepAliveInterval, options.KeepAliveTimeout) = (TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(5));   // kopma sessizlikte de çabuk anlaşılsın
+                tcp.SendBufferSize = 16 * 1024;   // yaklaşık 80 ms ses; büyük tampon gecikmeyi büyütür
+            }
+            var ws = WebSocket.CreateFromStream(ssl, options);
             if (charge is { } ch)
             {
                 handedOver = true;
@@ -229,7 +245,20 @@ public sealed class DeckApiHost : IAsyncDisposable
                 }
                 return;
             }
-            var conn = new DeckConnection(ws, principal!, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log, _telemetry, _commands);
+            if (path == DeckHostOptions.AudioPath)
+            {
+                var sound = new AudioConnection(ws, principal!.DeviceId, principal.DeviceName, _audio!, _capture!, _log);
+                _audios[sound] = 0;
+                handedOver = true;
+                try { await sound.RunAsync(_stop.Token); }
+                finally
+                {
+                    _audios.TryRemove(sound, out _);
+                    sound.Dispose();
+                }
+                return;
+            }
+            var conn = new DeckConnection(ws, principal!, ssl.RemoteCertificate!, _auth, _profiles, _time, _opt.IdleTimeout, _log, _telemetry, _commands, _audio);
             _ = conn.NotifyForegroundAsync(_foreground);   // oturum açılınca profil yanıtından sonra gönderilir
             _connections[conn] = 0;
             handedOver = true;
@@ -307,7 +336,7 @@ public sealed class DeckApiHost : IAsyncDisposable
         key = "";
         var lines = head.Split("\r\n");
         var first = lines[0].Split(' ');
-        if (first.Length != 3 || first[0] != "GET" || first[1] is not (DeckHostOptions.Path or DeckHostOptions.ModePath or DeckHostOptions.ChargePath) || first[2] != "HTTP/1.1") return false;
+        if (first.Length != 3 || first[0] != "GET" || first[1] is not (DeckHostOptions.Path or DeckHostOptions.ModePath or DeckHostOptions.ChargePath or DeckHostOptions.AudioPath) || first[2] != "HTTP/1.1") return false;
         var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in lines.Skip(1))
         {

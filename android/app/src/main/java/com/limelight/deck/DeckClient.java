@@ -46,7 +46,7 @@ import okhttp3.WebSocketListener;
 public final class DeckClient {
     public static final int PORT = 48020;
     public static final int PROTOCOL_VERSION = 1;
-    public static final String DECK_PATH = "/deck/v1", MODE_PATH = "/mode/v1", CHARGE_PATH = "/charge/v1";
+    public static final String DECK_PATH = "/deck/v1", MODE_PATH = "/mode/v1", CHARGE_PATH = "/charge/v1", AUDIO_PATH = "/audio/v1";
     private static final long PING_MS = 30_000;
     private static final long[] BACKOFF_MS = {2_000, 5_000, 10_000, 30_000};
 
@@ -59,6 +59,8 @@ public final class DeckClient {
         void onTelemetryDelta(JSONObject payload);
         void onShortcuts(JSONObject payload);
         default void onClipboard(JSONObject payload) { }
+        /** PC komutu yerine getirdi. @param replyTo {@link #command} kimliği */
+        default void onCommandDone(String replyTo) { }
         /** PC'de öne gelen programın sayfası; o programın sayfası yoksa null. */
         default void onPageFocus(String pageId) { }
         /** Yalnız mod oturumunda. changing: geçiş başladı; değilse PC'deki gerçek mod. */
@@ -111,7 +113,11 @@ public final class DeckClient {
         this.screenClass = screenClass;
         this.once = CHARGE_PATH.equals(path);
         this.listener = listener;
+        http = newHttp(pinnedServerCert, crypto).build();
+    }
 
+    /** Pinli PC sertifikası ve uygulamanın istemci kimliğiyle çalışan istemci; süreleri çağıran değiştirebilir. */
+    static OkHttpClient.Builder newHttp(X509Certificate pinnedServerCert, LimelightCryptoProvider crypto) throws Exception {
         X509TrustManager pinned = new X509TrustManager() {
             @Override public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
                 throw new CertificateException("İstemci doğrulaması yapılmaz");
@@ -134,7 +140,7 @@ public final class DeckClient {
         SSLContext tls = SSLContext.getInstance("TLS");
         tls.init(new KeyManager[]{identity}, new TrustManager[]{pinned}, new SecureRandom());
 
-        http = new OkHttpClient.Builder()
+        return new OkHttpClient.Builder()
                 .sslSocketFactory(tls.getSocketFactory(), pinned)
                 // IP adresiyle bağlanılır; ad yerine pinli sertifikanın kendisi doğrulanır
                 .hostnameVerifier((hostname, session) -> {
@@ -148,11 +154,10 @@ public final class DeckClient {
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .pingInterval(20, TimeUnit.SECONDS)
-                .proxy(java.net.Proxy.NO_PROXY)
-                .build();
+                .proxy(java.net.Proxy.NO_PROXY);
     }
 
-    private static String urlOf(String address, String path) {
+    static String urlOf(String address, String path) {
         String host = address.contains(":") && !address.startsWith("[") ? "[" + address + "]" : address;
         return "wss://" + host + ":" + PORT + path;
     }
@@ -292,6 +297,9 @@ public final class DeckClient {
                 case "shortcut.list.result":
                     if (payload != null) listener.onShortcuts(payload);
                     break;
+                case "widget.command.result":
+                    if (replyTo != null) listener.onCommandDone(replyTo);
+                    break;
                 case "session.state":
                     if (payload != null) listener.onSession(payload, replyTo);
                     break;
@@ -313,8 +321,11 @@ public final class DeckClient {
         send("telemetry.subscribe", object("metrics", new org.json.JSONArray(metrics)));
     }
 
-    /** Widget'ın düğmesine basıldı. Ne çalışacağına PC, profildeki kayda bakarak karar verir. */
-    public void command(String widgetId, String command, Double value, boolean confirmed) {
+    /**
+     * Widget'ın düğmesine basıldı. Ne çalışacağına PC, profildeki kayda bakarak karar verir.
+     * @return mesaj kimliği; gönderilemediyse null
+     */
+    public String command(String widgetId, String command, Double value, boolean confirmed) {
         JSONObject p = new JSONObject();
         try {
             p.put("widgetId", widgetId);
@@ -322,7 +333,7 @@ public final class DeckClient {
             if (value != null) p.put("value", value.doubleValue());
             p.put("confirmed", confirmed);
         } catch (JSONException ignored) { }
-        send("widget.command", p);
+        return send("widget.command", p);
     }
 
     public void setMode(String mode) { send("mode.set", object("mode", mode)); }

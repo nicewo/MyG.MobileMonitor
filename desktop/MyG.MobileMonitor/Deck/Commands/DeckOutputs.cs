@@ -10,7 +10,8 @@ namespace MyG.MobileMonitor.Deck.Commands;
 public sealed record DeckOutput(string Id, string Name, AudioOutputKind Kind, bool Selected, bool Hidden = false);
 
 /// <summary>PC'nin ses çıkışları: kısa adlarla liste, varsayılan çıkışı değiştirme ve PC'den gizlenen aygıtlar (<c>deck-outputs.json</c>).</summary>
-public sealed class DeckOutputs(IAudioDevices devices, string file)
+/// <param name="tablet">Sesin Deck tabletine verilmesi; null: sunulmuyor.</param>
+public sealed class DeckOutputs(IAudioDevices devices, string file, IDeckAudio? tablet = null)
 {
     readonly object _gate = new();
     HashSet<string>? _hidden;
@@ -26,8 +27,16 @@ public sealed class DeckOutputs(IAudioDevices devices, string file)
         return all.Select((o, i) => new DeckOutput(o.Id, names[i], o.Kind, o.Id == main, IsHidden(o.Id))).ToList();
     }
 
-    /// <summary>Tabletteki liste. Gizlenen aygıt şu an kullanılıyorsa yine görünür; yoksa sesin nereden çıktığı belli olmazdı.</summary>
-    public IReadOnlyList<DeckOutput> List() => All().Where(o => o.Selected || !o.Hidden).ToList();
+    /// <summary>Tabletteki liste. Gizlenen aygıt şu an kullanılıyorsa yine görünür; yoksa sesin nereden çıktığı belli olmazdı.
+    /// Ses tabletteyken PC çıkışlarının hiçbiri seçili görünmez.</summary>
+    public IReadOnlyList<DeckOutput> List()
+    {
+        bool onTablet = tablet?.DeckActive == true;
+        return All().Where(o => o.Selected || !o.Hidden).Select(o => onTablet ? o with { Selected = false } : o).ToList();
+    }
+
+    /// <summary>Listenin sonundaki "Tablet" satırı; şu an seçilemiyorsa null.</summary>
+    public DeckTabletOutput? Tablet() => tablet?.TabletRow();
 
     /// <summary>Windows'un varsayılan çıkışını değiştirir. Yalnız o an listelenen kimlik kabul edilir.</summary>
     public void Select(string id)

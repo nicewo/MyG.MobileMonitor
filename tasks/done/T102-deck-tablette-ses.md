@@ -17,3 +17,23 @@ Deck modunda görüntü yayını yok, bu yüzden PC sesi tablete gitmiyor. Kulla
 
 Testler: yetki, durum geçişleri, tampon mantığı (saf sınıf), kopma ve geri dönüş.
 Bitti sayılır: `build.ps1` 0 ile çıkar (runner çalıştırır). Gecikme ve gerçek ses: "donanimda dogrulanmadi" yaz.
+
+
+## Result (2026-12-28 07:41, opus)
+Local build: build.ps1 ok
+
+Files changed:
+- **desktop/MyG.MobileMonitor, yeni:** `Audio/DeckAudio.cs`, `Audio/WindowsLoopback.cs`, `Deck/Host/AudioConnection.cs`
+- **desktop/MyG.MobileMonitor, değişen:** `Audio/{AudioHold,AudioSwitchService,SpeakerSilencer,WindowsAudioDevices}.cs`, `Controller.cs`, `Deck/DeckService.cs`, `Deck/Commands/{DeckCommandExecutor,DeckOutputs}.cs`, `Deck/Host/{DeckApiHost,DeckConnection}.cs`, `Deck/Protocol/DeckMessages.cs`, `Deck/Telemetry/{DesktopSources,TelemetryCollector}.cs`
+- **desktop/MyG.MobileMonitor.Tests, yeni:** `DeckTabletAudioTests.cs`
+- **android, yeni:** `deck/{PcAudioService,PcAudioPlayer,PcmBuffer,PcAddresses}.java`, test `deck/PcAudioTest.java`
+- **android, değişen:** `GameLink.java`, `deck/{DeckActivity,DeckCatalog,DeckClient,DeckOutputList,DeckOutputsView,DeckTelemetry,ModeLink}.java`, `AndroidManifest.xml`, `strings.xml`, test `deck/DeckAudioListsTest.java`
+- **docs:** `MYG-MOBILEMONITOR-ARCHITECTURE.md` (7.2), `MYG-MOBILEMONITOR-BACKEND-PLAN.md` (7.3, 7.4)
+Build/Test:
+- `dotnet run --project …/MyG.MobileMonitor.Tests`: 329 test, 0 hata
+- `gradlew compileNonRoot_gameDebugJavaWithJavac`: not run (izin verilmedi)
+- `build.ps1`: not run (izin verilmedi)
+Remaining:
+- Yeni Android testleri (`PcAudioTest`, `DeckAudioListsTest`) hiç çalıştırılmadı. `build.ps1` Android testlerini çalıştırmaz, ayrıca çalıştırılmalı.
+- Gerçek ses, 150 ms altı gecikme, kopunca 3 sn içinde yeniden bağlanma, kablo/Wi-Fi geçişi, aramada susma ve arka planda çalma: donanimda dogrulanmadi.
+- Tablette başka bir oynatıcı kalıcı olarak ses odağını alırsa ses PC'ye geri verilir. Görevde yazmıyordu, benim kararım.

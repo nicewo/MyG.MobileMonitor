@@ -195,9 +195,19 @@ Hedef mimari: `MYG-MOBILEMONITOR-ARCHITECTURE.md`. Bu dosya gerçek kod tabanın
 - **Tuş dizisi:** `Ctrl+K Ctrl+C` (boşlukla, en çok 4).
 - **Uygulama sesleri:** `mixer` widget'ı, `audio.apps` metin ölçümü (JSON: `id, name, volume, muted, level, active, solo`), `set:<uygulama>` / `mute:<uygulama>` / `solo:<uygulama>` komutları. Bütün etkin çıkışların oturumları okunur, program tek satırdır. Oturumu kapanan satır 30 sn durur. Ses çıkaranlar üstte; tablette parmak listedeyken sıra değişmez.
 - **Yalnız bunu duy** (`solo`, satırı basılı tut): diğer oturumlar susturulur, önceki durumları önce `mixer-restore.json`'a yazılır. İkinci basış, isteyen bağlantının kapanması, Deck'in ya da programın kapanması geri verir; çökmede sonraki açılış, o sırada kapalı olan programda yeniden açılışı düzeltir. Kullanıcının bu arada elle değiştirdiği uygulamaya dokunulmaz.
-- **Ses çıkışı:** `outputs` widget'ı, `audio.outputs` metin ölçümü (JSON: `id, name, kind, selected, hidden`), `select:<aygıt kimliği>` komutu. Yalnız o an listelenen kimlik kabul edilir; bütün roller birlikte geçer. PC'deki düzenleyicide gizlenen çıkışlar `deck-outputs.json`'dadır, kullanımdayken yine görünür. "Tablet" satırı Deck'te yoktur (Deck cihazı yayın almaz; T102).
+- **Ses çıkışı:** `outputs` widget'ı, `audio.outputs` metin ölçümü (JSON: `id, name, kind, selected, hidden`), `select:<aygıt kimliği>` komutu. Yalnız o an listelenen kimlik kabul edilir; bütün roller birlikte geçer. PC'deki düzenleyicide gizlenen çıkışlar `deck-outputs.json`'dadır, kullanımdayken yine görünür. "Tablet" satırı 7.4'te.
 - **Eski APK:** bilinmeyen widget türü `DeckWidgetView`'a düşer: adı yazan boş karo, ölçüm istemez.
 - **Telefonda düzenleme:** `CanEditDeck` ister; içerik kopyası üzerinde taşı/sil/ekle, `profile.update` ile kaydedilir, çakışmada PC'deki hal yeniden alınır.
+
+### 7.4 Deck'te PC sesi tablette (`/audio/v1`)
+
+- **Yetenek:** `session.ready` içinde `tabletAudio: true`. Uygulama `audio.tablet` ölçümünü ve `/audio/v1` yolunu yalnız bunu gördüyse kullanır: eski PC bilinmeyen ölçümde aboneliğin tümünü reddeder.
+- **Seçim:** `outputs` widget'ında `widget.command` `tablet`; geri dönüş herhangi bir `select:<aygıt kimliği>`. `audio.tablet` metin ölçümü (JSON: `name, selected, device, deviceName`); tablet dinlerken `audio.outputs` içinde seçili satır yoktur. PC susturulamıyorsa ad "Tablet + PC"dir. Yayın sürerken ölçüm `unavailable`, satır görünmez.
+- **Oturum:** aynı port ve karşılıklı TLS; Deck yetkisi + `CanControlPc`, yoksa 403. PC → tablet ikili mesaj: 1920 bayt = 10 ms, 48 kHz stereo 16 bit PCM. Boş ikili mesaj: ses durdu; sessizlikte paket gitmez. Tablet veri göndermez.
+- **Kapanış:** tablet 1000 ile kapatırsa ses hemen PC'ye döner; kopmada 30 sn beklenir, seçim 10 dakika hatırlanır (mimari 7.2). PC 1008 ile kapatırsa ses artık o tabletin değildir, yeniden bağlanılmaz. Oturum bağlantı sınırına sayılır, `HasClients`'ı etkilemez.
+- **PC:** `AudioSwitchService` (T98 ile aynı durum makinesi, `IDeckAudio`), `WindowsLoopback` yakalama, `AudioConnection` gönderim.
+- **Android:** `PcAudioService` (`mediaPlayback` ön plan servisi, "PC'ye ver" düğmesi, ses odağı, yeniden bağlanma), `PcAudioPlayer` (`AudioTrack`), `PcmBuffer` (30-100 ms hedefli titreşim tamponu; fazlası atılır), `PcAddresses` (yayınla ortak adres kaydı). Aramada susar; tablette başka oynatıcı başlarsa ses PC'ye verilir.
+- Toplam gecikme (hedef 150 ms altı), kopma sonrası 3 sn hedefi ve gerçek ses: donanimda dogrulanmadi.
 
 ## Faz 8 — USB aksesuar (AOA): iptal
 

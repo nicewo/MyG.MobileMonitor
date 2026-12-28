@@ -8,14 +8,25 @@ namespace MyG.MobileMonitor.Audio;
 /// <summary>
 /// Sesin yönü: PC, tablet ya da ikisi. PC'nin hoparlörü tek olduğu için seçim bütün tabletlere ortaktır.
 /// "PC" seçeneğinde tablet kendi çıkışını kısar; ses akışı hiçbir seçenekte kesilmez.
+/// <para>Deck modundaki tablet yayın almaz; sesi ayrı oturumdan dinler (<see cref="IDeckAudio"/>) ve bu, motor kapalıyken de çalışır.
+/// Susturma ve süreler aynıdır. Yayın başlayınca Deck oturumu kapanır, ses yayından gider.</para>
 /// </summary>
 /// <param name="dedicated">"Tablet ses cihazı" seçili ve bağlı: motor yalnız onu yakalar, PC hoparlörünü susturmanın anlamı yoktur.</param>
-public sealed class AudioSwitchService(Func<IDisplayEngine?> engine, SpeakerSilencer silencer, Func<bool> dedicated, TimeProvider? time = null, Action<string>? log = null)
+public sealed class AudioSwitchService(Func<IDisplayEngine?> engine, SpeakerSilencer silencer, Func<bool> dedicated, TimeProvider? time = null, Action<string>? log = null) : IDeckAudio
 {
+    /// <summary>Deck'te ses çıkışı olarak seçilen tablet.</summary>
+    /// <param name="Session">Açık ses oturumu; null: daha bağlanmadı ya da koptu.</param>
+    /// <param name="Leaving">Monitör moduna geçiyor: yayını başlayana kadar seçimi korunur.</param>
+    sealed record DeckListener(string DeviceId, string Name, IDeckAudioSession? Session = null, bool Leaving = false);
+
+    const string TakenByStream = "Ses yayından veriliyor";
+
     readonly AudioHold _hold = new(time ?? TimeProvider.System);
     readonly SemaphoreSlim _gate = new(1, 1);
     volatile IReadOnlySet<string> _streaming = new HashSet<string>();
     volatile IReadOnlyList<SessionAudio> _modes = [];
+    volatile DeckListener? _deck;   // yalnız _gate içinde değişir
+    volatile bool _deckActive;
 
     public event Action? StateChanged;
 
@@ -27,6 +38,7 @@ public sealed class AudioSwitchService(Func<IDisplayEngine?> engine, SpeakerSile
 
     public async Task SetAsync(string deviceId, SessionAudio mode)
     {
+        IDeckAudioSession? closing;
         await _gate.WaitAsync();
         try
         {
@@ -37,19 +49,23 @@ public sealed class AudioSwitchService(Func<IDisplayEngine?> engine, SpeakerSile
             {
                 if (mode != SessionAudio.Tablet) silencer.Release();
                 else if (dedicated()) throw new InvalidOperationException("Tablet ses cihazı seçiliyken PC hoparlörü susturulmaz.");
-                else
-                {
-                    var r = silencer.Enforce();
-                    if (r == SilenceResult.UserUnmuted) r = silencer.Enforce();   // kullanıcı açmıştı, şimdi yeniden istendi
-                    if (r != SilenceResult.Silent) throw new InvalidOperationException("Bu ses çıkışı susturulunca tablete de ses gitmiyor.");
-                }
+                else if (Silence() != SilenceResult.Silent) throw new InvalidOperationException("Bu ses çıkışı susturulunca tablete de ses gitmiyor.");
                 _hold.Set(mode);
                 _modes = Modes();
             });
+            closing = DropDeck();
         }
         finally { _gate.Release(); }
+        if (closing is not null) await closing.CloseAsync(TakenByStream);
         log?.Invoke($"Ses: {mode}.");
         StateChanged?.Invoke();
+    }
+
+    /// <summary>Kullanıcının isteğiyle susturur: daha önce kendisi açmış olsa da.</summary>
+    SilenceResult Silence()
+    {
+        var r = silencer.Enforce();
+        return r == SilenceResult.UserUnmuted ? silencer.Enforce() : r;
     }
 
     IReadOnlyList<SessionAudio> Modes() =>
@@ -58,10 +74,21 @@ public sealed class AudioSwitchService(Func<IDisplayEngine?> engine, SpeakerSile
     /// <summary>Düzenli yoklama (birkaç saniyede bir): kopma süresi, çıkış aygıtı değişimi ve kullanıcının susturmayı kaldırması.</summary>
     public async Task TickAsync()
     {
-        if (engine() is not { } e || !await _gate.WaitAsync(0)) return;   // değişiklik sürüyor
+        var e = engine();
+        if ((e is null && _deck is null) || !await _gate.WaitAsync(0)) return;   // izlenecek bir şey yok ya da değişiklik sürüyor
+        IDeckAudioSession? closing = null;
         try
         {
-            var (alive, streaming) = await ObserveAsync(e);
+            var (alive, streaming) = e is null ? (false, false) : await ObserveAsync(e);
+            if (_deck is { } d)
+            {
+                if (streaming)
+                {
+                    if (!_streaming.Contains(d.DeviceId)) _hold.Set(SessionAudio.Both);   // "yalnız tablet" seçimi başka tabletindi
+                    closing = DropDeck();
+                }
+                else (alive, streaming) = (true, d.Session is not null);
+            }
             await Task.Run(() =>
             {
                 try { Follow(_hold.Update(alive, streaming)); }
@@ -74,11 +101,19 @@ public sealed class AudioSwitchService(Func<IDisplayEngine?> engine, SpeakerSile
                 }
                 _modes = _streaming.Count > 0 ? Modes() : [];
             });
+            if (_deck is { } left && (_hold.AwayFor >= MirrorHold.HoldTime
+                || (left.Leaving && (_hold.Mode != SessionAudio.Tablet || _hold.AwayFor >= AudioHold.Grace))))
+            {
+                DropDeck();
+                _hold.Set(SessionAudio.Both);   // hoparlör yukarıda açıldı
+            }
         }
         finally
         {
+            UpdateDeckActive();
             _gate.Release();
             StateChanged?.Invoke();
+            if (closing is not null) await closing.CloseAsync(TakenByStream);
         }
     }
 
@@ -111,7 +146,7 @@ public sealed class AudioSwitchService(Func<IDisplayEngine?> engine, SpeakerSile
         await _gate.WaitAsync();
         try
         {
-            if (_streaming.Any(id => id != deviceId)) return;
+            if (_deck is not null || _streaming.Any(id => id != deviceId)) return;
             await Task.Run(silencer.Release);
             _hold.Set(SessionAudio.Both);
         }
@@ -119,16 +154,20 @@ public sealed class AudioSwitchService(Func<IDisplayEngine?> engine, SpeakerSile
         StateChanged?.Invoke();
     }
 
-    /// <summary>Paylaşım kapandı ya da motor durdu.</summary>
+    /// <summary>Paylaşım kapandı ya da motor durdu. Deck tabletinin dinlediği ses motora bağlı değildir, sürer.</summary>
     public async Task ResetAsync()
     {
         await _gate.WaitAsync();
         try
         {
-            await Task.Run(silencer.Release);
-            _hold.Set(SessionAudio.Both);
             _streaming = new HashSet<string>();
             _modes = [];
+            if (_deck is not { Leaving: false })
+            {
+                DropDeck();
+                await Task.Run(silencer.Release);
+                _hold.Set(SessionAudio.Both);
+            }
         }
         finally { _gate.Release(); }
         StateChanged?.Invoke();
@@ -138,6 +177,142 @@ public sealed class AudioSwitchService(Func<IDisplayEngine?> engine, SpeakerSile
 
     /// <summary>Program kapanırken: beklemeden geri açar, sonraki susturmaları engeller.</summary>
     public void Shutdown() => silencer.Close();
+
+    // ---- Deck tabletinde ses ----
+
+    public bool DeckActive => _deckActive;
+
+    /// <summary>Seçim var (tablet kopuk olsa da): <see cref="TickAsync"/> motor kapalıyken de çağrılmalı.</summary>
+    public bool NeedsTick => _deck is not null;
+
+    void UpdateDeckActive() => _deckActive = _deck is { Leaving: false } && _hold.AwayFor < AudioHold.Grace;
+
+    /// <returns>Kilit bırakıldıktan sonra kapatılacak oturum.</returns>
+    IDeckAudioSession? DropDeck()
+    {
+        var s = _deck?.Session;
+        _deck = null;
+        UpdateDeckActive();
+        return s;
+    }
+
+    public DeckTabletOutput? TabletRow()
+    {
+        if (_streaming.Count > 0) return null;
+        bool own = dedicated();
+        string Name(bool alone) => own ? "Tablet (yalnız tablet ses cihazı)" : alone ? "Tablet" : "Tablet + PC";
+        return _deckActive && _deck is { } d
+            ? new(Name(_hold.Mode == SessionAudio.Tablet), true, d.DeviceId, d.Name)
+            : new(Name(own || silencer.KnownToSilence() != false), false);
+    }
+
+    public async Task SelectAsync(string deviceId, string deviceName)
+    {
+        IDeckAudioSession? closing = null;
+        SessionAudio mode;
+        await _gate.WaitAsync();
+        try
+        {
+            if (engine() is { } e && (await ObserveAsync(e)).Streaming) throw new InvalidOperationException("Ses şu an yayın alan tablete gidiyor.");
+            mode = await Task.Run(() =>
+            {
+                if (!dedicated() && Silence() == SilenceResult.Silent) return SessionAudio.Tablet;
+                silencer.Release();
+                return SessionAudio.Both;   // PC susturulamıyor: ikisi birden duyar ve listede öyle yazar
+            });
+            _hold.Set(mode);
+            var old = _deck;
+            var kept = old is { Leaving: false } && old.DeviceId == deviceId ? old.Session : null;
+            if (kept is null) closing = old?.Session;
+            _deck = new(deviceId, deviceName, kept);
+            _hold.Update(true, kept is not null);   // tablet hiç bağlanmazsa da süre işler
+            UpdateDeckActive();
+        }
+        finally { _gate.Release(); }
+        if (closing is not null) await closing.CloseAsync("Ses başka tablete geçti");
+        log?.Invoke($"Ses: '{deviceName}' seçildi ({mode}).");
+        StateChanged?.Invoke();
+    }
+
+    public Task ReleaseAsync() => EndDeckAsync(_ => true, "Ses PC'ye verildi");
+
+    /// <summary>Cihaz Deck modundan çıktı ya da kontrol izni kalktı.</summary>
+    /// <param name="toMonitor">Monitör moduna geçiyor: "yalnız tablet" seçimi, yayını başlayana kadar en çok <see cref="AudioHold.Grace"/> korunur.</param>
+    public async Task LeaveDeckAsync(string deviceId, bool toMonitor)
+    {
+        if (!toMonitor || _hold.Mode != SessionAudio.Tablet)
+        {
+            await EndDeckAsync(d => d.DeviceId == deviceId, "Cihaz ayarları değişti");
+            return;
+        }
+        IDeckAudioSession? closing;
+        await _gate.WaitAsync();
+        try
+        {
+            if (_deck is not { } d || d.DeviceId != deviceId) return;
+            closing = d.Session;
+            _deck = d with { Session = null, Leaving = true };
+            _hold.Update(true, false);
+            UpdateDeckActive();
+        }
+        finally { _gate.Release(); }
+        if (closing is not null) await closing.CloseAsync("Cihaz monitör moduna geçti");
+    }
+
+    async Task EndDeckAsync(Func<DeckListener, bool> which, string reason)
+    {
+        IDeckAudioSession? closing;
+        await _gate.WaitAsync();
+        try
+        {
+            if (_deck is not { } d || !which(d)) return;
+            closing = DropDeck();
+            _hold.Set(SessionAudio.Both);
+            await Task.Run(silencer.Release);
+        }
+        finally { _gate.Release(); }
+        if (closing is not null) await closing.CloseAsync(reason);
+        log?.Invoke($"Ses: {reason}.");
+        StateChanged?.Invoke();
+    }
+
+    public async Task<bool> AttachAsync(string deviceId, IDeckAudioSession session)
+    {
+        IDeckAudioSession? closing;
+        await _gate.WaitAsync();
+        try
+        {
+            if (_deck is not { Leaving: false } d || d.DeviceId != deviceId) return false;
+            closing = d.Session;
+            _deck = d with { Session = session };
+            try { await Task.Run(() => Follow(_hold.Update(true, true))); }   // 30 sn'yi geçen kopmadan sonra yeniden susturur
+            catch (InvalidOperationException ex)
+            {
+                _hold.Set(SessionAudio.Both);
+                log?.Invoke($"Ses: {ex.Message}");
+            }
+            UpdateDeckActive();
+        }
+        finally { _gate.Release(); }
+        if (closing is not null) await closing.CloseAsync("Yeni oturum açıldı");
+        StateChanged?.Invoke();
+        return true;
+    }
+
+    public async Task DetachAsync(IDeckAudioSession session, bool ended)
+    {
+        if (ended) { await EndDeckAsync(d => ReferenceEquals(d.Session, session), "Tablet sesi PC'ye verdi"); return; }
+        await _gate.WaitAsync();
+        try
+        {
+            if (_deck is not { } d || !ReferenceEquals(d.Session, session)) return;   // yerine yenisi geçti ya da ses alındı
+            _deck = d with { Session = null };
+            _hold.Update(true, false);
+            UpdateDeckActive();
+        }
+        finally { _gate.Release(); }
+        StateChanged?.Invoke();
+    }
 }
 
 /// <summary>Tabletten gelen tek isteği ekran ve ses servislerine dağıtır.</summary>

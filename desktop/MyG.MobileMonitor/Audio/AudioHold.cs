@@ -15,6 +15,9 @@ public sealed class AudioHold(TimeProvider time)
 
     public SessionAudio Mode { get; private set; } = SessionAudio.Both;
 
+    /// <summary>Son dinleyen tablet ne kadardır yok; dinleyen varsa sıfır.</summary>
+    public TimeSpan AwayFor => _gone is { } g ? time.GetUtcNow() - g : TimeSpan.Zero;
+
     public void Set(SessionAudio mode)
     {
         Mode = mode;

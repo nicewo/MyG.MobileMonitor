@@ -115,7 +115,7 @@ public final class ModeLink implements DeckClient.Listener {
 
     /** Yayın mod değişimi yüzünden kapanıyor: "bağlantı koptu" uyarısı gösterilmez. */
     public static boolean isLeavingMonitor() { return leavingMonitor; }
-    public static void monitorStarted(Activity a) { leavingMonitor = false; attach(a); }
+    public static void monitorStarted(Activity a) { leavingMonitor = false; PcAudioService.stopForMonitor(); attach(a); }
 
     // ---- Yayının ekranı ve sesi ----
 
@@ -183,7 +183,7 @@ public final class ModeLink implements DeckClient.Listener {
         inTransition = false;
         boolean open = changed ? !own || openAfter : closedScreen;   // geçiş olmadıysa kapattığımız ekranı geri aç
         requested = null;
-        if (MONITOR.equals(target)) leavingMonitor = false;
+        if (MONITOR.equals(target)) { leavingMonitor = false; PcAudioService.stopForMonitor(); }
         if (changed) closeScreen();
         closedScreen = false;
         listener.onModeChanged(target, open);

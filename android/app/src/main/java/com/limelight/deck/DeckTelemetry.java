@@ -36,6 +36,11 @@ public final class DeckTelemetry {
     private final Map<String, Metric> metrics = new HashMap<>();
     private boolean offline;
 
+    /** Yalnız {@code session.ready} içinde {@code tabletAudio} geldiyse istenir: eski PC bilinmeyen ölçümde aboneliğin tümünü reddeder. */
+    static final String TABLET_AUDIO = "audio.tablet";
+    /** PC'nin bu cihaza verdiği kimlik; bağlanmadan önce boş. */
+    String deviceId = "";
+
     /** Bağlantı yok; bu durumda "unavailable", PC'de kaynak bulunmadığı anlamına gelmez. */
     public boolean offline() { return offline; }
 
@@ -100,7 +105,7 @@ public final class DeckTelemetry {
             case "volume": l.add("audio.volume"); l.add("audio.muted"); break;
             case "mic": l.add("mic.muted"); break;
             case "mixer": l.add("audio.apps"); break;
-            case "outputs": l.add("audio.outputs"); break;
+            case "outputs": l.add("audio.outputs"); l.add(TABLET_AUDIO); break;
             case "brightness": l.add("display.brightness"); break;
             case "media": l.add("media.playing"); l.add("media.title"); l.add("media.artist"); l.add("media.position"); l.add("media.duration"); break;
             default: break;

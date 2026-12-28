@@ -123,6 +123,33 @@ public class DeckAudioListsTest {
         assertEquals("hp artık bağlı değil · ses şimdi: tv", o.notice(12));
     }
 
+    private static String tablet(String name, String device) {
+        return "{\"name\":\"" + name + "\",\"selected\":" + (device != null) + (device == null ? "" : ",\"device\":\"" + device + "\",\"deviceName\":\"Salon\"") + "}";
+    }
+
+    @Test public void tabletRowFollowsPc() {
+        DeckOutputList o = new DeckOutputList();
+        o.update(outs("hp", "hp"), "", "ben", 0);         // eski PC: satır yok
+        assertEquals(1, o.items().size());
+        o.update(outs("hp", "hp"), tablet("Tablet", null), "ben", 1);
+        assertEquals("Tablet", o.items().get(1).name);
+        assertFalse(o.items().get(1).selected);
+        o.select(DeckOutputList.TABLET, 2);
+        o.update(outs(null, "hp"), tablet("Tablet + PC", "ben"), "ben", 3);
+        assertNull(o.pending(4));
+        assertEquals("Tablet + PC", o.items().get(1).name);
+        assertTrue(o.items().get(1).selected);
+        o.update(outs(null, "hp"), tablet("Tablet", "diger"), "ben", 5);
+        assertEquals("Tablet · Salon", o.items().get(1).name);
+        assertFalse(o.items().get(1).selected);
+        o.update(outs(null, "hp"), tablet("Tablet", "ben"), "ben", 6);
+        o.update(outs("hp", "hp"), "", "ben", 7);         // yayın başladı: cihaz kaybolmuş sayılmaz
+        assertEquals(1, o.items().size());
+        assertNull(o.notice(8));
+        o.update("", tablet("Tablet", null), "ben", 9);
+        assertTrue(o.items().isEmpty());
+    }
+
     // ---- Ölçüler ve yön ----
 
     @Test public void rowsScrollWithinLimits() {

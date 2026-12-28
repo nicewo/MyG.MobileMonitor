@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -15,7 +14,6 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -25,6 +23,7 @@ import android.widget.Toast;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.deck.ModeLink;
+import com.limelight.deck.PcAddresses;
 import com.limelight.deck.SessionState;
 import com.limelight.nvstream.http.ComputerDetails;
 import com.limelight.nvstream.http.LimelightCryptoProvider;
@@ -61,8 +60,8 @@ final class GameLink {
     private static final long POLL_MS = 500;
     private static final long CONNECT_MS = 10_000;
     private static final int PROBE_MS = 1_000, MDNS_QUERY_MS = 1_000;
-    private static final int MAX_ADDRESSES = 8;
-    private static final String PREFS = "myg_link", USB_STATE = "android.hardware.usb.action.USB_STATE";
+    private static final int MAX_ADDRESSES = PcAddresses.MAX;
+    private static final String USB_STATE = "android.hardware.usb.action.USB_STATE";
 
     private final Game game;
     private final PreferenceConfiguration prefs;
@@ -74,7 +73,6 @@ final class GameLink {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ScheduledExecutorService poller = Executors.newSingleThreadScheduledExecutor();
     private final ConnectivityManager network;
-    private final SharedPreferences store;
     private final FrameLayout overlay;
     private final TextView overlayText;
 
@@ -114,9 +112,7 @@ final class GameLink {
         this.cert = cert;
         crypto = PlatformBinding.getCryptoProvider(game);
         roaming = new LinkRoaming(prefs.returnToCable);
-        store = game.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        String saved = pcUuid == null ? "" : store.getString(pcUuid, "");
-        reported = saved.isEmpty() ? Collections.<String>emptyList() : Arrays.asList(saved.split(","));
+        reported = PcAddresses.load(game, pcUuid);
         others.add(address);
 
         overlayText = new TextView(game);
@@ -274,7 +270,7 @@ final class GameLink {
         List<String> a = s.addresses.size() > MAX_ADDRESSES ? s.addresses.subList(0, MAX_ADDRESSES) : s.addresses;
         if (a.isEmpty() || a.equals(reported)) return;
         reported = a;
-        if (pcUuid != null) store.edit().putString(pcUuid, TextUtils.join(",", a)).apply();
+        PcAddresses.save(game, pcUuid, a);
     }
 
     // ---- Geçiş ----

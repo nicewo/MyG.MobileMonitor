@@ -22,6 +22,8 @@ public interface IDeckCommandExecutor
 public sealed record DeckCommand(string Action, double? Value = null, string? Target = null)
 {
     public const string SetVolume = "volume.set", ToggleMic = "mic.toggle", SetBrightness = "brightness.set", PasteClip = "clipboard.paste", MixerSet = "mixer.set", MixerMute = "mixer.mute", MixerSolo = "mixer.solo", SelectOutput = "output.select";
+    /// <summary>Sesi komutu gönderen tablete verir; cihazı bildiği için bunu <see cref="Host.DeckConnection"/> çalıştırır.</summary>
+    public const string SelectTablet = "output.tablet";
 
     /// <summary>Karıştırıcı düğmesi hangi uygulama için: <c>set:chrome</c>, <c>mute:chrome</c>, <c>solo:chrome</c>.</summary>
     static readonly System.Text.RegularExpressions.Regex MixerCommand = new(@"^(set|mute|solo):([\w .()+-]{1,64})\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -48,6 +50,7 @@ public sealed record DeckCommand(string Action, double? Value = null, string? Ta
         if (w.Type == DeckWidgetTypes.Outputs && OutputCommand.Match(command) is { Success: true } o) return new(SelectOutput, null, o.Groups[1].Value);
         return (w.Type, command) switch
         {
+            (DeckWidgetTypes.Outputs, "tablet") => new(SelectTablet),
             (DeckWidgetTypes.Action, "run") when w.Action is not null => new(w.Action),
             (DeckWidgetTypes.Media, "previous" or "playPause" or "next") => new("media." + command),
             (DeckWidgetTypes.Volume, "set") when level is not null => new(SetVolume, level),

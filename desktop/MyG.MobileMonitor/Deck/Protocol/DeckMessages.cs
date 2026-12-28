@@ -62,8 +62,9 @@ public static class DeckErrorCodes
 /// <summary>İstemcinin ilk mesajı. Desteklediği en yüksek protokol sürümünü ve ekran sınıfını bildirir.</summary>
 public sealed record SessionHello(int ProtocolVersion, string AppVersion, DeckScreenClass ScreenClass);
 
-/// <summary>Kimlik doğrulandıktan sonra sunucunun yanıtı. Kimlik ve yetkiler PC'deki kayıttan gelir.</summary>
-public sealed record SessionReady(int ProtocolVersion, string DeviceId, string DeviceName, bool CanEditDeck, string ProfileId, long ProfileRevision, bool CanControlPc = false);
+/// <summary>Kimlik doğrulandıktan sonra sunucunun yanıtı. Kimlik ve yetkiler PC'deki kayıttan gelir.
+/// <see cref="TabletAudio"/>: PC, <c>audio.tablet</c> ölçümünü ve <c>/audio/v1</c> yolunu tanır; tablet ikisini de yalnız bunu gördüyse kullanır.</summary>
+public sealed record SessionReady(int ProtocolVersion, string DeviceId, string DeviceName, bool CanEditDeck, string ProfileId, long ProfileRevision, bool CanControlPc = false, bool TabletAudio = false);
 
 public sealed record SessionClose(string Reason);
 

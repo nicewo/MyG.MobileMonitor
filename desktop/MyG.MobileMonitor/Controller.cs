@@ -31,9 +31,9 @@ public sealed class Controller
     /// <summary>Yayın sürerken Genişlet / Yinele geçişi.</summary>
     readonly ScreenSwitchService _screens;
 
-    /// <summary>Yayın sürerken sesin yönü: PC, tablet ya da ikisi.</summary>
+    /// <summary>Sesin yönü: PC, tablet ya da ikisi (yayında ve Deck'te).</summary>
     readonly AudioSwitchService _audio;
-    readonly IAudioDevices _audioDevices = new WindowsAudioDevices();
+    readonly WindowsAudioDevices _audioDevices = new();
     readonly System.Threading.Timer _audioRetry;
 
     public Controller()
@@ -42,12 +42,21 @@ public sealed class Controller
         _screens.Switched += () => _ = RefreshDevicesAsync();
         _audio = new AudioSwitchService(() => State == EngineState.Running ? _api : null, SpeakerSilencer.CreateDefault(_audioDevices, s => Deck?.Log(s)),
             () => FindTabletAudioDevice() is not null, log: s => Deck?.Log(s));
-        Deck = new DeckService(Inventory.Store, ChangeModeFromDeviceAsync, new SessionControl(_screens, _audio, AddNetwork));
+        Deck = new DeckService(Inventory.Store, ChangeModeFromDeviceAsync, new SessionControl(_screens, _audio, AddNetwork),
+            _audio, new LoopbackCapture(_audioDevices, () => FindTabletAudioDevice()?.Id));
         Deck.Changed += () => { _ = RefreshDevicesAsync(); StateChanged?.Invoke(); };
         // Susturulan aygıt o an takılı değilse (çekilen kulaklık) geri takılınca açılır
-        _audioRetry = new(_ => RestorePendingAudio(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+        _audioRetry = new(_ => { RestorePendingAudio(); _ = TickDeckAudioAsync(); }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
         AppDomain.CurrentDomain.UnhandledException += (_, _) => RestoreAudio();
         AppDomain.CurrentDomain.ProcessExit += (_, _) => RestoreAudio();
+    }
+
+    /// <summary>Deck tabletinin dinlediği ses motor kapalıyken de izlenir; motor yoklaması zaten sürüyorsa bu çağrı boşa düşer.</summary>
+    async Task TickDeckAudioAsync()
+    {
+        if (!_audio.NeedsTick) return;
+        try { await _audio.TickAsync(); }
+        catch (Exception ex) { Deck.Log($"Ses: {ex.Message}"); }
     }
 
     void RestorePendingAudio()
@@ -118,7 +127,7 @@ public sealed class Controller
     /// Güncelleme kimseyi bölmeden kurulabilir mi: yayın yok, uygulaması açık tablet yok. Deck'i hep açık tutan sabit
     /// tablet için gece (03-06) yalnız Deck bağlıyken de kurulur; tablet birkaç saniyede kendisi yeniden bağlanır.
     /// </summary>
-    public bool CanUpdateQuietly(DateTime now) => !_screens.IsMirrored && CanUpdateQuietly(_lastEntries.Any(e => e.Device.Connected), Deck.HasClients, now.Hour is >= 3 and < 6);
+    public bool CanUpdateQuietly(DateTime now) => !_screens.IsMirrored && !_audio.DeckActive && CanUpdateQuietly(_lastEntries.Any(e => e.Device.Connected), Deck.HasClients, now.Hour is >= 3 and < 6);
     public static bool CanUpdateQuietly(bool streaming, bool tabletOpen, bool night) => !streaming && (!tabletOpen || night);
 
     /// <param name="resumeSharing">Sessiz güncellemeden önce paylaşım açıktı; ayar kapalı olsa da yeniden başlat.</param>
@@ -331,6 +340,11 @@ public sealed class Controller
         {
             try { await _audio.EndAsync(uuid); } catch { }   // olmazsa yoklama yeniden dener
             try { await _screens.EndAsync(uuid); } catch { }
+        }
+        if (now != DeviceMode.Deck || Inventory.Store.Get(uuid)?.CanControlPc != true)
+        {
+            try { await _audio.LeaveDeckAsync(uuid, toMonitor: now == DeviceMode.Monitor); }
+            catch (Exception ex) { Deck.Log($"Ses: {ex.Message}"); }
         }
         if (Inventory.Store.Get(uuid) is null) await Deck.CloseDeviceAsync(uuid, "Eşleşme kaldırıldı");
         else if (now == DeviceMode.None) await Deck.CloseSessionsAsync(uuid, "Cihaz artık kullanılmıyor");

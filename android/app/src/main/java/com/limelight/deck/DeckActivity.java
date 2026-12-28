@@ -86,7 +86,9 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     private View dimmer;
     private boolean dimmed, wakingTouch, swipeBlocked;
     private GestureDetector swipe;
-    private boolean connected, canControl;
+    private static final int REQUEST_NOTIFICATIONS = 48;
+    private boolean connected, canControl, tabletAudio;
+    private String tabletRequest;             // yanıtı beklenen "sesi bu cihaza ver" komutu
     private long errorUntil;
     /** Saat, geri sayım ve kronometre PC'den bağımsız ilerler. */
     private final Runnable ticker = new Runnable() {
@@ -296,6 +298,9 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         canEdit = ready != null && ready.optBoolean("canEditDeck");
         focusedPage = null;
         canControl = ready != null && ready.optBoolean("canControlPc");
+        tabletAudio = ready != null && ready.optBoolean("tabletAudio");
+        telemetry.deviceId = ready == null ? "" : ready.optString("deviceId");
+        tabletRequest = null;
         showStatus();
     }
 
@@ -327,7 +332,30 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     }
 
     private void sendCommand(String widgetId, String command, Double value, boolean confirmed) {
-        if (mayControl()) client.command(widgetId, command, value, confirmed);
+        if (!mayControl()) return;
+        String id = client.command(widgetId, command, value, confirmed);
+        if (DeckOutputList.TABLET.equals(command)) tabletRequest = id;
+        else if (command != null && command.startsWith("select:")) tabletRequest = null;   // yanıt beklenirken vazgeçildi
+    }
+
+    // ---- PC sesi bu cihazda ----
+
+    /** PC sesi bu cihaza verdi. Servis uygulama öndeyken başlatılmalı; arka plana geçildiyse PC sesi 30 sn'de geri alır. */
+    @Override public void onCommandDone(String replyTo) {
+        if (!replyTo.equals(tabletRequest)) return;
+        tabletRequest = null;
+        if (!PcAudioService.start(this, uuid, getIntent().getStringExtra(EXTRA_ADDRESS), getIntent().getStringExtra(EXTRA_CERT))) {
+            showError("Ses bu cihazda başlatılamadı");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);   // reddedilirse ses yine çalar
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQUEST_NOTIFICATIONS) PcAudioService.refreshNotification();
     }
 
     private void alarm() {
@@ -528,7 +556,9 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             scroll.post(this::fitGrid);
         }
         if (client != null && !fromCache) {
-            client.subscribe(DeckTelemetry.metricsForPage(page));   // yalnız görünen sayfa
+            List<String> metrics = new ArrayList<>(DeckTelemetry.metricsForPage(page));   // yalnız görünen sayfa
+            if (!tabletAudio) metrics.remove(DeckTelemetry.TABLET_AUDIO);
+            client.subscribe(metrics);
             if (clipboardWanted || hadClipboard) client.subscribeClipboard(clipboardWanted);
         }
     }

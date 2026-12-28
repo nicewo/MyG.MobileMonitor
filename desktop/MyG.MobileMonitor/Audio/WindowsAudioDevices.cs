@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace MyG.MobileMonitor.Audio;
 
 /// <summary>Windows Core Audio. Her çağrı kendi COM nesnelerini açıp bırakır; hangi iş parçacığından çağrıldığı fark etmez.</summary>
-public sealed class WindowsAudioDevices : IAudioDevices
+public sealed partial class WindowsAudioDevices : IAudioDevices
 {
     const int Render = 0, Active = 1, Roles = 3, ClsCtxAll = 23;
     const int StreamLoopback = 0x20000, BufferSilent = 2;

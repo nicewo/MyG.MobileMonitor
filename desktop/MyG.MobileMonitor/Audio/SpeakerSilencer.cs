@@ -53,6 +53,17 @@ public sealed class SpeakerSilencer(IAudioDevices devices, string file, Action<s
         }
     }
 
+    /// <summary><see cref="CanSilence"/>'ın bilinen sonucu; ölçüm yapmaz, sesi kesmez. null: bu aygıt daha ölçülmedi.</summary>
+    public bool? KnownToSilence()
+    {
+        lock (_gate)
+        {
+            if (_closed || devices.GetDefaultId() is not { } id) return false;
+            if (_heldDevice is not null || State.CapturedWhileMuted.Contains(id) || devices.GetOutputs().Any(o => o.IsSilent)) return true;
+            return _silentLoopback.Contains(id) || _probes.Any(p => p.Key.Id == id && p.Value >= MaxProbes) ? false : null;
+        }
+    }
+
     /// <summary>Varsayılan çıkışı susturur; tablet dinlediği sürece düzenli çağrılır ve değişen aygıtı izler.</summary>
     public SilenceResult Enforce()
     {

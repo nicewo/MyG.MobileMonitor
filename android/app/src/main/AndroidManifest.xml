@@ -9,6 +9,8 @@
     <!-- Uygulama arka plandayken şarj gücünü PC'ye bildiren servis (ChargeLinkService) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Deck modunda PC sesini çalan servis (PcAudioService) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REORDER_TASKS" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -243,6 +245,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Sends battery charge readings of this device to the paired PC of the user over the local network" />
         </service>
+        <service
+            android:name=".deck.PcAudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <receiver
             android:name=".deck.ChargeBootReceiver"
             android:exported="false">

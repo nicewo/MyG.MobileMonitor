@@ -6,7 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.os.SystemClock;
 
-/** PC'nin ses çıkışları; dokununca Windows'un varsayılan çıkışı değişir. "Tablet" satırı burada yoktur: Deck açıkken tablet yayın almaz. */
+/** PC'nin ses çıkışları; dokununca Windows'un varsayılan çıkışı değişir. "Tablet" satırı PC sesini bu cihazda çalar ({@link PcAudioService}). */
 @SuppressLint("ViewConstructor")
 final class DeckOutputsView extends DeckListTile {
     private final DeckTelemetry data;
@@ -20,7 +20,7 @@ final class DeckOutputsView extends DeckListTile {
     @Override void refresh() {
         long now = SystemClock.uptimeMillis();
         String before = outputs.notice(now);
-        outputs.update(data.get("audio.outputs").text, now);
+        outputs.update(data.get("audio.outputs").text, data.get(DeckTelemetry.TABLET_AUDIO).text, data.deviceId, now);
         String after = outputs.notice(now);
         if (after != null && !after.equals(before)) postInvalidateDelayed(DeckOutputList.NOTICE_MS + 50);
     }
@@ -36,15 +36,17 @@ final class DeckOutputsView extends DeckListTile {
 
     @Override void onTap(String id, float x, float y) {
         tick();
-        for (DeckOutputList.Output o : outputs.items()) if (o.id.equals(id) && o.selected) return;
+        boolean tablet = DeckOutputList.TABLET.equals(id);
+        // Tablet seçili ama servis kapanmışsa (uygulama öldü) dokunmak sesi yeniden başlatır
+        for (DeckOutputList.Output o : outputs.items()) if (o.id.equals(id) && o.selected && (!tablet || PcAudioService.isRunning())) return;
         outputs.select(id, SystemClock.uptimeMillis());
-        host.command(widgetId, "select:" + id, null);
+        host.command(widgetId, tablet ? DeckOutputList.TABLET : "select:" + id, null);
         postInvalidateDelayed(DeckOutputList.PENDING_MS + 50);   // PC geçiremediyse yazı kalksın
     }
 
     private static String kindIcon(String kind) {
         switch (kind) {
-            case "headphones": case "bluetooth": return kind;
+            case "headphones": case "bluetooth": case DeckOutputList.TABLET: return kind;
             case "hdmi": return "win.desktop";
             default: return "outputs";
         }
