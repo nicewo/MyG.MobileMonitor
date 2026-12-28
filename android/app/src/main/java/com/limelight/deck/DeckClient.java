@@ -47,6 +47,7 @@ public final class DeckClient {
     public static final int PORT = 48020;
     public static final int PROTOCOL_VERSION = 1;
     public static final String DECK_PATH = "/deck/v1", MODE_PATH = "/mode/v1", CHARGE_PATH = "/charge/v1", AUDIO_PATH = "/audio/v1";
+    static final String CONNECTING = "Bağlanıyor…";
     private static final long PING_MS = 30_000;
     private static final long[] BACKOFF_MS = {2_000, 5_000, 10_000, 30_000};
 
@@ -201,7 +202,7 @@ public final class DeckClient {
 
     private void open() {
         if (!running) return;
-        listener.onStatus("Bağlanıyor…", false);
+        listener.onStatus(CONNECTING, false);
         socket = http.newWebSocket(new Request.Builder().url(url).build(), new WebSocketListener() {
             @Override public void onOpen(WebSocket ws, Response response) {
                 main.post(() -> {

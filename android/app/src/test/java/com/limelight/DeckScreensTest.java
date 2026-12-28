@@ -204,11 +204,16 @@ public class DeckScreensTest {
 
     @Test public void tilesCanBeMovedAndDeletedOnPhone() throws Exception {
         DeckActivity a = deck();
-        tab(a, "Düzenle");                                                // izin yok: açıklanır, düzenleme açılmaz
-        assertEquals(0, texts(a, "Kaydet"));
+        openMenu(a);
+        assertEquals(0, texts(a, "Deck'i düzenle"));                      // izin yok: öğe görünmez
+        a.onBackPressed();
         a.onReady(new JSONObject().put("canControlPc", true).put("canEditDeck", true));
-        tab(a, "Düzenle");
-        assertEquals(1, texts(a, "Kaydet"));
+        openMenu(a);
+        shot(a, "deck-menu");
+        tab(a, "Deck'i düzenle");
+        assertEquals(1, texts(a, "Bitti"));
+        assertEquals(1, texts(a, "Vazgeç"));
+        assertTrue(bar(a).isShown());
         shot(a, "deck-duzenleme");
         DeckGridLayout g = all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0);
         View mic = g.getChildAt(6), desktop = g.getChildAt(7);
@@ -228,6 +233,76 @@ public class DeckScreensTest {
         a.onBackPressed();                                                // vazgeç: eski hal
         assertFalse(a.isFinishing());
         assertEquals(14, all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0).getChildCount());
+    }
+
+    private static void openMenu(DeckActivity a) {
+        a.getWindow().getDecorView().findViewWithTag("deck-menu").performClick();
+        idle(300);
+    }
+
+    private static View bar(DeckActivity a) { return (View) a.getWindow().getDecorView().findViewWithTag("deck-menu").getParent(); }
+    private static void idle(long ms) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms)); }
+
+    private static void tapAt(DeckActivity a, float x, float y) {
+        long t = android.os.SystemClock.uptimeMillis();
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, x, y, 0));
+        a.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 50, android.view.MotionEvent.ACTION_UP, x, y, 0));
+        idle(300);
+    }
+
+    private static int[] gridBounds(DeckActivity a) {
+        View g = all(a.getWindow().getDecorView(), DeckGridLayout.class).get(0);
+        int[] at = new int[2];
+        g.getLocationInWindow(at);
+        return new int[]{at[0], at[1], g.getWidth(), g.getHeight()};
+    }
+
+    @Test public void barHidesOverTilesAndHandleBringsItBack() throws Exception {
+        DeckActivity a = deck();
+        assertTrue(bar(a).isShown());
+        int[] before = gridBounds(a);
+        shot(a, "deck-cubuk-acik");
+        idle(3_500);
+        assertFalse(bar(a).isShown());
+        assertArrayEquals(before, gridBounds(a));                         // ızgara yerinden oynamaz
+        assertEquals(1, texts(a, "Menü için buraya dokun"));
+        shot(a, "deck-cubuk-gizli");
+        int w = a.getWindow().getDecorView().getWidth();
+        assertEquals(w, 2 * before[0] + before[2]);                       // sağ ve sol boşluk eşit
+        tapAt(a, w / 2f, 10);
+        assertTrue(bar(a).isShown());
+        assertArrayEquals(before, gridBounds(a));
+        tapAt(a, w / 2f, 1_500);                                          // dışına ilk dokunuş yalnız kapatır
+        assertFalse(bar(a).isShown());
+    }
+
+    @Test public void lostConnectionShowsBadgeUntilConnected() throws Exception {
+        DeckActivity a = deck();
+        idle(3_500);
+        View root = a.getWindow().getDecorView();
+        assertNull(root.findViewWithTag("deck-offline"));
+        int[] before = gridBounds(a);
+        a.onStatus("PC'ye ulaşılamadı · 2 sn sonra yeniden denenecek", false);
+        idle(100);
+        assertTrue(root.findViewWithTag("deck-offline").isShown());
+        assertArrayEquals(before, gridBounds(a));
+        shot(a, "deck-kopuk");
+        a.onStatus("Bağlı", true);
+        assertNull(root.findViewWithTag("deck-offline"));
+    }
+
+    @Test public void pinnedBarTakesItsOwnSpace() throws Exception {
+        DeckActivity a = deck();
+        openMenu(a);
+        tab(a, "Üst çubuk: Gizle");
+        idle(10_000);
+        assertTrue(bar(a).isShown());
+        assertTrue(gridBounds(a)[1] >= bar(a).getHeight());
+        assertFits(a, 0.95f);
+        shot(a, "deck-cubuk-sabit");
+        openMenu(a);
+        tab(a, "Üst çubuk: Sabit");
+        assertFalse(bar(a).isShown());
     }
 
     private static int texts(DeckActivity a, String s) { int n = 0; for (TextView t : all(a.getWindow().getDecorView(), TextView.class)) if (s.contentEquals(t.getText())) n++; return n; }

@@ -119,8 +119,11 @@ Android ana ekranı mevcut streaming ekranından ayrılmalıdır. `PcView` ve st
 - Otomatik başlatma anahtarı yalnızca paired ve doğrulanmış cihazda.
 
 ### Deck
-- Üst bar: bilgisayar, bağlantı, profil.
-- Sayfa sekmeleri: Sistem, Performans, Kısayollar, Medya, Özel.
+- Karolar tüm ekranı kullanır; sistem çubukları gizli. Kenar boşluğu 8 dp, çentik varsa çentik kadar.
+- Üst çubuk (44 dp, `myg_card`) gizlidir ve karoların üstüne 160 ms'de iner; ızgara yer değiştirmez. Solda PC adı ve bağlantı, ortada sekmeler, sağda dişli menüsü. Göstergeye dokununca ya da üst kenardan çekince açılır; 4 sn dokunulmayınca, sayfa seçilince (1 sn) ya da dışına dokununca kapanır. Dışına ilk dokunuş karoyu çalıştırmaz. Karar `DeckBar` sınıfındadır.
+- Gösterge: üst ortada sayfa noktaları (4 dp, etkin sayfa mavi 14 dp), üst 10 dp içinde; dokunma alanı en az 72 x 24 dp.
+- Göstergenin solunda yalnız bağlantı yokken turuncu/kırmızı rozet, sağında program sayfası önerisi. Hatalar altında 5 sn görünür.
+- "Üst çubuk: Sabit" seçiliyken ve düzenlerken çubuk ızgarayı küçültüp kalır.
 - Widget kartları responsive grid.
 - Sayısal metrikler büyük ve okunaklı; birimler küçük.
 - Grafikler sade, grid çizgileri düşük kontrastlı ve legend açık.

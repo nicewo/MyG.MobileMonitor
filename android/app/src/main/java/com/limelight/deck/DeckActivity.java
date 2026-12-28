@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
 import android.os.Build;
@@ -26,6 +27,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -64,8 +66,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     public static final String EXTRA_UUID = "uuid", EXTRA_NAME = "name", EXTRA_ADDRESS = "address", EXTRA_CERT = "serverCert";
 
     private DeckClient client;
-    private TextView status;
-    private LinearLayout content, root, head;
+    private LinearLayout content, root;
     private ScrollView scroll;
     private DeckGridLayout grid;
     private String uuid;
@@ -74,7 +75,21 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     private final DeckShortcuts shortcuts = new DeckShortcuts();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String pageId;
-    private View tabRow;
+
+    // Karoların üstündeki katman: gösterge ve rozetler, üst çubuk, menü, kısa bildirim
+    private static final int BAR_DP = 44, SIDE_DP = 8, TOP_DP = 12, EDGE_DP = 16, HINT_LAUNCHES = 3;
+    private static final String PREF_BAR = "list_deck_bar", PREF_HINTS = "deck_bar_hint_count";
+    private final DeckBar bar = new DeckBar();
+    private LinearLayout handleRow, handleLeft, handleRight, barView, menuItems;
+    private DeckDotsView dots;
+    private ScrollView menu;
+    private TextView note;
+    private boolean barShown, barFixed, hintPending;
+    private int cutLeft, cutTop, cutRight, cutBottom;
+    private float downX, downY;
+    private String statusText = "Hazırlanıyor…";
+    private boolean connecting = true;
+
     private boolean canEdit, windowFocused = true;
     private String followMode = DeckPageFollow.SUGGEST;
     private final DeckPageFollow follow = new DeckPageFollow();
@@ -86,19 +101,21 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     private long lastTouch = SystemClock.uptimeMillis();
     private long dimAfterMs;
     private View dimmer;
-    private boolean dimmed, wakingTouch, swipeBlocked;
+    private boolean dimmed, swipeBlocked;
     private GestureDetector swipe;
     private static final int REQUEST_NOTIFICATIONS = 48;
     private boolean connected, canControl, tabletAudio;
     private String tabletRequest;             // yanıtı beklenen "sesi bu cihaza ver" komutu
-    private long errorUntil;
+    private long noteUntil;
     /** Saat, geri sayım ve kronometre PC'den bağımsız ilerler. */
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
             if (DeckTimerView.takeFinished()) { wake(); alarm(); }
             if (dimAfterMs > 0 && !dimmed && SystemClock.uptimeMillis() - lastTouch > dimAfterMs) setDimmed(true);
             for (View v : widgetViews) if (v instanceof DeckTimerView || v instanceof DeckClockView) v.invalidate();
-            if (errorUntil != 0 && SystemClock.uptimeMillis() > errorUntil) { errorUntil = 0; showStatus(); }
+            if (noteUntil != 0 && SystemClock.uptimeMillis() > noteUntil) hideNote();
+            bar.tick(SystemClock.uptimeMillis());
+            syncBar();
             tickFollow();
             handler.postDelayed(this, 250);
         }
@@ -122,43 +139,14 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         scroll.setBackgroundColor(color(R.color.myg_bg));
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(12);
-        root.setPadding(pad, pad, pad, pad);
         scroll.addView(root);
-
-        TextView title = text(getIntent().getStringExtra(EXTRA_NAME) + " · Deck", 16, R.color.myg_text);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(title);
-        root.addView(head);
         ModeLink.attach(this);
-        status = text("Hazırlanıyor…", 13, R.color.myg_subtext);
-        status.setPadding(dp(12), 0, 0, 0);
-        status.setMaxLines(2);   // yatayda başlık satırı büyüyüp yerleşimi kaydırmasın
-        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        head.addView(status, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        if (ModeLink.available()) {
-            TextView toMonitor = text("Monitöre geç", 13, R.color.myg_text);
-            toMonitor.setGravity(Gravity.CENTER);
-            toMonitor.setMinHeight(dp(40));
-            toMonitor.setPadding(dp(14), 0, dp(14), 0);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(10));
-            bg.setColor(color(R.color.myg_surface_elevated));
-            toMonitor.setBackground(bg);
-            toMonitor.setOnClickListener(v -> {
-                if (ModeLink.available()) { ModeLink.switchTo(ModeLink.MONITOR); toMonitor.setText("Geçiliyor…"); toMonitor.setEnabled(false); }
-                else showError("PC'ye bağlı değil");
-                handler.postDelayed(() -> { toMonitor.setText("Monitöre geç"); toMonitor.setEnabled(true); }, 10_000);
-            });
-            head.addView(toMonitor);
-        }
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content);
         FrameLayout frame = new FrameLayout(this);
         frame.addView(scroll);
+        buildOverlay(frame);
         dimmer = new View(this);
         dimmer.setBackgroundColor(0xB0000000);
         dimmer.setVisibility(View.GONE);
@@ -174,11 +162,26 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         // Çentik/kamera deliği: zemin altına kadar uzanır, yalnız içerik kaydırılır
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) scroll.setOnApplyWindowInsetsListener((v, insets) -> {
             DisplayCutout cut = insets.getDisplayCutout();
-            if (cut == null) root.setPadding(pad, pad, pad, pad);
-            else root.setPadding(pad + cut.getSafeInsetLeft(), Math.max(pad, cut.getSafeInsetTop() + dp(4)), pad + cut.getSafeInsetRight(), pad + cut.getSafeInsetBottom());
+            cutLeft = cut == null ? 0 : cut.getSafeInsetLeft();
+            cutTop = cut == null ? 0 : cut.getSafeInsetTop();
+            cutRight = cut == null ? 0 : cut.getSafeInsetRight();
+            cutBottom = cut == null ? 0 : cut.getSafeInsetBottom();
+            layoutOverlay();
             return insets;
         });
         scroll.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> { if (bt - t != ob - ot || r - l != or - ol) scroll.post(this::fitGrid); });
+
+        android.content.SharedPreferences prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this);
+        bar.setPinned(DeckBar.PINNED.equals(prefs.getString(PREF_BAR, DeckBar.HIDE)));
+        if (b == null && !bar.fixed()) {
+            bar.show(SystemClock.uptimeMillis(), DeckBar.INTRO_MS);
+            int hints = prefs.getInt(PREF_HINTS, 0);
+            hintPending = hints < HINT_LAUNCHES;      // çubuk ilk kapandığında gösterilir
+            if (hintPending) prefs.edit().putInt(PREF_HINTS, hints + 1).apply();
+        }
+        layoutOverlay();
+        renderBar();
+        syncBar();
 
         JSONObject cached = readCache();
         if (cached != null) render(cached, true);
@@ -189,8 +192,154 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             client = new DeckClient(getIntent().getStringExtra(EXTRA_ADDRESS), cert, new AndroidCryptoProvider(this),
                     BuildConfig.VERSION_NAME, DeckClient.screenClassOf(getResources().getConfiguration()), this, DeckClient.DECK_PATH);
         } catch (Exception e) {
-            status.setText("Deck başlatılamadı: PC bilgisi eksik. PC ile yeniden eşleştirin.");
+            setStatus("Deck başlatılamadı", false);
+            showNote("Deck başlatılamadı: PC bilgisi eksik. PC ile yeniden eşleştirin.", R.color.myg_red, 60_000);
         }
+    }
+
+    // ---- Üst çubuk, gösterge ve menü ----
+
+    private void buildOverlay(FrameLayout frame) {
+        handleLeft = new LinearLayout(this);
+        handleLeft.setGravity(Gravity.END);
+        handleRight = new LinearLayout(this);
+        dots = new DeckDotsView(this);
+        dots.setOnClickListener(v -> openBar());       // yalnız erişilebilirlik; dokunuşa DeckBar karar verir
+        handleRow = new LinearLayout(this);
+        handleRow.setBaselineAligned(false);
+        handleRow.addView(handleLeft, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        handleRow.addView(dots, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        handleRow.addView(handleRight, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        frame.addView(handleRow, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+        barView = new LinearLayout(this);
+        barView.setGravity(Gravity.CENTER_VERTICAL);
+        barView.setBaselineAligned(false);
+        barView.setBackgroundColor(color(R.color.myg_card));
+        barView.setClickable(true);                    // boş yerine dokunmak alttaki karoya geçmesin
+        barView.setVisibility(View.GONE);
+        frame.addView(barView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(BAR_DP), Gravity.TOP));
+
+        menuItems = new LinearLayout(this);
+        menuItems.setOrientation(LinearLayout.VERTICAL);
+        menu = new ScrollView(this);
+        menu.addView(menuItems);
+        menu.setBackground(panel());
+        menu.setClickable(true);
+        menu.setVisibility(View.GONE);
+        frame.addView(menu, new FrameLayout.LayoutParams(dp(280), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END));
+
+        note = text("", 13, R.color.myg_text);
+        note.setMaxWidth(dp(340));
+        note.setGravity(Gravity.CENTER);
+        note.setBackground(panel());
+        note.setPadding(dp(14), dp(8), dp(14), dp(8));
+        note.setOnClickListener(v -> openBar());
+        note.setClickable(false);
+        note.setVisibility(View.GONE);
+        frame.addView(note, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+    }
+
+    private GradientDrawable panel() {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(12));
+        bg.setColor(color(R.color.myg_surface_elevated));
+        bg.setStroke(dp(1), color(R.color.myg_card_border));
+        return bg;
+    }
+
+    /** Çentik ve sabit çubuk payları. Çubuk geçici açıldığında ızgaranın payı değişmez. */
+    private void layoutOverlay() {
+        int side = dp(SIDE_DP), left = Math.max(side, cutLeft), right = Math.max(side, cutRight);
+        root.setPadding(left, cutTop + dp(bar.fixed() ? BAR_DP + 6 : TOP_DP), right, Math.max(side, cutBottom));
+        handleRow.setPadding(left, cutTop, right, 0);
+        barView.setPadding(left, cutTop, cutRight, 0);
+        barView.getLayoutParams().height = cutTop + dp(BAR_DP);
+        barView.requestLayout();
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) menu.getLayoutParams();
+        lp.setMargins(side, cutTop + dp(BAR_DP + 4), right, side);
+        menu.setLayoutParams(lp);
+        placeNote();
+        fitGrid();
+    }
+
+    private void placeNote() { note.setTranslationY(cutTop + dp(bar.visible() ? BAR_DP + 6 : 24)); }
+
+    /** Ekranı {@link DeckBar} kararına uydurur; değişiklik yoksa bir şey yapmaz. */
+    private void syncBar() {
+        if (bar.menuOpen() != (menu.getVisibility() == View.VISIBLE)) {
+            if (bar.menuOpen()) buildMenu();
+            menu.setVisibility(bar.menuOpen() ? View.VISIBLE : View.GONE);
+        }
+        if (bar.fixed() != barFixed) { barFixed = bar.fixed(); layoutOverlay(); }
+        if (bar.visible() == barShown) return;
+        barShown = bar.visible();
+        barView.animate().cancel();
+        float hidden = -(cutTop + dp(BAR_DP));
+        if (barShown) {
+            if (barView.getVisibility() != View.VISIBLE) barView.setTranslationY(hidden);
+            barView.setVisibility(View.VISIBLE);
+            barView.animate().translationY(0).setDuration(160).start();
+            if (note.isClickable()) hideNote();       // ipucu görevini yaptı
+        } else {
+            barView.animate().translationY(hidden).setDuration(160).withEndAction(() -> { if (!barShown) barView.setVisibility(View.GONE); }).start();
+            if (hintPending) {
+                hintPending = false;
+                if (noteUntil == 0) { showNote("Menü için buraya dokun", R.color.myg_text, 5_000); note.setClickable(true); }
+            }
+        }
+        handleRow.setVisibility(barShown ? View.GONE : View.VISIBLE);
+        placeNote();
+    }
+
+    private void openBar() {
+        bar.show(SystemClock.uptimeMillis(), DeckBar.IDLE_MS);
+        syncBar();
+    }
+
+    private void showNote(String s, int colorRes, long forMs) {
+        note.setText(s);
+        note.setTextColor(color(colorRes));
+        note.setClickable(false);
+        note.setVisibility(View.VISIBLE);
+        noteUntil = SystemClock.uptimeMillis() + forMs;
+    }
+
+    private void hideNote() {
+        noteUntil = 0;
+        note.setClickable(false);
+        note.setVisibility(View.GONE);
+    }
+
+    private void buildMenu() {
+        menuItems.removeAllViews();
+        if (connected && canEdit && currentProfile != null) menuItem("Deck'i düzenle", this::startEditing);
+        if (ModeLink.available()) menuItem("Monitöre geç", () -> {
+            if (!ModeLink.available()) { showError("PC'ye bağlı değil"); return; }
+            showNote("Monitöre geçiliyor…", R.color.myg_text, 10_000);
+            ModeLink.switchTo(ModeLink.MONITOR);
+        });
+        int mode = java.util.Arrays.asList(getResources().getStringArray(R.array.myg_deck_follow_values)).indexOf(followMode);
+        menuItem("Programa göre sayfa: " + getResources().getStringArray(R.array.myg_deck_follow_names)[Math.max(0, mode)], this::chooseFollowMode);
+        boolean pinned = bar.fixed();                  // düzenlerken menü açılamaz, yani burada fixed == sabit
+        menuItem("Üst çubuk: " + (pinned ? "Sabit" : "Gizle"), () -> {
+            bar.setPinned(!pinned);
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(this).edit().putString(PREF_BAR, pinned ? DeckBar.HIDE : DeckBar.PINNED).apply();
+        });
+        menuItem("Deck'ten çık", this::finish);
+    }
+
+    private void menuItem(String title, Runnable action) {
+        TextView t = text(title, 15, R.color.myg_text);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setMinHeight(dp(48));
+        t.setPadding(dp(16), 0, dp(16), 0);
+        t.setOnClickListener(v -> {
+            bar.close();
+            action.run();
+            syncBar();
+        });
+        menuItems.addView(t, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
     // ---- Sayfa kaydırma ve ekran karartma ----
@@ -199,14 +348,37 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         lastTouch = SystemClock.uptimeMillis();
         int action = e.getActionMasked();
         follow.touch(action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL, lastTouch);
+        float d = getResources().getDisplayMetrics().density, dx = (e.getX() - downX) / d, dy = (e.getY() - downY) / d;
+        boolean pulled = false;
         if (action == MotionEvent.ACTION_DOWN) {
-            wakingTouch = dimmed;                       // karanlıkta ilk dokunuş yalnız uyandırır, düğmeye basmaz
-            swipeBlocked = editing != null || touches(e, DeckSliderView.class) || touches(e, DeckMixerView.class) || touches(e, HorizontalScrollView.class);
+            downX = e.getX();
+            downY = e.getY();
+            DeckBar.Area area = areaOf(e);
+            swipeBlocked = editing != null || area == DeckBar.Area.BAR || area == DeckBar.Area.MENU || touches(e, DeckSliderView.class) || touches(e, DeckMixerView.class);
+            bar.down(area, dimmed);                    // karanlıkta ilk dokunuş yalnız uyandırır, düğmeye basmaz
             if (dimmed) wake();
         }
-        if (wakingTouch) return true;
+        else if (action == MotionEvent.ACTION_MOVE) pulled = bar.move(dx, dy, lastTouch);
+        else if (action == MotionEvent.ACTION_UP) bar.up(dx, dy, lastTouch);
+        else if (action == MotionEvent.ACTION_CANCEL) bar.cancel(lastTouch);
+        syncBar();
+        if (pulled) {                                  // karo basılı kalmasın, düğme çalışmasın
+            MotionEvent cancel = MotionEvent.obtain(e);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+        }
+        if (bar.swallows()) return true;
         if (swipe != null && swipe.onTouchEvent(e) && action == MotionEvent.ACTION_UP) e.setAction(MotionEvent.ACTION_CANCEL);   // kaydırma düğmeye basmış sayılmaz
         return super.dispatchTouchEvent(e);
+    }
+
+    private DeckBar.Area areaOf(MotionEvent e) {
+        int x = Math.round(e.getRawX()), y = Math.round(e.getRawY());
+        if (bar.menuOpen() && hit(menu, ScrollView.class, x, y)) return DeckBar.Area.MENU;
+        if (bar.visible()) return hit(barView, LinearLayout.class, x, y) ? DeckBar.Area.BAR : DeckBar.Area.OTHER;
+        if (hit(dots, DeckDotsView.class, x, y)) return DeckBar.Area.HANDLE;
+        return e.getY() < cutTop + dp(EDGE_DP) ? DeckBar.Area.EDGE : DeckBar.Area.OTHER;
     }
 
     private boolean touches(MotionEvent e, Class<?> type) { return hit(root, type, Math.round(e.getRawX()), Math.round(e.getRawY())); }
@@ -283,21 +455,25 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
-    /** Karolar, başlık ve sekmelerden kalan gerçek yüksekliği doldurur. */
+    /** Karolar ekranın tamamına yayılır (sabit çubukta ya da düzenlerken çubuğun altına). */
     private void fitGrid() {
         if (grid == null || grid.getParent() == null || scroll.getHeight() == 0) return;
-        grid.setTargetHeight(scroll.getHeight() - root.getPaddingBottom() - content.getTop() - grid.getTop());
+        grid.setTargetHeight(scroll.getHeight() - root.getPaddingTop() - root.getPaddingBottom());
     }
 
     @Override public void onStatus(String s, boolean nowConnected) {
         connected = nowConnected;
-        errorUntil = 0;
         if (connected) { showStatus(); return; }
         telemetry.markOffline();
         clipboard.clear();
         redrawWidgets();
-        status.setText(s);
-        status.setTextColor(color(R.color.myg_subtext));
+        setStatus(s, DeckClient.CONNECTING.equals(s));
+    }
+
+    private void setStatus(String s, boolean nowConnecting) {
+        statusText = s;
+        connecting = nowConnecting;
+        renderBar();
     }
 
     @Override public void onReady(JSONObject ready) {
@@ -315,16 +491,10 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     }
 
     private void showStatus() {
-        if (!connected) return;
-        status.setText(canControl ? "● Bağlı" : "● Bağlı · yalnız izleme");
-        status.setTextColor(color(R.color.myg_green));
+        if (connected) setStatus(canControl ? "" : "Yalnız izleme", false);
     }
 
-    private void showError(String message) {
-        status.setText(message);
-        status.setTextColor(color(R.color.myg_orange));
-        errorUntil = SystemClock.uptimeMillis() + 5_000;
-    }
+    private void showError(String message) { showNote(message, R.color.myg_orange, 5_000); }
 
     @Override public void command(String widgetId, String command, Double value) { sendCommand(widgetId, command, value, false); }
 
@@ -397,7 +567,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             }
             if (program == null && isAppPage(pageId)) { show(returnPage); return; }
         }
-        if (changed && editing == null) renderTabs();   // karolar yeniden kurulmaz
+        if (changed && editing == null) renderBar();   // karolar yeniden kurulmaz
     }
 
     /** Seçili mod; eski açık/kapalı ayarı bir kez taşınır (kapalı → Kapalı, açık → Öner). */
@@ -460,12 +630,16 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         if (!connected) { showError("PC'ye bağlı değil"); return; }
         if (!canEdit) { showError("Düzenleme kapalı. PC'de cihaz ayarlarından \"Deck yerleşimini düzenleyebilir\" iznini aç."); return; }
         try { editing = new JSONObject(currentProfile.getJSONObject("content").toString()); } catch (JSONException e) { return; }
+        bar.setEditing(true);
+        syncBar();
         render(currentProfile, currentFromCache);
     }
 
     private void finishEditing(boolean save) {
         JSONObject c = editing;
         editing = null;
+        bar.setEditing(false);
+        syncBar();
         if (save && client != null && connected) client.updateProfile(currentProfile.optString("id"), currentProfile.optLong("revision"), c);
         else if (save) showError("Kaydedilemedi: PC'ye bağlı değil");
         render(currentProfile, currentFromCache);
@@ -537,7 +711,9 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
     }
 
     @Override public void onBackPressed() {
-        if (editing != null) finishEditing(false); else super.onBackPressed();
+        if (bar.back()) syncBar();
+        else if (editing != null) finishEditing(false);
+        else super.onBackPressed();
     }
 
     @Override public void onClipboard(JSONObject payload) { clipboard.apply(payload); redrawWidgets(); }
@@ -560,6 +736,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
+        renderBar();
         if (currentProfile != null) render(currentProfile, currentFromCache);   // ekran sınıfı değişti → yerleşim değişir
     }
 
@@ -575,26 +752,16 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         grid = null;
         boolean hadClipboard = clipboardWanted;
         clipboardWanted = false;
-        if (tabRow != null && tabRow.getParent() != null) ((ViewGroup) tabRow.getParent()).removeView(tabRow);
-        tabRow = null;
         widgetViews.clear();
         JSONObject c = editing != null ? editing : profile.optJSONObject("content");
         tileIds.clear();
-        if (c == null) return;
-        JSONArray pages = c.optJSONArray("pages");
-        if (pages == null || pages.length() == 0) return;
+        JSONArray pages = c == null ? null : c.optJSONArray("pages");
+        if (pages == null || pages.length() == 0) { renderBar(); return; }
         JSONObject page = pages.optJSONObject(0);
         for (int i = 1; i < pages.length(); i++) if (pages.optJSONObject(i).optString("id").equals(pageId)) page = pages.optJSONObject(i);
         pageId = page.optString("id");
 
-        // Yatay telefonda yükseklik az: sekmeler başlıkla aynı satırda durur
-        boolean low = getResources().getConfiguration().screenHeightDp < 480;
-        head.setPadding(0, 0, 0, low ? dp(10) : 0);
-        if (pages.length() > 1 || editing != null) {
-            tabRow = tabs(pages, low);
-            if (low) head.addView(tabRow, 1); else content.addView(tabRow, wrap());
-        }
-        if (fromCache && !connected) content.addView(text("Çevrimdışı: son alınan panel gösteriliyor", 12, R.color.myg_subtext));
+        renderBar();
         JSONArray widgets = page.optJSONArray("widgets");
         if (widgets == null || widgets.length() == 0)
             content.addView(text("Bu sayfa boş. PC'de \"Deck panelini düzenle\" ile widget ekleyebilirsin.", 13, R.color.myg_subtext));
@@ -602,7 +769,7 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             grid = grid(page, widgets);
             content.addView(grid);
             if (editing != null) grid.setEditor(editor);
-            scroll.post(this::fitGrid);
+            fitGrid();
         }
         if (client != null && !fromCache) {
             List<String> metrics = new ArrayList<>(DeckTelemetry.metricsForPage(page));   // yalnız görünen sayfa
@@ -612,24 +779,9 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
         }
     }
 
-    /** Program değişince yalnız sekme satırı yenilenir. */
-    private void renderTabs() {
-        JSONObject c = currentProfile.optJSONObject("content");
-        if (tabRow == null || c == null || c.optJSONArray("pages") == null) return;
-        ViewGroup parent = (ViewGroup) tabRow.getParent();
-        int at = parent.indexOfChild(tabRow);
-        parent.removeViewAt(at);
-        tabRow = tabs(c.optJSONArray("pages"), parent == head);
-        if (parent == head) parent.addView(tabRow, at); else parent.addView(tabRow, at, wrap());
-    }
-
-    private static LinearLayout.LayoutParams wrap() {
-        return new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-    }
-
-    /** "Öner" modunda sekmelerin yanındaki küçük düğme; öndeki programın sayfası yoksa ya da açıksa null. */
-    private View suggestion(JSONArray pages) {
-        if (!DeckPageFollow.SUGGEST.equals(followMode) || editing != null || focusedPage == null || focusedPage.equals(pageId)) return null;
+    /** "Öner" modunda öndeki programın sayfasına geçiren küçük düğme; öndeki programın sayfası yoksa ya da açıksa null. */
+    private TextView suggestion(JSONArray pages) {
+        if (pages == null || !DeckPageFollow.SUGGEST.equals(followMode) || editing != null || focusedPage == null || focusedPage.equals(pageId)) return null;
         for (int i = 0; i < pages.length(); i++) {
             JSONObject p = pages.optJSONObject(i);
             String id = p.optString("id");
@@ -637,76 +789,154 @@ public class DeckActivity extends Activity implements DeckClient.Listener, DeckT
             TextView t = chip(p.optString("title") + " ›", R.color.myg_surface_elevated, v -> {
                 follow.manual(SystemClock.uptimeMillis());
                 show(id);
+                bar.picked(SystemClock.uptimeMillis());
             });
-            t.setTag("deck-suggest");
             t.setSingleLine(true);
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            t.setMaxWidth(dp(160));
             return t;
         }
         return null;
     }
 
-    private View tabs(JSONArray pages, boolean inHeader) {
+    /** Çubuğun içeriğini ve gizliyken görünen göstergeyi/rozetleri yeniden kurar; karolara dokunmaz. */
+    private void renderBar() {
+        JSONArray pages = editing != null ? editing.optJSONArray("pages") : pagesOf(currentProfile);
+        boolean narrow = getResources().getConfiguration().screenWidthDp < 600;
+        int state = connected ? R.color.myg_green : connecting ? R.color.myg_orange : R.color.myg_red;
+        barView.removeAllViews();
+        if (editing == null) barView.addView(pcInfo(state, narrow));
+        else if (!connected) barView.addView(text(connecting ? "● Bağlanıyor…" : "● Bağlantı yok", 11, state));   // düzenlerken rozet görünmez
+        barView.addView(tabs(pages), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        if (editing != null) {
+            barView.addView(chip("+ Ekle", R.color.myg_surface_elevated, v -> addTile()));
+            barView.addView(chip("Vazgeç", R.color.myg_surface_elevated, v -> finishEditing(false)));
+            barView.addView(chip("Bitti", R.color.myg_green, v -> finishEditing(true)));
+        } else {
+            TextView suggest = suggestion(pages);
+            if (suggest != null) { suggest.setMaxWidth(dp(narrow ? 100 : 180)); barView.addView(suggest); }
+            ImageView gear = new ImageView(this);
+            gear.setImageResource(R.drawable.ic_settings);
+            gear.setColorFilter(color(R.color.myg_text));
+            gear.setPadding(dp(11), dp(11), dp(11), dp(11));
+            gear.setContentDescription("Deck menüsü");
+            gear.setTag("deck-menu");
+            gear.setOnClickListener(v -> { bar.openMenu(SystemClock.uptimeMillis()); syncBar(); });
+            barView.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(BAR_DP)));
+        }
+
+        int count = 0, active = 0;
+        for (int i = 0; pages != null && i < pages.length(); i++) {
+            JSONObject p = pages.optJSONObject(i);
+            if (!tabVisible(p)) continue;
+            if (p.optString("id").equals(pageId)) active = count;
+            count++;
+        }
+        dots.set(count, active);
+        handleLeft.removeAllViews();
+        handleRight.removeAllViews();
+        if (!connected) {
+            TextView offline = badge(chip(connecting ? DeckClient.CONNECTING : "Bağlantı yok", R.color.myg_surface_elevated, v -> {
+                openBar();
+                showNote(statusText, state, 5_000);    // nedenin tamamı
+            }), state);
+            offline.setTag("deck-offline");
+            handleLeft.addView(offline);
+        }
+        TextView suggest = suggestion(pages);
+        if (suggest != null) {
+            badge(suggest, R.color.myg_text).setMaxWidth(dp(narrow ? 130 : 200));
+            suggest.setTag("deck-suggest");
+            handleRight.addView(suggest);
+        }
+    }
+
+    /** Göstergenin yanındaki rozet: 20 dp görünür (karonun kenar boşluğunda kalır), 32 dp dokunulur. */
+    private TextView badge(TextView t, int colorRes) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(10));
+        bg.setColor(color(R.color.myg_surface_elevated));
+        bg.setStroke(dp(1), color(colorRes == R.color.myg_text ? R.color.myg_blue : colorRes));
+        t.setBackground(new InsetDrawable(bg, 0, 0, 0, dp(12)));
+        t.setPadding(dp(8), 0, dp(8), dp(12));
+        t.setMinHeight(0);
+        t.setIncludeFontPadding(false);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);   // yükseklik sabit: yazı ölçeğiyle taşmasın
+        t.setTextColor(color(colorRes));
+        t.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)));
+        return t;
+    }
+
+    private View pcInfo(int state, boolean narrow) {
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        TextView dot = text("●", 12, state);
+        dot.setPadding(dp(4), 0, dp(6), 0);
+        box.addView(dot);
+        LinearLayout lines = new LinearLayout(this);
+        lines.setOrientation(LinearLayout.VERTICAL);
+        TextView name = text(getIntent().getStringExtra(EXTRA_NAME), 13, R.color.myg_text);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        lines.addView(name);
+        if (!statusText.isEmpty()) lines.addView(text(statusText, 11, connected ? R.color.myg_subtext : state));
+        for (int i = 0; i < lines.getChildCount(); i++) {
+            TextView t = (TextView) lines.getChildAt(i);
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            t.setMaxWidth(dp(narrow ? 104 : 220));
+            t.setIncludeFontPadding(false);
+        }
+        box.addView(lines);
+        box.setPadding(0, 0, dp(10), 0);
+        return box;
+    }
+
+    /** Sayfa sekmeleri: sığarsa ortalanır, sığmazsa kaydırılır. */
+    private View tabs(JSONArray pages) {
         LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER);
         View active = null;
-        for (int i = 0; i < pages.length(); i++) {
+        for (int i = 0; pages != null && i < pages.length(); i++) {
             JSONObject p = pages.optJSONObject(i);
             if (!tabVisible(p)) continue;
             String id = p.optString("id");
             boolean on = id.equals(pageId);
-            TextView t = text(p.optString("title"), 14, on ? R.color.myg_text : R.color.myg_subtext);
-            if (on) t.setTypeface(Typeface.DEFAULT_BOLD);
-            t.setGravity(Gravity.CENTER);
-            t.setMinHeight(dp(44));
-            t.setPadding(dp(18), 0, dp(18), 0);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setCornerRadius(dp(10));
-            bg.setColor(color(on ? R.color.myg_blue_pressed : R.color.myg_card));
-            t.setBackground(bg);
-            t.setOnClickListener(v -> { pageId = id; follow.manual(SystemClock.uptimeMillis()); render(currentProfile, currentFromCache); });
+            TextView t = chip(p.optString("title"), on ? R.color.myg_blue_pressed : R.color.myg_card, v -> {
+                pageId = id;
+                follow.manual(SystemClock.uptimeMillis());
+                render(currentProfile, currentFromCache);
+                bar.picked(SystemClock.uptimeMillis());
+            });
+            if (on) t.setTypeface(Typeface.DEFAULT_BOLD); else t.setTextColor(color(R.color.myg_subtext));
             t.setOnLongClickListener(v -> { if (editing == null) startEditing(); return true; });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.setMarginEnd(dp(8));
-            row.addView(t, lp);
+            row.addView(t);
             if (on) active = t;
-        }
-        if (editing == null) {
-            row.addView(chip("Düzenle", R.color.myg_card, v -> startEditing()));
-            TextView menu = chip("⋮", R.color.myg_card, v -> chooseFollowMode());
-            menu.setContentDescription(getString(R.string.myg_deck_follow_app));
-            row.addView(menu);
-        } else {
-            row.addView(chip("+ Ekle", R.color.myg_surface_elevated, v -> addTile()), 0);
-            row.addView(chip("Vazgeç", R.color.myg_surface_elevated, v -> finishEditing(false)), 0);
-            row.addView(chip("Kaydet", R.color.myg_green, v -> finishEditing(true)), 0);
         }
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
-        if (inHeader) hs.setPadding(dp(14), 0, 0, 0); else hs.setPadding(0, dp(10), 0, dp(10));
-        hs.addView(row);
+        hs.setFillViewport(true);
+        hs.addView(row, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT));
         View current = active;
-        if (current != null && editing == null) hs.post(() -> hs.scrollTo(Math.max(0, current.getRight() + dp(24) - hs.getWidth()), 0));   // açık sekme görünsün
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(hs, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        View suggest = suggestion(pages);
-        if (suggest != null) bar.addView(suggest);
-        return bar;
+        if (current != null) hs.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {   // açık sekme görünsün
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                if (r - l != or - ol) hs.scrollTo(Math.max(0, current.getRight() + dp(24) - (r - l)), 0);
+            }
+        });
+        return hs;
     }
 
     private TextView chip(String s, int bgColor, View.OnClickListener click) {
         TextView t = text(s, 13, R.color.myg_text);
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(44));
-        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setMinHeight(dp(BAR_DP));
+        t.setSingleLine(true);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(10));
         bg.setColor(color(bgColor));
-        t.setBackground(bg);
+        t.setBackground(new InsetDrawable(bg, 0, dp(4), 0, dp(4)));   // dokunma alanı çubuğun tamamı
+        t.setPadding(dp(14), 0, dp(14), 0);
         t.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMarginEnd(dp(8));
+        lp.setMarginEnd(dp(6));
         t.setLayoutParams(lp);
         return t;
     }

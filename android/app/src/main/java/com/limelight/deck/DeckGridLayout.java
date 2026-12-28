@@ -138,10 +138,11 @@ public final class DeckGridLayout extends ViewGroup {
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         int width = r - l, cw = cell(width), rh = rowHeight(width);
+        int left = (width - cw * columns - gap * (columns - 1)) / 2;   // bölmeden artan pikseller iki yana eşit
         for (int i = 0; i < getChildCount(); i++) {
             View v = getChildAt(i);
             Params p = (Params) v.getLayoutParams();
-            int x = p.column * (cw + gap), y = p.row * (rh + gap);
+            int x = left + p.column * (cw + gap), y = p.row * (rh + gap);
             v.layout(x, y, x + v.getMeasuredWidth(), y + v.getMeasuredHeight());
         }
     }

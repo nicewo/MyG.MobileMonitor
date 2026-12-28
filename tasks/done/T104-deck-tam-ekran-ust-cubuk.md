@@ -33,3 +33,20 @@ T103 bitmiş olmalı; yoksa BLOCKED yaz. Kullanıcı üst satırın (PC adı, sa
 
 Görünürlük zamanlaması ve dokunma kararı saf sınıfta, JUnit testli. Dikey ve yatay, telefon ve tablet için çalışmalı.
 Bitti sayılır: `build.ps1` 0 ile çıkar (runner çalıştırır; Android testlerini koşmaz, sonuca yaz). Cihazda görülmeyen "donanimda dogrulanmadi".
+
+
+## Result (2026-12-28 07:52, opus)
+Local build: build.ps1 ok
+
+Deck'te üst çubuk artık gizleniyor ve karolar bütün ekrana yayılıyor. Kod ve testler yazıldı, ama hiçbir şey derlenmedi ya da çalıştırılmadı: Gradle ve `build.ps1` bu oturumda onay istedi.
+STATUS: SUCCESS
+Files changed:
+- Yeni: `android/app/src/main/java/com/limelight/deck/DeckBar.java` (zamanlama ve dokunma kararı), `android/app/src/main/java/com/limelight/deck/DeckDotsView.java`, `android/app/src/test/java/com/limelight/deck/DeckBarTest.java`
+- Değişen: `DeckActivity.java`, `DeckClient.java`, `DeckGridLayout.java` (aynı `deck` klasörü), `android/app/src/test/java/com/limelight/DeckScreensTest.java`, `docs/MYG-MOBILEMONITOR-UI-DESIGN.md`
+Build/Test: not run (izin yok). `build.ps1` yalnız derler; Android testleri (`DeckBarTest`, `DeckScreensTest`) ayrıca koşulmalı.
+Remaining:
+- Görünüm, animasyon, çentik payı ve dokunma davranışı: donanimda dogrulanmadi. Üst kenardan çekince sistem çubuğu da geçici olarak görünebilir.
+- Az satırlı sayfalarda karo yüksekliği sınırı duruyor (hücre genişliğinin dikey telefonda 1,6, diğerlerinde 1,3 katı). Bu sayfalarda altta boşluk kalabilir.
+- Düzenleme modunda çubuk ızgarayı küçültüyor; yoksa üst karoların silme düğmelerini örterdi.
+- Menü 4 sn yerine 10 sn dokunulmayınca kapanıyor (benim seçimim).
+- Geçici betik silinemedi, repo dışında: `%TEMP%\t104_edit.py`.
